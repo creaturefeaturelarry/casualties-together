@@ -677,6 +677,8 @@ namespace Together {
         }
 
         public void ApplyBodyTeleportPacket(BodyTeleportPacket data) {
+            if (data.IsPiggyback && FriendThrow.StaleCarry(nb))
+                return;
             if (CreateCharacter()) {
 #if DEBUG
                 if (log.verbose) {
@@ -694,6 +696,8 @@ namespace Together {
             }
         }
         public static void ApplyBodyTeleportPacket(NetBody nb, BodyTeleportPacket data) {
+            if (data.IsPiggyback && FriendThrow.StaleCarry(nb))
+                return;
             log.devevent($"BodyTeleportPacket NB {nb}", data.Position);
 
             if (data.RagdollTime <= 0) {
@@ -713,7 +717,10 @@ namespace Together {
                     nb.StartPiggyback(target_nb, false, true);
                 }
             } else if (nb.piggybacking_on != null) {
+                FriendThrow.NoteServerReleased(nb);
                 nb.StopPiggyback();
+            } else {
+                FriendThrow.NoteServerReleased(nb);
             }
         }
 
@@ -823,13 +830,16 @@ namespace Together {
             body.handSlot = _offHand.Value ? 1 : 0;
 
 
-            if (_isPiggyback.Value) {
+            if (_isPiggyback.Value && FriendThrow.StaleCarry(nb)) {
+                // throw already let go locally. this snapshot would put them back on the carrier.
+            } else if (_isPiggyback.Value) {
                 if (NetBody.TryGetNetBodyFromId(_piggyback.Value, out NetBody target_nb)) {
                     nb.StartPiggyback(target_nb, false, true);
                 }
             } else if (nb.IsPiggybacking() && Time.unscaledTime - nb.piggybackStartedUnscaled < 2f) {
                 // server pose is still the one from the ground. stopping the carry here is what lets that snapshot land.
             } else {
+                FriendThrow.NoteServerReleased(nb);
                 if (nb.IsPiggybacking()) {
                     nb.StopPiggyback();
                 }

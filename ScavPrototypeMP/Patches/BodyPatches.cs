@@ -191,7 +191,7 @@ namespace Together {
             public int str;
             public int res;
             public int intel;
-            public float raw;
+            public float before;
             public Body body;
         }
 
@@ -257,9 +257,11 @@ namespace Together {
         static bool Prefix(Skills __instance, int stat, float xp, ref ExpState __state) {
             Body body = BodyOf(__instance);
             __state.body = body;
-            // AddExp writes the multiplied amount back over this argument (starg).
-            // the postfix would otherwise report that, and the host would multiply again.
-            __state.raw = xp;
+            // AddExp writes xpGainMult * STR/RES/INTGainMult back over the argument (starg).
+            // Dune's INTGainMult is 0.5, so reporting that argument made the host halve a
+            // grant that was already halved (nanotech 200 landed near 45 instead of 100).
+            // the exp bar before the call is the only value that is still the base.
+            __state.before = ExpOf(__instance, stat);
             bool remoteHost = IsRemoteOnHost(body);
             if (remoteHost && _hostGrant == 0 && _allowVanilla == 0) {
                 __state.skipped = true;
@@ -284,16 +286,51 @@ namespace Together {
             if (__state.skipped || !__state.report || __state.body == null) {
                 return;
             }
-            if (stat < 0 || stat > 2 || xp <= 0f || float.IsNaN(xp) || float.IsInfinity(xp)) {
+            // undo the multipliers stock just applied. xp itself is the multiplied amount.
+            float gained = BaseOf(__instance, stat, __state.before);
+            if (stat < 0 || stat > 2 || gained <= 0f || float.IsNaN(gained) || float.IsInfinity(gained)) {
                 return;
             }
-            _pending[stat] += __state.raw;
+            _pending[stat] += gained;
             bool leveled = __state.body.skills.STR > __state.str
                 || __state.body.skills.RES > __state.res
                 || __state.body.skills.INT > __state.intel;
-            if (xp >= 1f || leveled) {
+            if (gained >= 1f || leveled) {
                 Flush();
             }
+        }
+
+        static float ExpOf(Skills skills, int stat) {
+            if (skills == null) {
+                return 0f;
+            }
+            if (stat == 0) {
+                return skills.expSTR;
+            }
+            if (stat == 1) {
+                return skills.expRES;
+            }
+            return skills.expINT;
+        }
+
+        // stock added xpGainMult * species mult. divide that back out so the host applies it once.
+        static float BaseOf(Skills skills, int stat, float before) {
+            if (skills == null) {
+                return 0f;
+            }
+            float delta = ExpOf(skills, stat) - before;
+            float mult = Skills.xpGainMult;
+            if (stat == 0) {
+                mult *= skills.STRGainMult;
+            } else if (stat == 1) {
+                mult *= skills.RESGainMult;
+            } else {
+                mult *= skills.INTGainMult;
+            }
+            if (mult <= 0.0001f || float.IsNaN(delta) || float.IsInfinity(delta)) {
+                return 0f;
+            }
+            return delta / mult;
         }
 
         static void Flush() {
@@ -359,17 +396,24 @@ namespace Together {
             if (xp > GrantCap) {
                 return false;
             }
-            return Apply(body, stat, xp);
+            // a host grant of the same base (layer, blueprint, book) already paid this.
+            return Apply(body, stat, xp, echo: true);
         }
 
         static bool Apply(Body body, int stat, float xp) {
+            return Apply(body, stat, xp, echo: false);
+        }
+
+        static bool Apply(Body body, int stat, float xp, bool echo) {
             if (body == null || body.skills == null || stat < 0 || stat > 2) {
                 return false;
             }
             if (xp <= 0f || float.IsNaN(xp) || float.IsInfinity(xp)) {
                 return false;
             }
-            if (Duplicate(body, stat, xp)) {
+            // a layer skip calls IncreaseDepth twice with the same 80. that second host
+            // grant has to land. only the client's echo of a grant we already paid is dropped.
+            if (echo && Duplicate(body, stat, xp)) {
                 return false;
             }
             Remember(body, stat, xp);

@@ -1307,6 +1307,7 @@ namespace Together {
 
         private void Update() {
             CapPhysicsCatchUp();
+            FriendThrow.Tick();
             using (FindTheBugInator.Time(FindTheBugInator.Plugin)) {
                 TitleScreenFpsCap.Tick();
                 PlayerCheckpoint.Tick();

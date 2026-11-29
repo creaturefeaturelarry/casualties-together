@@ -933,17 +933,28 @@ public static class WorldGeneration_WorldPlacePlayer_MultiplayerPatch {
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.IncreaseDepthByLayer))]
 static class WorldGeneration_IncreaseDepthByLayer_MultiplayerPatch {
 
-    // stock pays 80 intelligence to the camera body only. a skip calls this twice
+    // stock pays 80 intelligence to the camera body only. a skip calls this twice.
+    // a client running it too reported the post-multiplier amount (Dune is 0.5) and the
+    // host halved that again. the host pays remotes the base, once per call.
+    static bool Prefix(WorldGeneration __instance) {
+        if (__instance == null || !Net.IsClient || Net.IsServer)
+            return true;
+        __instance.totalTraveled += (int)((float)__instance.height * 0.3f);
+        return false;
+    }
+
     static void Postfix() {
         if (!Net.IsServer) return;
         foreach (var body in ScavPlayer.BodyToPlayerDict.Keys) {
             if (body == null || body.skills == null)
                 continue;
-            if (!body.IsBodyLocal()) // it was already given to local player
+            if (!body.IsBodyLocal()) // stock already paid the host camera body
                 SkillSync.HostGrant(body, 2, 80f);
             if (body.TryGetNetBody(out NetBody nb))
                 MedicalSync.Server_QueueSendCharacterHealth(nb, true);
         }
+        // ContinueRun saved before this grant. a rebuilt client loaded that file and lost it.
+        PlayerCheckpoint.WriteLayerTransition();
     }
 }
 

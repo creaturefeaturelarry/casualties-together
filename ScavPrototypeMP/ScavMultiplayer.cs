@@ -143,6 +143,8 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
     public bool AllowSpectatorFreecam = true;
     public bool AllowPush = true;
+    // F while carrying throws that player. the host can turn the throw off.
+    public bool ThrowFriends = true;
 
     public bool AlwaysAllowCarry = false;
     // a ragdolled player who runs into someone shares speed like a catch, in every direction, and can smash them.
