@@ -2209,7 +2209,7 @@ namespace Together {
             locplr.TryGetNetBody(out NetBody locpb);
             bool the_guy_is_piggybacking_or_carrying_me = targetpb.piggybacking_on == locpb || targetpb.carrying_person == locpb;
 
-            if (Multiplayer.rules.AllowPush && UnityEngine.Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.push))) {
+            if (Multiplayer.rules.AllowPush && UnityEngine.Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.push)) && !FriendThrow.OwnsPushKey()) {
                 if (_UpdateCheckInteractKeybinds_CheckDistNShi(targetpb)) {
                     locplr.netBody.Push(targetpb);
                 }

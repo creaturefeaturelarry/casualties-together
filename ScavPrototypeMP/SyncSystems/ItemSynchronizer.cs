@@ -911,7 +911,11 @@ public static class Item_SetupItems_Listener {
         //OG: Item.SetupItems       V6.1
         Item.GlobalItems["blueprint"].useAction = delegate (Body body, Item item) {
             item.condition = 0f;
-            body.skills.AddExp(2, 30f);
+            // the using client and the host both run this. AddExp on the client already
+            // applied Dune's 0.5, and the report made the host apply it again.
+            // offline and the host pay the base once; the health snapshot carries it.
+            if (!Net.IsRunning || Net.IsServer)
+                SkillSync.HostGrant(body, 2, 30f);
             var recipeindex = item.GetComponent<BlueprintScript>().recipeIndex;
             Recipe recipe = Recipes.recipes[recipeindex];
             if (Net.IsRunning) {
