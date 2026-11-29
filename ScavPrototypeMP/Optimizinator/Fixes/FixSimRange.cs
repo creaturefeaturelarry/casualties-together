@@ -217,30 +217,19 @@ internal static class FixSimRange {
     }
 }
 
-// the line is local. spider legs and vines outside this machine's 3x3 keep their last pose.
-[HarmonyPatch(typeof(IKHandle), "Update")]
-static class IKHandle_LocalSolve_MultiplayerPatch {
-    static bool Prefix(IKHandle __instance) {
+// Update already skips the leg solve outside sim range. FixedUpdate did not, so the body walked off its last line and the legs never caught up.
+[HarmonyPatch(typeof(SpiderHandler), "FixedUpdate")]
+static class SpiderHandler_FixedUpdate_StayWithLegs {
+    static bool Prefix(SpiderHandler __instance) {
         if (!Net.IsRunning || __instance == null)
             return true;
-        return Inside(__instance.transform.position);
-    }
-
-    internal static bool Inside(Vector2 pos) {
         WorldGeneration world = WorldGeneration.world;
         if (world == null || !world.worldExists)
             return true;
-            if (!CasualtiesTogetherUtils.Util.TryGetLocalBody(out Body body) || body == null)
-            return false;
-        Vector2Int mine = world.BlockToChunkPos(world.WorldToBlockPos(body.transform.position));
-        Vector2Int chunk = world.BlockToChunkPos(world.WorldToBlockPos(pos));
-        int dx = chunk.x - mine.x;
-        int dy = chunk.y - mine.y;
-        if (dx < 0)
-            dx = -dx;
-        if (dy < 0)
-            dy = -dy;
-        return dx <= 1 && dy <= 1;
+        BuildingEntity build = __instance.GetComponent<BuildingEntity>();
+        if (build != null && build.ignoreBodyOptimize)
+            return true;
+        return SharedMain.WorldInSimRange(__instance.transform.position);
     }
 }
 

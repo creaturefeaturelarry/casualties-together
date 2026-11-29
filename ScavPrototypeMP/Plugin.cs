@@ -33,7 +33,8 @@ namespace Together {
     [BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
     // do NOT BepInDependency net.cucorelib: CUCoreLib already BepInDependencys CasualtiesMP for its
     // krokMP bridge, and BepInEx 5 treats Soft+Hard as load-order edges -> cyclic dependency fatal.
-    // keep the assembly reference; skins/MultiplayerApi resolve CUCoreLib at runtime.
+    // do NOT reference CUCoreLib.dll. BepInEx binds the first file of that name and ignores
+    // version, so a leftover older copy steals the bind. CoreLib picks the highest loaded version.
     public class Plugin : BaseUnityPlugin {
         internal static ManualLogSource log;
         internal static new ManualLogSource Logger => log;
@@ -182,6 +183,7 @@ namespace Together {
             gameObject.hideFlags = HideFlags.HideAndDontSave;
 
             log = base.Logger;
+            win32windowtitlechanger.SetBootPriority();
             //log = BepInEx.Logging.Logger.CreateLogSource("Krokosha_MP_CU");
             // Multiplayer Co-op Mod for Casualties: Unknown
 
@@ -1329,6 +1331,7 @@ namespace Together {
             using (FindTheBugInator.Time(FindTheBugInator.Crystals)) {
                 CrystalChunkSim.Tick();
                 CrystalAuthority.ClientTickBlankResync();
+                BlueHeartMp.EnsurePresent();
             }
 #endif
         }
@@ -1398,6 +1401,105 @@ namespace Together {
 
 
         static IntPtr hwnd = IntPtr.Zero;
+
+        // Realtime is only possible on an elevated token. A normal Steam launch stays High.
+        public static void SetBootPriority() {
+            try {
+                if (TrySetRealtime()) {
+                    Plugin.log.LogInfo("process priority Realtime");
+                    return;
+                }
+            } catch (Exception e) {
+                Plugin.log.LogError("process priority realtime: " + e.Message);
+            }
+            try {
+                Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.High;
+                Plugin.log.LogInfo("process priority High");
+            } catch (Exception e) {
+                Plugin.log.LogError("process priority: " + e.Message);
+            }
+        }
+
+        const uint TokenQuery = 0x0008;
+        const uint TokenAdjustPrivileges = 0x0020;
+        const int TokenElevationClass = 20;
+        const uint PrivilegeEnabled = 0x00000002;
+        const int ErrorNotAllAssigned = 1300;
+
+        static bool TrySetRealtime() {
+            if (!OpenProcessToken(GetCurrentProcess(), TokenQuery | TokenAdjustPrivileges, out IntPtr token))
+                return false;
+            try {
+                if (!ProcessIsElevated(token) || !EnableIncreaseBasePriority(token))
+                    return false;
+                Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.RealTime;
+                return true;
+            } finally {
+                CloseHandle(token);
+            }
+        }
+
+        static bool ProcessIsElevated(IntPtr token) {
+            if (!GetTokenInformation(token, TokenElevationClass, out TokenElevation elevation, Marshal.SizeOf(typeof(TokenElevation)), out _))
+                return false;
+            return elevation.TokenIsElevated != 0;
+        }
+
+        static bool EnableIncreaseBasePriority(IntPtr token) {
+            if (!LookupPrivilegeValue(null, "SeIncreaseBasePriorityPrivilege", out Luid luid))
+                return false;
+            TokenPrivileges privileges = new TokenPrivileges {
+                PrivilegeCount = 1,
+                Privileges = new LuidAndAttributes {
+                    Luid = luid,
+                    Attributes = PrivilegeEnabled
+                }
+            };
+            if (!AdjustTokenPrivileges(token, false, ref privileges, 0, IntPtr.Zero, IntPtr.Zero))
+                return false;
+            return Marshal.GetLastWin32Error() != ErrorNotAllAssigned;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct TokenElevation {
+            public int TokenIsElevated;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct Luid {
+            public uint LowPart;
+            public int HighPart;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct LuidAndAttributes {
+            public Luid Luid;
+            public uint Attributes;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct TokenPrivileges {
+            public uint PrivilegeCount;
+            public LuidAndAttributes Privileges;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool GetTokenInformation(IntPtr tokenHandle, int tokenInformationClass, out TokenElevation tokenInformation, int tokenInformationLength, out int returnLength);
+
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool LookupPrivilegeValue(string systemName, string name, out Luid luid);
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr tokenHandle, bool disableAllPrivileges, ref TokenPrivileges newState, int bufferLength, IntPtr previousState, IntPtr returnLength);
 
         public static void SetTitle(string newname) {
             if (hwnd == IntPtr.Zero) {

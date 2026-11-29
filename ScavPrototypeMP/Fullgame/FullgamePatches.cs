@@ -424,10 +424,14 @@ static class GuardScript_Update_Host_MultiplayerPatch {
             GuardHost.Hold(__instance);
             return false;
         }
+        GuardHost.QuietMeleeLead(__instance);
+        GuardHost.QuietCutscene();
         return true;
     }
 
     static void Postfix(GuardScript __instance) {
+        GuardHost.RestoreCutscene();
+        GuardHost.RestoreMeleeLead();
         if (!Net.IsRunning || !Net.IsServer || __instance == null) {
             return;
         }
@@ -464,10 +468,24 @@ static class GuardHost {
     }
 
     static readonly Dictionary<int, Sent> Last = new Dictionary<int, Sent>();
+    static readonly HashSet<int> ShovePending = new HashSet<int>();
     static int _lastPruneAt = StaleIds.FirstThreshold;
 
     [CTPostInit]
     static void Init() {
+        ClientMain.ClientCustomCommandsDict["guard_shove"] = (cmd, reader) => {
+            reader.Get(out ushort who);
+            reader.Get(out float scale);
+            if (!NetBody.TryGetLocalNetBody(out NetBody me) || me.plr == null || me.body == null || me.plr.playerId.id != who) {
+                return;
+            }
+            Body body = me.body;
+            body.Ragdoll();
+            body.SetVelocity(Vector2.right * scale * 25f);
+            if (body.standing) {
+                body.shock = 35f;
+            }
+        };
         ClientMain.ClientCustomCommandsDict["guard_pose"] = (cmd, reader) => {
             reader.Get(out ushort id);
             reader.Get(out Vector2 pos);
@@ -480,6 +498,60 @@ static class GuardHost {
             reader.Get(out ushort target);
             Apply(id, pos, scale, arm, head, laser, walk, flags, target);
         };
+    }
+
+    static Body _leadBody;
+    static Vector2 _leadVel;
+    static bool _leadHeld;
+
+    // stock starts the swing from body.x plus lastTimeStepVelocity.x * 0.2.
+    // a remote puppet's velocity is the correction, so standing on the guard still falls outside 4.5 and the swing never starts.
+    public static void QuietMeleeLead(GuardScript guard) {
+        _leadHeld = false;
+        Body who = Nearest(guard);
+        if (who == null || who.IsBodyLocal()) {
+            return;
+        }
+        _leadBody = who;
+        _leadVel = who.lastTimeStepVelocity;
+        // the puppet velocity is a position correction. any leftover lead still clears the 4.5 test.
+        who.lastTimeStepVelocity.x = 0f;
+        _leadHeld = true;
+    }
+
+    static bool _cutHeld;
+    static bool _cutWas;
+
+    // the escape leaves cutsceneActive set. stock will aim, then refuse to swing or shoot.
+    public static void QuietCutscene() {
+        _cutHeld = false;
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || !world.cutsceneActive)
+            return;
+        EndLabScript lab = EndLabScript.instance;
+        if (lab == null || !lab.doingEscape)
+            return;
+        _cutWas = true;
+        world.cutsceneActive = false;
+        _cutHeld = true;
+    }
+
+    public static void RestoreCutscene() {
+        if (!_cutHeld)
+            return;
+        if (WorldGeneration.world != null)
+            WorldGeneration.world.cutsceneActive = _cutWas;
+        _cutHeld = false;
+    }
+
+    public static void RestoreMeleeLead() {
+        if (!_leadHeld || _leadBody == null) {
+            _leadHeld = false;
+            return;
+        }
+        _leadBody.lastTimeStepVelocity = _leadVel;
+        _leadHeld = false;
+        _leadBody = null;
     }
 
     public static Body Nearest(GuardScript guard) {
@@ -508,8 +580,75 @@ static class GuardHost {
             if (hit != null && hit.TryGetNetBody(out NetBody hurt)) {
                 MedicalSync.Server_QueueSendCharacterHealth(hurt, true);
             }
+            if (ShovePending.Add(guard.GetInstanceID())) {
+                guard.StartCoroutine(ShoveAfterWindup(guard));
+            }
+        } else {
+            ShovePending.Remove(guard.GetInstanceID());
         }
         Publish(guard);
+        NoteIdle(guard);
+    }
+
+    static float _whyAt;
+
+    // a guard that is aiming and still not swinging. one line every couple of seconds.
+    static void NoteIdle(GuardScript guard) {
+        if (Time.time < _whyAt || guard.doingMelee)
+            return;
+        Body who = Nearest(guard);
+        if (who == null)
+            return;
+        float dx = who.transform.position.x - guard.transform.position.x;
+        float dy = Mathf.Abs(who.transform.position.y - guard.transform.position.y);
+        if (Mathf.Abs(dx) > 5f || dy > 8f)
+            return;
+        _whyAt = Time.time + 2f;
+        bool face = (dx > 0f && guard.scale == 1f) || (dx < 0f && guard.scale == -1f);
+        int ammo = 0;
+        try {
+            ammo = Traverse.Create(guard).Field("ammo").GetValue<int>();
+        } catch (Exception) {
+        }
+        bool cut = WorldGeneration.world != null && WorldGeneration.world.cutsceneActive;
+        Together.log.l("[guard] dx=" + dx.ToString("0.0")
+            + " dy=" + dy.ToString("0.0")
+            + " face=" + (face ? 1 : 0)
+            + " scale=" + guard.scale.ToString("0")
+            + " cons=" + (who.conscious ? 1 : 0)
+            + " stun=" + (guard.stunned ? 1 : 0)
+            + " nomelee=" + (guard.noMelee ? 1 : 0)
+            + " cut=" + (cut ? 1 : 0)
+            + " ammo=" + ammo);
+    }
+
+    // stock waits 0.46s, then OverlapBox and SetVelocity on the body it hit.
+    // that body on the host is the client's puppet, so the owning client has to apply the shove.
+    static IEnumerator ShoveAfterWindup(GuardScript guard) {
+        yield return new WaitForSeconds(0.46f);
+        if (guard == null) {
+            yield break;
+        }
+        float scale = guard.scale;
+        Vector2 center = (Vector2)guard.transform.position + Vector2.right * scale * 3f + Vector2.up * 1.5f;
+        Collider2D col = Physics2D.OverlapBox(center, new Vector2(2f, 7f), 0f, LayerMask.GetMask("Body", "Limb"));
+        if (col == null || !Utils.GetBody(col.gameObject, out Body body) || !body.TryGetNetBody(out NetBody nb) || nb.plr == null || nb.plr.IsLocal) {
+            yield break;
+        }
+        NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
+        writer.Put("guard_shove");
+        writer.Put(nb.plr.playerId.id);
+        writer.Put(scale);
+        Net.Server_SendToClients(DeliveryMethod.ReliableOrdered, writer, new List<knetid> { nb.plr.playerId });
+    }
+
+    public static void SnapshotTo(List<knetid> ids) {
+        if (!Net.IsServer || ids == null || ids.Count == 0) {
+            return;
+        }
+        foreach (GuardScript guard in UnityEngine.Object.FindObjectsOfType<GuardScript>()) {
+            SendPose(guard, ids, true);
+        }
     }
 
     public static void Hold(GuardScript guard) {
@@ -582,6 +721,45 @@ static class GuardHost {
         Net.Server_SendToClients((fired || meleeEdge || deadEdge) ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, ServerMain.AllClientIdsExceptHost);
     }
 
+    static void SendPose(GuardScript guard, List<knetid> ids, bool reliable) {
+        if (guard == null || ids == null || ids.Count == 0) {
+            return;
+        }
+        if (!NetObjectRegistry.TryGetSyncInfo(guard.gameObject, out SyncInfo si) && !NetObjectRegistry.TryGetSyncInfoOrRegister(guard.gameObject, out si)) {
+            return;
+        }
+        if (si == null) {
+            return;
+        }
+        bool dead = false;
+        if (guard.TryGetComponent(out BuildingEntity build)) {
+            dead = build.GetHealth() <= 0f;
+        }
+        byte flags = 0;
+        if (dead) {
+            flags |= Dead;
+        }
+        if (guard.armSprite != null && guard.armSprite.sprite == guard.armsStun) {
+            flags |= Stunned;
+        }
+        float laser = 0f;
+        if (guard.laserLine != null) {
+            laser = guard.laserLine.transform.localScale.y;
+        }
+        NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
+        writer.Put("guard_pose");
+        writer.Put((ushort)si.syncId);
+        writer.Put((Vector2)guard.transform.position);
+        writer.Put(guard.transform.localScale.x);
+        writer.Put(guard.arms != null ? guard.arms.eulerAngles.z : 0f);
+        writer.Put(guard.head != null ? guard.head.eulerAngles.z : 0f);
+        writer.Put(laser);
+        writer.Put(WalkFrame(guard));
+        writer.Put(flags);
+        writer.Put((ushort)0);
+        Net.Server_SendToClients(reliable ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, ids);
+    }
+
     static byte WalkFrame(GuardScript guard) {
         if (guard.myBody == null || guard.bodyMoveSprites == null) {
             return 255;
@@ -595,10 +773,21 @@ static class GuardHost {
     }
 
     static void Apply(ushort id, Vector2 pos, float scale, float arm, float head, float laser, byte walk, byte flags, ushort target) {
-        if (!NetObjectRegistry.TryGetSyncInfo((knetid)id, out SyncInfo si) || si.go == null) {
-            return;
+        GuardScript guard = null;
+        if (NetObjectRegistry.TryGetSyncInfo((knetid)id, out SyncInfo si) && si.go != null) {
+            si.go.TryGetComponent(out guard);
         }
-        if (!si.go.TryGetComponent(out GuardScript guard)) {
+        if (guard == null && (flags & Dead) != 0) {
+            float best = 4f;
+            foreach (GuardScript candidate in UnityEngine.Object.FindObjectsOfType<GuardScript>()) {
+                float dist = Vector2.Distance(candidate.transform.position, pos);
+                if (dist < best) {
+                    best = dist;
+                    guard = candidate;
+                }
+            }
+        }
+        if (guard == null) {
             return;
         }
         GuardPose pose = guard.GetOrAddComponent<GuardPose>();
@@ -665,9 +854,6 @@ static class GuardHost {
             if (anim != null) {
                 anim.enabled = true;
                 anim.Play("GuardSwing", -1, 0f);
-            }
-            if (NetBody.TryGetLocalNetBody(out NetBody me) && me.plr != null && me.body != null && me.plr.playerId.id == pose.Target) {
-                me.body.Ragdoll();
             }
         }
         if (Time.time < pose.SwingUntil) {
@@ -926,6 +1112,8 @@ static class BlueHeartMp {
                 continue;
             }
             _affected.Add(body);
+            if (PlayerCamera.main != null && body == PlayerCamera.main.body)
+                BlueHeart_MultiplayerPatch.StowDrag();
             float angle = (i / (float)Mathf.Max(1, nearby.Count)) * Mathf.PI * 2f;
             Vector2 dest = heartPos + new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 2.5f;
             body.forceNoMovement = true;
@@ -1100,6 +1288,155 @@ static class BlueHeartMp {
         _cargoEnsuredBodies.Clear();
         _nextEnsureAll = 0f;
     }
+
+    public static Vector2 Anchor;
+    public static bool HasAnchor;
+    static float _nextHeartEnsure;
+
+    public static void ClearAnchor() {
+        HasAnchor = false;
+    }
+
+    public static void NoteAnchor(Vector2 pos) {
+        Anchor = pos;
+        HasAnchor = true;
+    }
+
+    // layer 9 is the only layer that places this. the glue tilemap can exist, and the shared pulse
+    // material can still glow, while the heart object itself was never instantiated or was left inactive.
+    public static void EnsurePresent() {
+        if (!Net.IsRunning)
+            return;
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || !world.worldExists || world.generatingWorld || world.biomeDepth != 9)
+            return;
+        if (Time.unscaledTime < _nextHeartEnsure)
+            return;
+        _nextHeartEnsure = Time.unscaledTime + 1f;
+
+        BlueHeart[] all = UnityEngine.Object.FindObjectsOfType<BlueHeart>(true);
+        BlueHeart real = null;
+        BlueHeart standIn = null;
+        for (int i = 0; i < all.Length; i++) {
+            BlueHeart heart = all[i];
+            if (heart == null)
+                continue;
+            if (heart.GetComponent<BlueHeartStandIn>() != null) {
+                standIn = heart;
+                continue;
+            }
+            real = heart;
+        }
+        if (real != null) {
+            Wake(real);
+            BlueHeart.main = real;
+            if (Net.IsServer)
+                ArmSync(real);
+            if (standIn != null)
+                UnityEngine.Object.Destroy(standIn.gameObject);
+            return;
+        }
+        if (standIn != null) {
+            Wake(standIn);
+            return;
+        }
+        Spawn(!Net.IsServer);
+    }
+
+    static void Wake(BlueHeart heart) {
+        Transform node = heart.transform;
+        while (node != null) {
+            if (!node.gameObject.activeSelf)
+                node.gameObject.SetActive(true);
+            node = node.parent;
+        }
+        ChunkSleep.Ignore(heart.gameObject);
+        Renderer[] renderers = heart.GetComponentsInChildren<Renderer>(true);
+        for (int i = 0; i < renderers.Length; i++) {
+            if (renderers[i] != null && !renderers[i].enabled)
+                renderers[i].enabled = true;
+        }
+    }
+
+    static void ArmSync(BlueHeart heart) {
+        GameObject go = heart.gameObject;
+        BuildingEntity parent = heart.GetComponentInParent<BuildingEntity>();
+        if (parent != null && parent.gameObject != go && NetObjectRegistry.IsRegistered(parent.gameObject))
+            return;
+        BuildingEntity build = go.GetComponent<BuildingEntity>();
+        if (build == null)
+            build = go.AddComponent<BuildingEntity>();
+        if (string.IsNullOrEmpty(build.id) || build.id == "background")
+            build.id = "KMPSR_BlueHeart";
+        go.GetOrAddComponent<KeepForJoiners>();
+        ChunkSleep.Ignore(go);
+        if (!NetObjectRegistry.IsRegistered(go))
+            NetObjectRegistry.NewGO(go);
+    }
+
+    static void Spawn(bool standIn) {
+        if (!HasAnchor && !TryRecoverAnchor())
+            return;
+        GameObject cont = Resources.Load<GameObject>("Structures/BlueHeartCont");
+        if (cont == null)
+            return;
+        BlueHeart src = cont.GetComponentInChildren<BlueHeart>(true);
+        if (src == null)
+            return;
+        Transform direct = src.transform;
+        while (direct.parent != null && direct.parent != cont.transform)
+            direct = direct.parent;
+        Vector3 rel = Vector3.zero;
+        Transform walk = src.transform;
+        while (walk != null && walk != direct) {
+            rel += walk.localPosition;
+            walk = walk.parent;
+        }
+        Vector3 at = (Vector3)(Anchor - Vector2.one * 0.5f) + direct.localPosition + rel;
+        GameObject go = UnityEngine.Object.Instantiate(src.gameObject, at, src.transform.rotation);
+        go.SetActive(true);
+        BlueHeart heart = go.GetComponentInChildren<BlueHeart>(true);
+        if (heart == null)
+            heart = go.GetComponent<BlueHeart>();
+        if (heart == null) {
+            UnityEngine.Object.Destroy(go);
+            return;
+        }
+        Wake(heart);
+        if (standIn)
+            go.AddComponent<BlueHeartStandIn>();
+        else
+            ArmSync(heart);
+        Together.log.l("[BlueHeart] layer 9 ensured side=" + (Net.IsServer ? "host" : "client")
+            + " pos=" + at.x.ToString("0.0") + "," + at.y.ToString("0.0"));
+    }
+
+    static bool TryRecoverAnchor() {
+        GameObject cont = Resources.Load<GameObject>("Structures/BlueHeartCont");
+        if (cont == null)
+            return false;
+        foreach (Transform child in cont.transform) {
+            GameObject scene = GameObject.Find(child.name);
+            if (scene == null || scene.transform.IsChildOf(cont.transform))
+                continue;
+            Anchor = (Vector2)scene.transform.position - (Vector2)child.localPosition + Vector2.one * 0.5f;
+            HasAnchor = true;
+            return true;
+        }
+        return false;
+    }
+
+    public static bool IsHeartPiece(BuildingEntity be) {
+        if (be == null)
+            return false;
+        if (be.GetComponentInParent<BlueHeart>() != null || be.GetComponentInChildren<BlueHeart>(true) != null)
+            return true;
+        string id = be.id;
+        return !string.IsNullOrEmpty(id) && id.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+}
+
+sealed class BlueHeartStandIn : MonoBehaviour {
 }
 
 [HarmonyPatch(typeof(BlueHeart))]
@@ -1214,7 +1551,7 @@ static class BlueHeart_MultiplayerPatch {
                 __instance.transform.position + new Vector3(32f, 32f),
                 LayerMask.GetMask("Ground"));
             for (int i = 0; i < hits.Length; i++) {
-                if (hits[i].TryGetComponent(out BuildingEntity be) && !BlueHeartMp.IsProtectedCargoDrillBuilding(be)) {
+                if (hits[i].TryGetComponent(out BuildingEntity be) && !BlueHeartMp.IsProtectedCargoDrillBuilding(be) && !BlueHeartMp.IsHeartPiece(be)) {
                     UnityEngine.Object.Destroy(be.gameObject);
                 }
             }
@@ -1353,7 +1690,21 @@ static class BlueHeart_MultiplayerPatch {
         return false;
     }
 
+    static void ReleaseCutsceneMovement() {
+        foreach (var kv in ScavPlayer.BodyToPlayerDict) {
+            if (kv.Key != null)
+                kv.Key.forceNoMovement = false;
+        }
+        Body local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+        if (local != null)
+            local.forceNoMovement = false;
+        BlueHeartMp.ClientCutsceneFromHost = false;
+    }
+
     static IEnumerator MpCutscene(BlueHeart heart) {
+        // the heart is destroyed at the end, and the host's destroy can arrive first.
+        // a coroutine on the heart stops there and leaves the client locked.
+        try {
         // host already played obtain; clients play it on announce
         if (BlueHeartMp.ClientCutsceneFromHost) {
             Sound.Play("blueHeartObtain", Vector2.zero, twoDimensional: true, pitchShift: false, null, 1f, 1f, noReverb: true, ignoreMixer: true);
@@ -1382,7 +1733,8 @@ static class BlueHeart_MultiplayerPatch {
         if (PlayerCamera.main != null) {
             PlayerCamera.main.StartCoroutine(PlayerCamera.main.CommenceBlinding());
         }
-        UnityEngine.Object.Destroy(heart.gameObject);
+        if (heart != null)
+            UnityEngine.Object.Destroy(heart.gameObject);
 
         if (!WorldGeneration.GetRunSettingBool("endless")) {
             if (Net.IsServer) {
@@ -1431,12 +1783,35 @@ static class BlueHeart_MultiplayerPatch {
             WorldGeneration.world.endlessLoops++;
         }
 
-        foreach (var kv in ScavPlayer.BodyToPlayerDict) {
-            if (kv.Key != null) {
-                kv.Key.forceNoMovement = false;
-            }
+        } finally {
+            ReleaseCutsceneMovement();
         }
-        BlueHeartMp.ClientCutsceneFromHost = false;
+    }
+
+    internal static void StowDrag() {
+        PlayerCamera cam = PlayerCamera.main;
+        if (cam == null) {
+            return;
+        }
+        cam.radialOpen = false;
+        UIInGame.StopPlayerInteractionMenu();
+        Item drag = cam.dragItem;
+        cam.dragItem = null;
+        if (drag == null || cam.body == null) {
+            return;
+        }
+        // still in a slot. the body carries it through the teleport.
+        if (drag.transform.parent != null) {
+            return;
+        }
+        // a mouse-drag has no parent. AutoPickUp fails once the body has already moved, and clearing
+        // dragItem then left the item on the previous layer.
+        cam.body.AutoPickUpItem(drag);
+        if (drag != null && drag.transform.parent == null) {
+            drag.transform.position = cam.body.transform.position;
+            drag.transform.SetParent(cam.body.transform);
+            drag.transform.localPosition = Vector3.zero;
+        }
     }
 
     [ClientReceiver((byte)NetmsgId.CLIENT_BlueHeartCutscene)]
@@ -1450,6 +1825,7 @@ static class BlueHeart_MultiplayerPatch {
         }
         BlueHeartMp.ClientCutsceneFromHost = true;
         Traverse tr = Traverse.Create(BlueHeart.main);
+        StowDrag();
         if (tr.Field<bool>("cutsceneStarted").Value) {
             return;
         }
@@ -1461,7 +1837,9 @@ static class BlueHeart_MultiplayerPatch {
         if (PlayerCamera.main != null) {
             PlayerCamera.main.SetTimeScale(PlayerCamera.SpeedType.Normal, switchSound: false, force: true);
         }
-        BlueHeart.main.StartCoroutine(BlueHeart.main.Cutscene());
+        // keep the cutscene off the heart. the host destroy of that object was stopping it early.
+        MonoBehaviour runner = PlayerCamera.main != null ? PlayerCamera.main : BlueHeart.main;
+        runner.StartCoroutine(BlueHeart.main.Cutscene());
     }
 }
 

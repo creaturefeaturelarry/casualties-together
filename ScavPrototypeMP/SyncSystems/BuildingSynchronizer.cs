@@ -1590,7 +1590,10 @@ public static class BuildingEntity_Start_MultiplayerPatch {
                 NetObjectRegistry.NewGO(__instance.gameObject);
         }
 
-
+#if FULLGAME
+        // worldgen copies are collected once when the layer finishes. this is a host spawn after that.
+        LayerBuildingStream.NoteSpawned(__instance);
+#endif
     }
 
     static bool AttachHeaterRewrites(BuildingEntity building) {
@@ -1966,8 +1969,12 @@ internal class ScavMPBuildingSynchronizer : CasualtiesTogetherSingleton {
 internal sealed class KeepForJoiners : MonoBehaviour {
 }
 
+// layer turrets, dens, and the cargo heart. the far pass leaves these registered.
+internal sealed class LayerPlaced : MonoBehaviour {
+}
+
 #if FULLGAME
-// host registers these so a joiner still receives them.
+// one pass when the layer finishes generating. a later host spawn comes through NoteSpawned.
 internal static class LayerBuildingStream {
     internal static void HostRegister() {
         if (!Net.IsServer)
@@ -1981,9 +1988,10 @@ internal static class LayerBuildingStream {
             if (guns[i] == null)
                 continue;
             BuildingEntity gunBuild = guns[i].GetComponent<BuildingEntity>();
-            if (gunBuild != null && string.IsNullOrEmpty(gunBuild.id))
-                gunBuild.id = "ceilingturret";
-            Try(gunBuild, true);
+            if (gunBuild == null)
+                gunBuild = guns[i].GetComponentInParent<BuildingEntity>();
+            StampTurret(guns[i], gunBuild);
+            Try(gunBuild, false);
         }
 
         BloodSuckerScript[] dens = UnityEngine.Object.FindObjectsOfType<BloodSuckerScript>(true);
@@ -1991,12 +1999,53 @@ internal static class LayerBuildingStream {
             BuildingEntity den = BuildingOf(dens[i]);
             if (den != null && string.IsNullOrEmpty(den.id))
                 den.id = "bloodsuckerden";
-            Try(den, true);
+            Try(den, false);
         }
 
         BlueHeart[] hearts = UnityEngine.Object.FindObjectsOfType<BlueHeart>(true);
         for (int i = 0; i < hearts.Length; i++)
-            Try(BuildingOf(hearts[i]), false);
+            Try(BuildingOf(hearts[i]), true);
+    }
+
+    internal static void NoteSpawned(BuildingEntity build) {
+        if (!Net.IsServer || build == null)
+            return;
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || !world.worldExists || world.generatingWorld)
+            return;
+        CeilingTurret gun = build.GetComponent<CeilingTurret>();
+        if (gun == null)
+            gun = build.GetComponentInChildren<CeilingTurret>(true);
+        if (gun != null) {
+            StampTurret(gun, build);
+            Try(build, false);
+            return;
+        }
+        if (build.GetComponent<BloodSuckerScript>() != null || build.GetComponentInChildren<BloodSuckerScript>(true) != null) {
+            if (string.IsNullOrEmpty(build.id))
+                build.id = "bloodsuckerden";
+            Try(build, false);
+            return;
+        }
+        if (build.GetComponent<BlueHeart>() != null || build.GetComponentInChildren<BlueHeart>(true) != null)
+            Try(build, true);
+    }
+
+    // the lab gun is a slim mesh nested in the structure. its building id is empty.
+    // stamping the normal id makes the client Resources.Load the wide turret.
+    static void StampTurret(CeilingTurret gun, BuildingEntity build) {
+        if (build == null)
+            return;
+        // the lab gun's object name is ceilingturretslim until registration renames it.
+        // alwaysSee stays on after that rename, and it is what the wide turret does not have.
+        string name = gun != null ? gun.gameObject.name : null;
+        bool slim = gun != null && gun.alwaysSee;
+        if (!slim && name != null && name.StartsWith("ceilingturretslim"))
+            slim = true;
+        if (slim)
+            build.id = "ceilingturretslim";
+        else if (string.IsNullOrEmpty(build.id))
+            build.id = "ceilingturret";
     }
 
     static BuildingEntity BuildingOf(Component part) {
@@ -2008,18 +2057,17 @@ internal static class LayerBuildingStream {
         return build;
     }
 
-    static void Try(BuildingEntity build, bool nearOnly) {
+    static void Try(BuildingEntity build, bool keepForJoiners) {
         if (build == null || build.gameObject == null)
             return;
         if (string.IsNullOrEmpty(build.id))
             return;
         if (NetObjectRegistry.ObjectShouldNotBeSynced(build.gameObject))
             return;
-        if (!nearOnly)
+        build.gameObject.GetOrAddComponent<LayerPlaced>();
+        if (keepForJoiners)
             build.gameObject.GetOrAddComponent<KeepForJoiners>();
         if (NetObjectRegistry.IsRegistered(build.gameObject))
-            return;
-        if (nearOnly && !SharedMain.WorldInSimRange(build.transform.position))
             return;
         NetObjectRegistry.NewGO(build.gameObject);
     }

@@ -18,6 +18,8 @@ internal static class EvidenceCache
 	static string _lastId = "";
 	static int _mainThread;
 	static int _lines;
+	static Harmony _harmony;
+	static bool _coreHooked;
 
 	internal static string Evidence() => "cacheTrace=" + _lines;
 
@@ -32,30 +34,7 @@ internal static class EvidenceCache
 			harmony.Patch(corpse, prefix: first);
 		}
 
-		Type resolveOwner = AccessTools.TypeByName("CUCoreLib.Helpers.CustomInstantiate");
-		MethodInfo resolve = resolveOwner == null ? null : AccessTools.Method(resolveOwner, "ResolvePrefab");
-		if (resolve != null)
-			harmony.Patch(resolve, prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeResolve)));
-
-		Type cache = AccessTools.TypeByName("CUCoreLib.Helpers.ResourceCache");
-		MethodInfo tryInit = cache == null ? null : AccessTools.Method(cache, "TryInitialize");
-		if (tryInit != null)
-		{
-			harmony.Patch(
-				tryInit,
-				prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeTryInit)),
-				postfix: new HarmonyMethod(typeof(EvidenceCache), nameof(AfterTryInit)));
-		}
-
-		Type console = AccessTools.TypeByName("CUCoreLib.Patches.ConsolePatch");
-		MethodInfo spawnIds = console == null ? null : AccessTools.Method(console, "GetVanillaSpawnIds");
-		if (spawnIds != null)
-		{
-			harmony.Patch(
-				spawnIds,
-				prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeSpawnIds)),
-				postfix: new HarmonyMethod(typeof(EvidenceCache), nameof(AfterSpawnIds)));
-		}
+		HookCore(harmony);
 
 		MethodInfo generate = AccessTools.Method(typeof(WorldGeneration), "GenerateWorld");
 		if (generate != null)
@@ -77,6 +56,41 @@ internal static class EvidenceCache
 
 		// do not patch Resources.Load. one line per sprite/clip is what made mpverbose logs enormous.
 		FindTheBug.Write("cache trace on");
+	}
+
+	// CUCoreLib's plugin starts after this mod. Arm runs too early to see it.
+	internal static void HookCore(Harmony harmony = null)
+	{
+		if (harmony != null)
+			_harmony = harmony;
+		if (_coreHooked || _harmony == null || Together.CoreLib.Latest == null)
+			return;
+
+		_coreHooked = true;
+		Type resolveOwner = Together.CoreLib.Type("CUCoreLib.Helpers.CustomInstantiate");
+		MethodInfo resolve = resolveOwner == null ? null : AccessTools.Method(resolveOwner, "ResolvePrefab");
+		if (resolve != null)
+			_harmony.Patch(resolve, prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeResolve)));
+
+		Type cache = Together.CoreLib.Type("CUCoreLib.Helpers.ResourceCache");
+		MethodInfo tryInit = cache == null ? null : AccessTools.Method(cache, "TryInitialize");
+		if (tryInit != null)
+		{
+			_harmony.Patch(
+				tryInit,
+				prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeTryInit)),
+				postfix: new HarmonyMethod(typeof(EvidenceCache), nameof(AfterTryInit)));
+		}
+
+		Type console = Together.CoreLib.Type("CUCoreLib.Patches.ConsolePatch");
+		MethodInfo spawnIds = console == null ? null : AccessTools.Method(console, "GetVanillaSpawnIds");
+		if (spawnIds != null)
+		{
+			_harmony.Patch(
+				spawnIds,
+				prefix: new HarmonyMethod(typeof(EvidenceCache), nameof(BeforeSpawnIds)),
+				postfix: new HarmonyMethod(typeof(EvidenceCache), nameof(AfterSpawnIds)));
+		}
 	}
 
 	static void TryPatch(Harmony harmony, MethodInfo target, string prefix, string postfix)
@@ -179,7 +193,7 @@ internal static class EvidenceCache
 
 	static int PrefabCount()
 	{
-		Type cache = AccessTools.TypeByName("CUCoreLib.Helpers.ResourceCache");
+		Type cache = Together.CoreLib.Type("CUCoreLib.Helpers.ResourceCache");
 		FieldInfo field = cache == null ? null : AccessTools.Field(cache, "AllPrefabs");
 		if (field == null)
 			return -1;

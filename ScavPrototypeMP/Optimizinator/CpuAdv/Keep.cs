@@ -16,6 +16,10 @@ internal static class Keep
 				return true;
 			if (cur.GetComponent<BlueHeart>() != null)
 				return true;
+			if (cur.GetComponent<CeilingTurret>() != null)
+				return true;
+			if (cur.GetComponent<GuardScript>() != null)
+				return true;
 			if (cur.GetComponent<ElderThornbackBehaviour>() != null)
 				return true;
 			if (NameKept(cur.name))

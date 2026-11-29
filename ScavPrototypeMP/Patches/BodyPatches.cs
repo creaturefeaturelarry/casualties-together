@@ -450,6 +450,7 @@ namespace Together {
 
             if (__instance.body != null && __instance.body.TryGetNetBody(out NetBody nb)) {
                 nb.lastTimeBark = Time.realtimeSinceStartupAsDouble;
+                UIInGame.NoteBark(nb.lastTimeBark);
             }
         }
     }
@@ -1507,6 +1508,15 @@ namespace Together {
             if (__instance.TryGetNetBody(out NetBody nb) && nb.piggybacking_on != null) {
                 __instance.curSleep = Body.SleepQuality.Okay;
             }
+        }
+    }
+
+    // stock FootStep asks for "Cocrete" when there is no surface. the table key is "Concrete".
+    [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.RandomStepSound))]
+    static class WorldGeneration_RandomStepSound_Cocrete {
+        static void Prefix(ref string step) {
+            if (step == "Cocrete")
+                step = "Concrete";
         }
     }
 }

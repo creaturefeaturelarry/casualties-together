@@ -497,6 +497,43 @@ public static class ConcurrentEndings {
         }
     }
 
+    // a chipped player who loads into a lab where the scientist is already dead.
+    public static void KillChippedJoiner(EndLabScript lab) {
+        if (lab == null || LocalChipDetonateStarted) {
+            return;
+        }
+        ApplyScientistDeathVisuals(lab);
+        LocalChipDetonateStarted = true;
+        Body dying = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+        if (dying != null && dying.alive && PlayerCamera.main != null) {
+            PlayerCamera.main.StartSelfDestruct();
+        }
+        lab.StartCoroutine(DelayedChipDetonate());
+    }
+
+    // unchipped rejoin: the save already placed them. do not replay the labcoat intro.
+    public static void ResumeEscape(EndLabScript lab) {
+        ApplyScientistDeathVisuals(lab);
+    }
+
+    static float _nextLabYap;
+
+    public static void TickLabTalk() {
+        if (!ScientistDead) {
+            return;
+        }
+        EndLabScript lab = EndLabScript.instance;
+        if (lab == null || !lab.doingEscape || Time.time < _nextLabYap) {
+            return;
+        }
+        Body body = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+        if (body == null || !body.hasCargo || !body.conscious || body.talker == null || !body.talker.FinishedTalking()) {
+            return;
+        }
+        _nextLabYap = Time.time + 9f;
+        body.talker.Talk(Locale.GetCharacter("labcommentcalm"), null, force: true, resetTalkTimer: false);
+    }
+
     public static void LatchDeadFinale() {
         FinaleLatched = true;
         SuppressDeathScreen = true;

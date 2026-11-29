@@ -465,6 +465,58 @@ internal static class FixInvSync
         for (int i = 0; i < VersionChanged.Count; i++)
             RepublishForNet(VersionChanged[i]);
         VersionChanged.Clear();
+        RewriteMismatches();
+    }
+
+    // a stored slot or wear byte that is not the live parent keeps clients fighting over that slot.
+    // write the parent the item actually has. the item sitting in the slot is already equal and is left alone.
+    static void RewriteMismatches()
+    {
+        if (!Net.IsServer || !Ready() || NetObjectRegistry.SyncRegistry == null)
+            return;
+        Batch.Clear();
+        foreach (SyncInfo info in NetObjectRegistry.SyncRegistry.Values)
+        {
+            if (info != null)
+                Batch.Add(info);
+        }
+        int wrote = 0;
+        for (int i = 0; i < Batch.Count; i++)
+        {
+            SyncInfo info = Batch[i];
+            Item item;
+            try
+            {
+                item = info.item;
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+            if (item == null || FixContainerInfo.ParentLinkMissing(item))
+                continue;
+            if (!ReadLive(item, out byte data, out ushort net, out byte ver))
+                continue;
+            try
+            {
+                if (info.container_data1.Value == data
+                    && info.container_netId.Value.id == net
+                    && info.container_ver.Value == ver)
+                    continue;
+            }
+            catch (Exception)
+            {
+                continue;
+            }
+            if (Publish(info) > 0)
+                wrote++;
+        }
+        Batch.Clear();
+        if (wrote > 0)
+        {
+            Republish += wrote;
+            Hits += wrote;
+        }
     }
 
     // once we're in game, pick up anything the baseline says is on a body or in a bag.
