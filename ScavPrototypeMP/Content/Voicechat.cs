@@ -816,9 +816,9 @@ public class Voicechat :  CasualtiesTogetherSingleton {
     public static float bg_music_attenuation = 1;
     [SettingDeclarerThingyFloat(0, 2, "setting_mp3vol")]
     public static float mp3_listener_volume = 1.0f;
-    [SettingDeclarerThingyFloat(0, 2, "setting_vclistenvol")]
+    [SettingDeclarerThingyFloat(0, 5, "setting_vclistenvol")]
     public static float my_listener_volume = 1.0f;
-    [SettingDeclarerThingyFloat(0, 2, "setting_micvol")]
+    [SettingDeclarerThingyFloat(0, 5, "setting_micvol")]
     public static float my_volume = 1.0f; // is controlled from OnGUI in the main component
     [SettingDeclarerThingyChoice("setting_micmode", new string[] {
         "setting_micmode_choice_off",
