@@ -217,6 +217,28 @@ internal static class FixSimRange {
     }
 }
 
+// one pass leaves the last point on targetPos. clients never run SpiderHandler.Update, and a body that moved while the solve was off still has the old foot, so that point becomes a line across the map.
+[HarmonyPatch(typeof(IKHandle), nameof(IKHandle.UpdateIK))]
+static class IKHandle_UpdateIK_PinSpider {
+    static void Prefix(IKHandle __instance) {
+        if (!Net.IsRunning || __instance == null)
+            return;
+        if (__instance.GetComponentInParent<SpiderHandler>() == null)
+            return;
+        Vector2 hip = __instance.transform.position;
+        __instance.rootPos = hip;
+        float reach = __instance.maxLength;
+        if (reach < 0.05f)
+            return;
+        Vector2 foot = __instance.targetPos;
+        float limit = reach * 1.4f;
+        if ((foot - hip).sqrMagnitude <= limit * limit)
+            return;
+        Vector2 delta = foot - hip;
+        __instance.targetPos = delta.sqrMagnitude < 0.0001f ? hip : hip + delta.normalized * reach;
+    }
+}
+
 // Update already skips the leg solve outside sim range. FixedUpdate did not, so the body walked off its last line and the legs never caught up.
 [HarmonyPatch(typeof(SpiderHandler), "FixedUpdate")]
 static class SpiderHandler_FixedUpdate_StayWithLegs {
