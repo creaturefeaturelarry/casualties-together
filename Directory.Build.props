@@ -100,7 +100,7 @@
 	<PropertyGroup Condition="'$(BuildType)'=='Debug'">
 		<FullModVersion>$(ModVersion)dev</FullModVersion>
 	</PropertyGroup>
-	<PropertyGroup Condition="!Exists('$(SlnRoot)ScavPrototypeMP\Proprietary\file.cs') and '$(Configuration)'!='ReleaseFullgame'">
+	<PropertyGroup Condition="!Exists('$(SlnRoot)ScavPrototypeMP\Proprietary\file.cs')">
 		<FullModVersion>$(ModVersion)fork$(BuildIdShort)</FullModVersion>
 	</PropertyGroup>
 

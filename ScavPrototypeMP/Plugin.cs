@@ -183,7 +183,7 @@ namespace Together {
             gameObject.hideFlags = HideFlags.HideAndDontSave;
 
             log = base.Logger;
-            win32windowtitlechanger.SetBootPriority();
+            Win32Util.SetBootPriority();
             //log = BepInEx.Logging.Logger.CreateLogSource("Krokosha_MP_CU");
             // Multiplayer Co-op Mod for Casualties: Unknown
 
@@ -625,7 +625,7 @@ namespace Together {
 #endif
 #if TESTING
                 if (arg == ("--kmultidev-setwindownamefromusername")) {
-                    win32windowtitlechanger.SetTitle(Application.productName + UIMainMenu.USERINPUT_NAME);
+                    Win32Util.SetTitle(Application.productName + UIMainMenu.USERINPUT_NAME);
                 }
 #endif
                 if (arg == ("--mp-ip-port")) {
@@ -1392,7 +1392,7 @@ namespace Together {
 
 
 
-    public static class win32windowtitlechanger {
+    public static class Win32Util {
 
         public static bool changed_the_title = false;
 

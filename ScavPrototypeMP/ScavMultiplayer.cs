@@ -1838,7 +1838,7 @@ S_LerpFactor: {_entityManager.LerpFactor}";
 
 
         Util.DelayCallLambda(0.1f, () => {
-            if (!win32windowtitlechanger.changed_the_title) win32windowtitlechanger.SetTitle(_PickGameWindowTitle());
+            if (!Win32Util.changed_the_title) Win32Util.SetTitle(_PickGameWindowTitle());
         });
 
         Singletons.Reverse();

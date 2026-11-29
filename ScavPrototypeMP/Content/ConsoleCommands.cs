@@ -2477,7 +2477,7 @@ public class Con : CasualtiesTogetherSingleton {
 
                 var msg = String.Join(" ", splited.Skip(1));
 
-                win32windowtitlechanger.SetTitle(msg);
+                Win32Util.SetTitle(msg);
 
                 con.LogToConsole($"win32windowtitlechanger.SetTitle(\"{msg}\")");
             }, null, ("string", "message")));
