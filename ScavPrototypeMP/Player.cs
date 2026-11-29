@@ -997,6 +997,9 @@ namespace Together {
             if (IsLocal) {
                 Util.SetUnchipped(unchipped);
             }
+            if (Net.IsServer) {
+                PlayerCheckpoint.RememberChip(GetPersistentId(), unchipped);
+            }
 
         }
 

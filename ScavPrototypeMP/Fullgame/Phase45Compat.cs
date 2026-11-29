@@ -872,6 +872,31 @@ static class PistonScript_Update_HostAuth_MultiplayerPatch {
         }
         return true;
     }
+
+    // stock only flips while the camera body is awake. on the host that is the host, so a KO froze every piston.
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        MethodInfo conscious = AccessTools.PropertyGetter(typeof(Body), "conscious");
+        MethodInfo anyone = AccessTools.Method(typeof(PistonScript_Update_HostAuth_MultiplayerPatch), nameof(AnyoneAwake));
+        foreach (CodeInstruction code in instructions) {
+            if (code.Calls(conscious))
+                yield return new CodeInstruction(OpCodes.Call, anyone);
+            else
+                yield return code;
+        }
+    }
+
+    internal static bool AnyoneAwake(Body cameraBody) {
+        if (!Net.IsRunning)
+            return cameraBody != null && cameraBody.conscious;
+        if (cameraBody != null && cameraBody.alive && cameraBody.conscious)
+            return true;
+        foreach (ScavPlayer player in ScavPlayer.AllPlayers) {
+            Body body = player != null ? player.body : null;
+            if (body != null && body.alive && body.conscious)
+                return true;
+        }
+        return false;
+    }
 }
 
 // onWillRenderObject only runs for a camera that can see the turret. skip it in MP.
@@ -993,7 +1018,10 @@ internal static class CeilingTurretHostSim {
         int id = ct.GetInstanceID();
         bool known = Sent.TryGetValue(id, out SentAim prev);
         bool lost = known && prev.Seeing && !seeing;
-        bool aimDue = fired || lost || (seeing && (!known || Mathf.Abs(Mathf.DeltaAngle(prev.Angle, angle)) > 3f || Time.time >= prev.Next));
+        bool moved = !known || Mathf.Abs(Mathf.DeltaAngle(prev.Angle, angle)) > 2f;
+        // stock aims inside OnWillRenderObject, which multiplayer skips. clients only move when a packet arrives,
+        // including while the barrel is still slewing and nobody is in the beam yet.
+        bool aimDue = fired || lost || (moved && (!known || Time.time >= prev.Next));
         if (!aimDue) {
             return;
         }
@@ -1029,9 +1057,6 @@ internal static class CeilingTurretHostSim {
         if (ct != null) {
             Pose(ct, angle);
             CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
-            if (heard == null) {
-                heard = ct.gameObject.AddComponent<CeilingTurretClient>();
-            }
             heard.Seeing = seeing;
             heard.TimeSaw = timeSaw;
             if (fired) {
@@ -1067,12 +1092,11 @@ internal static class CeilingTurretHostSim {
     }
 
     static void Pose(CeilingTurret ct, float angle) {
-        Traverse.Create(ct).Field("gunAngle").SetValue(angle);
-        if (ct.upperGun == null) {
-            return;
+        if (ct.upperGun != null) {
+            Traverse.Create(ct).Field("gunAngle").SetValue(angle);
+            ct.upperGun.eulerAngles = new Vector3(0f, 0f, angle);
+            ct.upperGun.localPosition = ct.upperGun.up * -0.75f;
         }
-        ct.upperGun.eulerAngles = new Vector3(0f, 0f, angle);
-        ct.upperGun.localPosition = ct.upperGun.up * -0.75f;
     }
 
     internal static void ClientBarrel(CeilingTurret ct) {
@@ -1082,12 +1106,6 @@ internal static class CeilingTurretHostSim {
         CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
         float timeSaw = heard != null ? heard.TimeSaw : 0f;
         bool seeing = heard != null && heard.Seeing;
-        // stock pulls the gun out of the ceiling every render. clients never ran that, so it stayed in the tile until a shot.
-        if (ct.upperGun != null) {
-            float angle = Traverse.Create(ct).Field("gunAngle").GetValue<float>();
-            ct.upperGun.eulerAngles = new Vector3(0f, 0f, angle);
-            ct.upperGun.localPosition = ct.upperGun.up * -0.75f;
-        }
         if (ct.lowerGun != null && ct.barrelAnimCurve != null) {
             Traverse tr = Traverse.Create(ct);
             float t = tr.Field("timeSinceShot").GetValue<float>() + Time.deltaTime;
@@ -1338,6 +1356,7 @@ static class CeilingTurret_OnDestroy_Note {
     }
 }
 
+[HarmonyPatch(typeof(CeilingTurret), "Update")]
 static class CeilingTurret_Update_HostSim_MultiplayerPatch {
     static bool Prefix(CeilingTurret __instance) {
         if (!Net.IsRunning) {

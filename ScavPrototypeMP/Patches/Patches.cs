@@ -626,12 +626,33 @@ public static class Body_HandleVisuals_MultiplayerPatch {
 
 [HarmonyPatch(typeof(Body), "HandleGroundedState")]
 static class Body_HandleGroundedState_ClientRemote {
-    // the host already simulated a remote body. the client only needs the pose packet.
-    static bool Prefix(Body __instance) {
-        if (!Net.IsRunning || Net.IsServer) {
+    // the host already burned feet and tiles. a remote client still has to know if the body is
+    // on the ground, or the fall clip never ends.
+    static bool Prefix(Body body) {
+        if (!Net.IsRunning || Net.IsServer || body == null || Util.IsBodyLocal(body))
             return true;
+        BoxCollider2D col = body.col;
+        if (col == null)
+            return true;
+        Vector2 origin = (Vector2)body.transform.position + col.offset;
+        float down = body.standing ? col.edgeRadius + 0.2f : 3.5f;
+        Vector2 size = body.standing ? new Vector2(col.size.x, col.size.y) : new Vector2(col.size.x, 0.25f);
+        int mask = LayerMask.GetMask("Ground");
+        RaycastHit2D floor = Physics2D.BoxCast(origin, size, 0f, Vector2.down, down, mask);
+        bool hit = floor.collider != null;
+        if (hit && !body.grounded && body.bodyAnimator != null)
+            body.bodyAnimator.Play("Grounded");
+        body.grounded = hit;
+        if (body.moveDir.x != 0f) {
+            RaycastHit2D right = Physics2D.BoxCast(origin, col.size, 0f, Vector2.right, col.edgeRadius + 0.1f, mask);
+            RaycastHit2D left = Physics2D.BoxCast(origin, col.size, 0f, Vector2.left, col.edgeRadius + 0.1f, mask);
+            body.slidingRight = body.moveDir.x > 0f && right.collider != null;
+            body.slidingLeft = body.moveDir.x < 0f && left.collider != null;
+        } else {
+            body.slidingRight = false;
+            body.slidingLeft = false;
         }
-        return Util.IsBodyLocal(__instance);
+        return false;
     }
 }
 
@@ -1393,20 +1414,30 @@ public static class TutorialHandler_Update_MarkiplierPatch {
 [HarmonyPatch(typeof(UnchippedModifier), nameof(UnchippedModifier.Initialize))]
 internal static class UnchippedModifier_Initialize_MultiplayerPatch {
     internal static Dictionary<NetBody, bool> OriginalUnchippedStates = new();
-    static void Prefix(UnchippedModifier __instance) {
-        if (!Net.IsRunning) return;
+    static bool Prefix(UnchippedModifier __instance) {
+        if (!Net.IsRunning) return true;
+        // each player already chose. this modifier would hide the chip for the whole layer.
+        if (Multiplayer.rules.UnchippedIsIndividual)
+            return false;
 
         foreach (var nb in NetBody.all_instances) {
             OriginalUnchippedStates[nb] = nb.unchipped;
         }
-
+        return true;
     }
 }
 
 [HarmonyPatch(typeof(UnchippedModifier), nameof(UnchippedModifier.Disable))]
 static class UnchippedModifier_Disable_MultiplayerPatch {
+    static bool Prefix(UnchippedModifier __instance) {
+        if (Net.IsRunning && Multiplayer.rules.UnchippedIsIndividual)
+            return false;
+        return true;
+    }
+
     static void Postfix(UnchippedModifier __instance) {
         if (!Net.IsRunning) return;
+        if (Multiplayer.rules.UnchippedIsIndividual) return;
 
         if (UnchippedModifier_Initialize_MultiplayerPatch.OriginalUnchippedStates == null) {
             UnchippedModifier_Initialize_MultiplayerPatch.OriginalUnchippedStates = new();

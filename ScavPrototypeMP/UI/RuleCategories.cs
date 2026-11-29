@@ -33,7 +33,7 @@ public static class RuleCategories {
         new Category("hud", "Nametags and HUD",
             nameof(MultiplayerGameRules.ShowPlayerDirections), nameof(MultiplayerGameRules.EnableNametags),
             nameof(MultiplayerGameRules.EnableStatusIcons), nameof(MultiplayerGameRules.UnchippedHideNametags),
-            nameof(MultiplayerGameRules.TeammateListUsesRange)),
+            nameof(MultiplayerGameRules.TeammateListDisabled), nameof(MultiplayerGameRules.TeammateListUsesRange)),
         new Category("text", "Text Chat",
             nameof(MultiplayerGameRules.EnableChatbox), nameof(MultiplayerGameRules.OnlyProximityChat),
             nameof(MultiplayerGameRules.UnchippedProximityChat), nameof(MultiplayerGameRules.SpeechImpairedChat),

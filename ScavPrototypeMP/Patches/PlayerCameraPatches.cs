@@ -442,6 +442,8 @@ static class PlayerCamera_UIOverrideTryPickupFromWorld_MultiplayerPatch {
 
                 }
 
+            } else if (InvButton_get_body_MultiplayerPatch.focused_body != null) {
+                // their inventory is open. a click on that body is a slot click, not a request to close it.
             } else {
 
                 // player just opened radial menu, but like ima try without it to be able to interact with players and radial menu closes automatically
@@ -709,7 +711,7 @@ static class PlayerCamera_HandleWhileDragging_MultiplayerPatch {
 
 
         // player just opened radial menu, but like ima try without it to be able to interact with players and radial menu closes automatically
-        if (!__state && __instance.radialOpen && !Util.IsInWoundView()) {
+        if (!__state && __instance.radialOpen && !Util.IsInWoundView() && InvButton_get_body_MultiplayerPatch.focused_body == null) {
 
             // OG: PlayerCamera.TryPickupFromWorld()
             Component collider2D = Physics2D.OverlapPoint(Camera.main.ScreenToWorldPoint(Input.mousePosition), LayerMask.GetMask("Body", "Limb"));

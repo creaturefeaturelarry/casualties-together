@@ -998,6 +998,8 @@ public static class CraftCommit {
             } catch (Exception e) {
                 Plugin.log.LogWarning("craft destroy " + e.Message);
             }
+            // Destroy is end-of-frame, so the reference is still alive here. this only marks that the host asked stock to delete it.
+            ItemSync.Bug1(sid, "craft UseItem destroy sync=" + sid + " cond=" + (item != null ? item.condition.ToString("0.###") : "gone"));
             // useitem can destroy the object, so the id was captured above.
             YieldedFrom.Remove(inst);
             if (had)

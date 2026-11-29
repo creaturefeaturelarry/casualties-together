@@ -201,6 +201,8 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
     // teammate list greys out and stops tracking people past wound-view range
     public bool TeammateListUsesRange = true;
+    // missing on old presets, so false keeps the list available
+    public bool TeammateListDisabled = false;
 
 
 

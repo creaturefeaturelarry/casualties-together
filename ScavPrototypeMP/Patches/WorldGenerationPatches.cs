@@ -474,6 +474,10 @@ public static class WorldGeneration_GenerateEntityAtPos_MultiplayerPatch {
         foreach (Transform ch in basObj.transform) {
             ScavMPBuildingSynchronizer.RegisterNonUniqueIdBg(ch, false);
         }
+#if FULLGAME
+        if (basObj != null && basObj.name.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0)
+            BlueHeartMp.NoteAnchor(pos);
+#endif
     }
 }
 
@@ -612,6 +616,63 @@ static class WorldGeneration_UpdateWorld_GeothermalSpawnRow_MultiplayerPatch {
         ScrubHotRock(__instance);
     }
 
+    internal static bool InTopBand(Vector2 worldPos) {
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null) {
+            return false;
+        }
+        int chunk = WorldGeneration.CHUNKSIZE;
+        if (chunk < 8) {
+            chunk = 32;
+        }
+        return worldPos.y > (float)world.halfHeight - chunk;
+    }
+
+    internal static void ScrubTop(WorldGeneration world) {
+        if (world == null || world.worldBlocks == null) {
+            return;
+        }
+        int chunk = WorldGeneration.CHUNKSIZE;
+        if (chunk < 8) {
+            chunk = 32;
+        }
+        int w = world.worldBlocks.GetLength(0);
+        int h = world.worldBlocks.GetLength(1);
+        int y0 = h - chunk;
+        if (y0 < 0) {
+            y0 = 0;
+        }
+        if (FluidManager.main != null) {
+            for (int x = 0; x < w; x++) {
+                for (int y = y0; y < h; y++) {
+                    Vector2 pos = world.BlockToWorldPos(new Vector2Int(x, y));
+                    if (FluidManager.main.GetLiquid(pos) != 0) {
+                        FluidManager.main.SetLiquid(pos, 0);
+                    }
+                }
+            }
+        }
+        DropTop(UnityEngine.Object.FindObjectsOfType<GeyserScript>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<SawbladeScript>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<CoilScript>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<GunmineScript>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<StalactiteDropper>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<BearTrap>());
+        DropTop(UnityEngine.Object.FindObjectsOfType<SpikeStabberScript>());
+    }
+
+    static void DropTop(Component[] list) {
+        if (list == null) {
+            return;
+        }
+        for (int i = 0; i < list.Length; i++) {
+            Component item = list[i];
+            if (item != null && InTopBand(item.transform.position)) {
+                UnityEngine.Object.Destroy(item.gameObject);
+            }
+        }
+    }
+
     internal static bool InSpawnBand(Vector2 worldPos) {
         WorldGeneration world = WorldGeneration.world;
         if (world == null || world.biomeDepth != 8) {
@@ -732,6 +793,15 @@ static class WorldGeneration_GeothermalLavaCool_AllPlayers_MultiplayerPatch {
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.DamageBlock), new Type[] { typeof(Vector2Int), typeof(float), typeof(bool), typeof(bool), typeof(bool) })]
 public static class WorldGenerationDamageBlockAnnouncePatch {
     public static NetBody cur_damaging_netbody = null;
+    static int _tileLogs;
+
+    // a ragdoll on a pure client breaks the cell, then the host chunk snapshot puts it back.
+    // swings still predict. the host relay is what breaks a cell this client did not swing at.
+    public static bool Prefix() {
+        if (!Net.IsRunning || Net.IsServer || BlockDamageAuthority.ApplyingRelayedDamage || BlockDamageAuthority.InSwing)
+            return true;
+        return false;
+    }
 
     public static void Postfix(WorldGeneration __instance, Vector2Int pos, float dmg, bool hitSound = true, bool bonusMetal = false, bool ignoreLoot = false) {
         if (Net.IsRunning) {
@@ -740,14 +810,19 @@ public static class WorldGenerationDamageBlockAnnouncePatch {
             log.l($"DamageBlock {Time.time}  ");
 #endif
 
+            if (Net.IsClient && !Net.IsServer && !BlockDamageAuthority.ApplyingRelayedDamage && _tileLogs < 8 && __instance.GetBlock(pos) == 0) {
+                _tileLogs++;
+                Plugin.log.LogWarning("[tile] client broke " + pos.x + "," + pos.y + " dmg=" + dmg.ToString("0.#"));
+            }
+
             if (Net.IsServer) // is host or server
             {
 
                 var blockDamage = __instance.GetBlockDamage(pos);
 
-                if (blockDamage != null) {
+            if (blockDamage != null) {
 
-                    var writer = Net.CreateWriter(NetmsgId.PlayerDamageBlockRelay);
+                var writer = Net.CreateWriter(NetmsgId.PlayerDamageBlockRelay);
 
                     if (cur_damaging_netbody != null) {
                         writer.Put(cur_damaging_netbody.netId);
@@ -1060,20 +1135,28 @@ public static class WorldGeneration_GenerateWorld_MultiplayerPatch {
             try {
                 GameObject heartCont = LoadPrefab("Structures/BlueHeartCont");
                 if (heartCont != null) {
+                    Transform root = heartCont.transform;
                     BlueHeart[] hearts = heartCont.GetComponentsInChildren<BlueHeart>(true);
                     for (int i = 0; i < hearts.Length; i++) {
                         if (hearts[i] == null)
                             continue;
-                        BuildingEntity heartBuild = hearts[i].GetComponent<BuildingEntity>();
-                        if (heartBuild == null)
-                            heartBuild = hearts[i].GetComponentInParent<BuildingEntity>();
-                        if (heartBuild == null) {
-                            heartBuild = hearts[i].gameObject.AddComponent<BuildingEntity>();
+                        // GenerateEntityAtPos only instantiates a direct child that is an item, a building, or named DOSPAWN.
+                        // a heart sitting on any other child never enters the layer, on the host or on a client.
+                        Transform direct = hearts[i].transform;
+                        while (direct.parent != null && direct.parent != root)
+                            direct = direct.parent;
+                        bool spawns = direct.GetComponent<Item>() != null
+                            || direct.GetComponent<BuildingEntity>() != null
+                            || direct.gameObject.name == "DOSPAWN";
+                        BuildingEntity heartBuild = direct.GetComponent<BuildingEntity>();
+                        if (!spawns) {
+                            heartBuild = direct.gameObject.AddComponent<BuildingEntity>();
                             heartBuild.id = "KMPSR_BlueHeart";
-                        } else if (string.IsNullOrEmpty(heartBuild.id) || heartBuild.id == "background") {
+                        } else if (heartBuild != null && (string.IsNullOrEmpty(heartBuild.id) || heartBuild.id == "background")
+                            && direct.GetComponent<BlueHeart>() != null) {
                             heartBuild.id = "KMPSR_BlueHeart";
                         }
-                        if (heartBuild.id == "KMPSR_BlueHeart")
+                        if (heartBuild != null && heartBuild.id == "KMPSR_BlueHeart")
                             ScavMPBuildingSynchronizer.known_entities_with_nonunique_id[heartBuild.id] = heartBuild.gameObject;
                     }
                     log.l("[prefab] ok Structures/BlueHeartCont");

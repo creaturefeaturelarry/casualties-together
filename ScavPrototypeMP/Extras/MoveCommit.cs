@@ -27,6 +27,7 @@ public enum MoveReason : byte {
 // one gesture, one try. host keeps the parent it has, or seats the batch and writes once.
 // a no still says where it is, so we move that same object and dont make another.
 public static class MoveCommit {
+    static int _invLogs;
     public struct Move {
         public ushort item;
         public MoveKind kind;
@@ -628,6 +629,10 @@ public static class MoveCommit {
             rows.Add(Current(moves[i].item));
 
         if (log.verbose) Plugin.log.LogInfo("[move] " + reason + " attempt " + attempt);
+        if (_invLogs < 12 && (reason == MoveReason.Taken || reason == MoveReason.Unconscious || reason == MoveReason.Unreachable)) {
+            _invLogs++;
+            Plugin.log.LogWarning("[inv] move refused " + reason);
+        }
         return new Receipt {
             session = session,
             attempt = attempt,

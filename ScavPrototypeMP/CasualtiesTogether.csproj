@@ -160,9 +160,6 @@
 		<Reference Include="LiteEntitySystem">
 			<HintPath>$(LibsDir)\LiteEntitySystem.dll</HintPath>
 		</Reference>
-		<Reference Include="CUCoreLib">
-			<HintPath>$(LibsDir)\CUCoreLib\CUCoreLib.dll</HintPath>
-		</Reference>
 		<Reference Include="com.rlabrecque.steamworks.net" Condition="'$(GameType)' != 'Fullgame'">
 			<HintPath>$(LibsDir)\com.rlabrecque.steamworks.net.dll</HintPath>
 		</Reference>

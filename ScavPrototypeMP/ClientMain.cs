@@ -475,6 +475,7 @@ public class ClientMain : MonoBehaviour {
         if (Multiplayer.rules.NoInventoryLock || !target.body.conscious) {
             InvButton_get_body_MultiplayerPatch.focused_body = target.body;
             InvButton_get_body_MultiplayerPatch.focused_body_position_smooth = Camera.main.WorldToScreenPoint(InvButton_get_body_MultiplayerPatch.focused_body.transform.position);
+            HeldSeat.Present(target.body);
             PlayerCamera.main.radialOpen = true;
         }
     }
@@ -788,10 +789,27 @@ public class ClientMain : MonoBehaviour {
         }
 
         foreach (var v in SetBlockChunks) {
+            if (!ChunkPaintable(v))
+                continue;
             WorldGeneration.world.UpdateChunk(v);
         }
 
         SetBlockChunks.Clear();
+    }
+
+    // UpdateChunk indexes chunks[,] and worldBlocks. a negative or past-the-edge chunk throws and drops the rest of the packet.
+    static bool ChunkPaintable(Vector2Int chunk) {
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || chunk.x < 0 || chunk.y < 0)
+            return false;
+        if ((uint)chunk.x >= world.chunkWidth || (uint)chunk.y >= world.chunkHeight)
+            return false;
+        int size = WorldGeneration.CHUNKSIZE;
+        if (size < 1)
+            return false;
+        long x1 = (long)chunk.x * size + (size - 1);
+        long y1 = (long)chunk.y * size + (size - 1);
+        return x1 < world.width && y1 < world.height;
     }
 
 

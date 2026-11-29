@@ -103,7 +103,8 @@ static class BodyViewStep {
     static float _halfH;
 
     internal static bool Allow(Body body) {
-        if (body == null || !Net.IsRunning || Util.IsBodyLocal(body)) {
+        // a player at 10 Hz steps the walk cycle. the root is already interpolated.
+        if (body == null || !Net.IsRunning || Util.IsBodyLocal(body) || body.GetComponent<NetBody>() != null) {
             SlowTick.Step = 0f;
             return true;
         }
@@ -299,6 +300,8 @@ static class Limb_Update_Tick {
     }
 
     static bool Prefix(Limb __instance) {
+        if (__instance != null && __instance.body != null && __instance.body.GetComponent<NetBody>() != null)
+            return true;
         return SlowTick.Due(__instance);
     }
 
@@ -313,9 +316,9 @@ static class Limb_Update_Tick {
         MethodInfo setCached = AccessTools.Method(typeof(Limb_Update_Tick), nameof(SetFloat));
         foreach (CodeInstruction code in instructions) {
             if (code.Calls(delta))
-                yield return new CodeInstruction(OpCodes.Call, owed);
+                yield return CrystalSeptic_Update_Tick.KeepTarget(code, owed);
             else if (code.Calls(setFloat))
-                yield return new CodeInstruction(OpCodes.Call, setCached);
+                yield return CrystalSeptic_Update_Tick.KeepTarget(code, setCached);
             else
                 yield return code;
         }
@@ -341,10 +344,18 @@ static class CrystalSeptic_Update_Tick {
         MethodInfo owed = AccessTools.Method(typeof(SlowTick), nameof(SlowTick.Delta));
         foreach (CodeInstruction code in instructions) {
             if (code.Calls(delta))
-                yield return new CodeInstruction(OpCodes.Call, owed);
+                yield return KeepTarget(code, owed);
             else
                 yield return code;
         }
+    }
+
+    // a replaced call is often the target of a branch. a fresh instruction drops that label and the method fails to compile.
+    internal static CodeInstruction KeepTarget(CodeInstruction code, MethodInfo method) {
+        CodeInstruction next = new CodeInstruction(OpCodes.Call, method);
+        next.labels.AddRange(code.labels);
+        next.blocks.AddRange(code.blocks);
+        return next;
     }
 }
 
@@ -500,9 +511,9 @@ static class Item_Update_SleepWrites {
         MethodInfo enabledWrite = AccessTools.Method(typeof(Item_Update_SleepWrites), nameof(Enabled));
         foreach (CodeInstruction code in instructions) {
             if (code.Calls(sim))
-                yield return new CodeInstruction(OpCodes.Call, simWrite);
+                yield return CrystalSeptic_Update_Tick.KeepTarget(code, simWrite);
             else if (code.Calls(enabled))
-                yield return new CodeInstruction(OpCodes.Call, enabledWrite);
+                yield return CrystalSeptic_Update_Tick.KeepTarget(code, enabledWrite);
             else
                 yield return code;
         }
