@@ -58,3 +58,6 @@ tools/FakePlayer/
 # :uuhh:
 **/bin/
 **/obj/
+ScavPrototypeMP/Native/TogetherSteamIo.dll
+ScavPrototypeMP/Native/TogetherSteamIo.exp
+ScavPrototypeMP/Native/TogetherSteamIo.obj
