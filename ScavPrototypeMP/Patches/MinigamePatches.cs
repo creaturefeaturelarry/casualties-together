@@ -855,9 +855,38 @@ namespace Together {
             plr.minigame_currentItem = null;
             plr.minigame_targetobject = new AnyObjectNetId(); // null object
 
+            Server_RemoveFromSessions(plr);
+        }
+
+        // the players still in a session draw everyone else's hand from the last involved list they got.
+        // only a normal MinigameEnd sent them a new one, and only while the server still counted the leaver
+        // as in it. a force end (treatment done, walked off, denied), a death or a new minigame did not,
+        // so the others kept the leaver's hand on screen, stopped where it was.
+        static void Server_RemoveFromSessions(ScavPlayer plr) {
             foreach (MinigameSession sess in active_sessions) {
-                sess.involved_players.Remove(plr);
+                if (sess.involved_players.Remove(plr)) {
+                    Server_SendInvolvedToRemaining(sess);
+                }
             }
+        }
+
+        static void Server_SendInvolvedToRemaining(MinigameSession sess) {
+            if (sess.minigame_ended) {
+                return;
+            }
+            sess.involved_players.RemoveWhere(p => p == null);
+            if (sess.involved_players.Count == 0) {
+                return;
+            }
+            Server_SendCurrentInvolved(sess.involved_players.First(), sess);
+        }
+
+        // a player who leaves the game while in a session
+        public static void Server_ForgetLeavingPlayer(ScavPlayer plr) {
+            if (!Net.IsRunning || !Net.IsServer) {
+                return;
+            }
+            Server_RemoveFromSessions(plr);
         }
 
         public static void Server_ForceEndMinigameForPlayer(ScavPlayer plr) {
@@ -907,7 +936,8 @@ namespace Together {
             }
 
 
-            Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: plrids.ToList());
+            // ordered: a player who restarts the same minigame gets one list without them, then one with them.
+            Net.Server_SendToClients(DeliveryMethod.ReliableOrdered, writer, clientIds: plrids.ToList());
             // WRITER END;
 
 
@@ -1294,12 +1324,12 @@ namespace Together {
 
                 MinigameSession sess = GetSessionThisPlayerIsInvolvedIn(plr);
 
+                // sends the remaining players their new list. this player's own copy was ignored, its minigame is over.
                 Server_PlayerExitedMinigame(plr);
                 if (sess != null) {
 #if !RELEASE
                     Plugin.log.LogWarning($"SERVER: MinigameEnd PROPERLY :) {DebugHelp.GetPlayerFullDebugString(clientId)} ");
 #endif
-                    Server_SendCurrentInvolved(plr, sess);
                 } else {
                     // yes this happens and its not sus 
                 }
