@@ -35,7 +35,7 @@ namespace Together {
         static int _layerSeen = int.MinValue;
 
         internal static void Tick() {
-            if (!Net.IsRunning) {
+            if (!log.verbose || !Net.IsRunning) {
                 return;
             }
             int layer = WorldGeneration.world != null ? WorldGeneration.world.biomeDepth : -1;
@@ -50,6 +50,9 @@ namespace Together {
         }
 
         internal static void Say(string topic, string detail) {
+            if (!log.verbose) {
+                return;
+            }
             log.l("[findthebuginator] " + topic + " " + detail, false);
         }
 
