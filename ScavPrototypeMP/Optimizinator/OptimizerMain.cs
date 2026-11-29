@@ -73,6 +73,7 @@ public static class OptimizerMain {
         Try(typeof(FixInvDrag));
         Try(typeof(FixSimRange));
         InstallCpuAdv();
+        Try(typeof(IKHandle_UpdateIK_PinSpider));
         Try(typeof(SpiderHandler_FixedUpdate_StayWithLegs));
         FindTheBug.Install(_harmony);
         SyncInfoPark.Install(_harmony);

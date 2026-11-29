@@ -4,7 +4,7 @@
 	<PropertyGroup>
 
 		<ModVersion>5.5.6</ModVersion>
-		<FullModVersion>$(ModVersion)</FullModVersion>
+		<FullModVersion>$(ModVersion)beta</FullModVersion>
 
 		<SlnRoot>$(SolutionDir)</SlnRoot>
 
@@ -100,7 +100,7 @@
 	<PropertyGroup Condition="'$(BuildType)'=='Debug'">
 		<FullModVersion>$(ModVersion)dev</FullModVersion>
 	</PropertyGroup>
-	<PropertyGroup Condition="!Exists('$(SlnRoot)ScavPrototypeMP\Proprietary\file.cs')">
+	<PropertyGroup Condition="!Exists('$(SlnRoot)ScavPrototypeMP\Proprietary\file.cs') and '$(Configuration)'!='ReleaseFullgame'">
 		<FullModVersion>$(ModVersion)fork$(BuildIdShort)</FullModVersion>
 	</PropertyGroup>
 
