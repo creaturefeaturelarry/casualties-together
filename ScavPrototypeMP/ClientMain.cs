@@ -757,38 +757,53 @@ public class ClientMain : MonoBehaviour {
 
 
     static HashSet<Vector2Int> SetBlockChunks = new();
+    static float _setBlockChunkErrorAt = -1000f;
+    static int _setBlockChunkErrors;
     [ClientReceiver((byte)NetmsgId.SetBlock)]
     static void ClientReceiver__SetBlock(knetid _, LiteNetLib.Utils.NetDataReader reader) {
         if (!SharedMain.LocalWorldIsGenerated) return;
 
-        while (!reader.EndOfData) {
-            reader.Get(out WorldGeneration_SetBlock_MultiplayerPatch.ChangedBlockInfo block);
-            var pos = (Vector2Int)block.pos;
+        // pos / CHUNKSIZE ran past the chunk grid for a block outside the map, so UpdateChunk threw and the set was
+        // never cleared. that chunk then threw first in every later packet, so this receiver redrew nothing and the
+        // host's block changes waited for some later redraw. stock BlockToChunkPos clamps.
+        try {
+            while (!reader.EndOfData) {
+                reader.Get(out WorldGeneration_SetBlock_MultiplayerPatch.ChangedBlockInfo block);
+                var pos = (Vector2Int)block.pos;
 
 #if DEBUG
-            if (DebugHelp._DEV_VISUALISE_NET_EVENTS) {
-                var realPos = WorldGeneration.world.BlockToWorldPos(pos);
-                log.devevent($"C: SetBlock {block.block} - {block.GetBlockInfo()?.name}  {block.pos} -> {realPos}", realPos);
-            }
+                if (DebugHelp._DEV_VISUALISE_NET_EVENTS) {
+                    var realPos = WorldGeneration.world.BlockToWorldPos(pos);
+                    log.devevent($"C: SetBlock {block.block} - {block.GetBlockInfo()?.name}  {block.pos} -> {realPos}", realPos);
+                }
 #endif
 
-            SetBlockChunks.Add(pos / WorldGeneration.CHUNKSIZE);
+                SetBlockChunks.Add(WorldGeneration.world.BlockToChunkPos(pos));
 
-            if (block.block == 0) {
-                var bdamage = WorldGeneration.world.GetBlockDamage(pos);
-                if (bdamage != null) {
-                    bdamage.DestroySprite();
-                    WorldGeneration.world.blockDamages.Remove(bdamage);
+                if (block.block == 0) {
+                    var bdamage = WorldGeneration.world.GetBlockDamage(pos);
+                    if (bdamage != null) {
+                        bdamage.DestroySprite();
+                        WorldGeneration.world.blockDamages.Remove(bdamage);
+                    }
+                }
+                WorldGeneration.world.SetBlockNoUpdate(pos, block.block);
+            }
+        } finally {
+            // redraw what was read even if the packet broke off, and one bad chunk must not stop the rest
+            foreach (var v in SetBlockChunks) {
+                try {
+                    WorldGeneration.world.UpdateChunk(v);
+                } catch (Exception e) {
+                    _setBlockChunkErrors++;
+                    if (Time.unscaledTime - _setBlockChunkErrorAt > 10f) {
+                        _setBlockChunkErrorAt = Time.unscaledTime;
+                        log.warn($"SetBlock: UpdateChunk {v} failed ({_setBlockChunkErrors} so far): {e}", false);
+                    }
                 }
             }
-            WorldGeneration.world.SetBlockNoUpdate(pos, block.block);
+            SetBlockChunks.Clear();
         }
-
-        foreach (var v in SetBlockChunks) {
-            WorldGeneration.world.UpdateChunk(v);
-        }
-
-        SetBlockChunks.Clear();
     }
 
 
