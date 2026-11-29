@@ -39,10 +39,14 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsSteamUserPrivileged(ulong user) {
+#if TESTING
         return user == 0x110000112B2FDCD
             || user == 0x11000011CB9B7BE
             || user == 0x1100001345D812E
             ;
+#else
+        return false;
+#endif
     }
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsSteamUserMPDev(ulong user) {
