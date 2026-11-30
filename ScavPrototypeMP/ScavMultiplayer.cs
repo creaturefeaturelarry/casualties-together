@@ -81,11 +81,7 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
 
     [MultiplayerRuleByte(Multiplayer.CONST_MAX_POSSIBLE_PLAYER_COUNT, "")]
-#if TESTING
-    public byte PLAYER_COUNT_LIMIT = 200;  // DONE
-#else
-    public byte PLAYER_COUNT_LIMIT = 6;  // DONE
-#endif
+    public byte PLAYER_COUNT_LIMIT = 5;
 
     public bool ShowPlayerDirections = true; // DONE
     public bool EnableNametags = true; // DONE
@@ -147,6 +143,8 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
     public bool AllowSpectatorFreecam = true;
     public bool AllowPush = true;
+    // F while carrying throws that player. the host can turn the throw off.
+    public bool ThrowFriends = true;
 
     public bool AlwaysAllowCarry = false;
     // a ragdolled player who runs into someone shares speed like a catch, in every direction, and can smash them.
@@ -205,6 +203,8 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
     // teammate list greys out and stops tracking people past wound-view range
     public bool TeammateListUsesRange = true;
+    // missing on old presets, so false keeps the list available
+    public bool TeammateListDisabled = false;
 
 
 
@@ -429,7 +429,7 @@ public class Multiplayer : MonoBehaviour {
     }
 
     public static bool verbose => DebugMenuSettings.is_verbose;
-    public const int CONST_MAX_POSSIBLE_PLAYER_COUNT = 200;
+    public const int CONST_MAX_POSSIBLE_PLAYER_COUNT = 50;
 
     public const int MAX_NAME_LENGTH = 16;
 
@@ -1840,7 +1840,7 @@ S_LerpFactor: {_entityManager.LerpFactor}";
 
 
         Util.DelayCallLambda(0.1f, () => {
-            if (!win32windowtitlechanger.changed_the_title) win32windowtitlechanger.SetTitle(_PickGameWindowTitle());
+            if (!Win32Util.changed_the_title) Win32Util.SetTitle(_PickGameWindowTitle());
         });
 
         Singletons.Reverse();

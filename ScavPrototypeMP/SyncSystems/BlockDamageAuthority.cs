@@ -14,7 +14,10 @@ internal static class BlockDamageAuthority {
 
     // set while the client applies damage the host relayed, which is not damage this player dealt
     public static bool ApplyingRelayedDamage;
+    public static int SwingFrame = -1;
     static float localBlockDamageThisSwing;
+
+    public static bool InSwing => SwingFrame == Time.frameCount;
 
     public static void RecordLocalDamage(float damage) {
         if (Net.IsClient && !ApplyingRelayedDamage)
@@ -24,6 +27,7 @@ internal static class BlockDamageAuthority {
     // damage the world applied since the last swing (an explosion, say) must not ride along with this swing
     public static void BeginLocalSwing() {
         localBlockDamageThisSwing = 0f;
+        SwingFrame = Time.frameCount;
     }
 
     public static float TakeLocalBlockDamage() {

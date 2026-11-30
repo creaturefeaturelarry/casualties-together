@@ -1,5 +1,7 @@
 using CasualtiesTogetherUtils;
 using HarmonyLib;
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Together;
@@ -26,7 +28,7 @@ internal static class HeldSeat
 			if (quiet == null || quiet.Released)
 			{
 				if (quiet != null)
-					Object.Destroy(quiet);
+					UnityEngine.Object.Destroy(quiet);
 				item.gameObject.AddComponent<HeldQuiet>();
 			}
 			if (item.rb != null)
@@ -34,7 +36,7 @@ internal static class HeldSeat
 			return;
 		}
 		if (quiet != null)
-			Object.Destroy(quiet);
+			UnityEngine.Object.Destroy(quiet);
 	}
 
 	// a worn bag is the item plus the sprite copies on the body. unload detaches the item and leaves the copies.
@@ -59,11 +61,26 @@ internal static class HeldSeat
 	{
 		if (item == null || !Net.IsRunning || item.transform.parent != null)
 			return;
+		ArmLoose(item);
+	}
+
+	// knockout and a few other drops unparent without DropItem. the quiet collider stays off,
+	// the rigidbody is simulated, and the item falls through the floor on every machine that copies the pose.
+	internal static void ArmLoose(Item item)
+	{
+		if (item == null || !Net.IsRunning || item.transform.parent != null)
+			return;
+		if (CraftCommit.Yielded(item))
+			return;
+		if (MoveTool.CollidersHeld(item.gameObject))
+			return;
+		if (ItemSync.TryGetSyncInfo(item, out SyncInfo si) && si != null && si.placeGhost.Value)
+			return;
 		HeldQuiet quiet = item.GetComponent<HeldQuiet>();
 		if (quiet != null)
 		{
 			quiet.Release();
-			Object.Destroy(quiet);
+			UnityEngine.Object.Destroy(quiet);
 		}
 		if (item.TryGetComponent(out Wearable worn))
 			worn.ClearSprites();
@@ -72,15 +89,55 @@ internal static class HeldSeat
 		{
 			item.rb.bodyType = RigidbodyType2D.Dynamic;
 			item.rb.simulated = true;
+			item.rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+		}
+	}
+
+	static readonly Dictionary<int, int> _parent = new Dictionary<int, int>();
+
+	// once, on the frame the item leaves a slot, a bag, or a hand. later frames leave a placed item alone.
+	internal static void NoteParent(Item item)
+	{
+		if (item == null || !Net.IsRunning)
+			return;
+		int id = item.GetInstanceID();
+		int parent = item.transform.parent != null ? item.transform.parent.GetInstanceID() : 0;
+		if (_parent.TryGetValue(id, out int prev) && prev != 0 && parent == 0)
+			ArmLoose(item);
+		_parent[id] = parent;
+	}
+
+	// the inventory button opens their slots. quiet may still have the colliders off from when they were awake.
+	internal static void Present(Body body)
+	{
+		if (body == null)
+			return;
+		if (body.slots != null)
+		{
+			for (int i = 0; i < body.slots.Length; i++)
+				Quiet(body.GetItem(i));
+		}
+		if (body.limbs == null)
+			return;
+		for (int i = 0; i < body.limbs.Length; i++)
+		{
+			Limb limb = body.limbs[i];
+			if (limb == null)
+				continue;
+			Item[] worn = limb.GetComponentsInChildren<Item>(true);
+			for (int j = 0; j < worn.Length; j++)
+				Quiet(worn[j]);
 		}
 	}
 
 	// true when this copy should not be a world item. the owner's own body is left alone.
-	// an unconscious body stays lootable.
+	// an unconscious body stays lootable. the steal rule leaves a conscious one lootable too.
 	// a loose item is already dropped. a stale worn byte used to keep its colliders off, so it fell through the ground.
 	internal static bool Blocked(Item item)
 	{
 		if (item == null || !Net.IsRunning || item.transform.parent == null)
+			return false;
+		if (Multiplayer.rules.NoInventoryLock)
 			return false;
 		Body body = BodyOf(item);
 		if (body != null)
@@ -214,6 +271,93 @@ internal static class HeldSeat
 		if (limb != null)
 			return limb.body;
 		return parent.GetComponentInParent<Body>();
+	}
+
+	struct Claim
+	{
+		internal byte Data;
+		internal ushort Net;
+		internal byte Ver;
+	}
+
+	static readonly Dictionary<int, Claim> _refused = new Dictionary<int, Claim>();
+
+	// the other item's stored byte names this same slot or wear. taking it would trade places every tick.
+	internal static bool SameClaim(SyncInfo self, Item other)
+	{
+		if (self == null || other == null || self.item == other)
+			return false;
+		if (!ItemSync.TryGetSyncInfo(other, out SyncInfo theirs) || theirs == null)
+			return false;
+		try
+		{
+			return theirs.container_data1.Value == self.container_data1.Value
+				&& theirs.container_netId.Value.id == self.container_netId.Value.id
+				&& theirs.container_ver.Value == self.container_ver.Value;
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	// true while this sync byte is the one we already refused. a new byte clears it.
+	internal static bool ClaimRefused(SyncInfo info)
+	{
+		if (info == null || info.item == null)
+			return false;
+		int id = info.item.GetInstanceID();
+		if (!_refused.TryGetValue(id, out Claim claim))
+			return false;
+		try
+		{
+			if (claim.Data == info.container_data1.Value
+				&& claim.Net == info.container_netId.Value.id
+				&& claim.Ver == info.container_ver.Value)
+				return true;
+		}
+		catch (Exception)
+		{
+		}
+		_refused.Remove(id);
+		return false;
+	}
+
+	internal static void RefuseClaim(SyncInfo info)
+	{
+		if (info == null || info.item == null)
+			return;
+		try
+		{
+			_refused[info.item.GetInstanceID()] = new Claim
+			{
+				Data = info.container_data1.Value,
+				Net = info.container_netId.Value.id,
+				Ver = info.container_ver.Value
+			};
+		}
+		catch (Exception)
+		{
+			return;
+		}
+		ParkRefused(info.item);
+	}
+
+	internal static void ReleaseClaim(SyncInfo info)
+	{
+		if (info == null || info.item == null)
+			return;
+		_refused.Remove(info.item.GetInstanceID());
+	}
+
+	// loose, but not a physics body. the host byte is unchanged.
+	internal static void ParkRefused(Item item)
+	{
+		if (item == null || item.rb == null)
+			return;
+		item.rb.simulated = false;
+		item.rb.velocity = Vector2.zero;
+		item.rb.angularVelocity = 0f;
 	}
 }
 

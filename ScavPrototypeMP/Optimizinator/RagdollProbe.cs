@@ -47,7 +47,7 @@ internal static class RagdollProbe {
     }
 
     internal static void Pack(Body body, bool standing, Vector2 vel, bool carried) {
-        if (body == null) {
+        if (!log.verbose || body == null) {
             return;
         }
         int id = body.GetInstanceID();
@@ -61,7 +61,7 @@ internal static class RagdollProbe {
     }
 
     internal static void Event(Body body, string why, string extra = null) {
-        if (body == null || string.IsNullOrEmpty(why)) {
+        if (!log.verbose || body == null || string.IsNullOrEmpty(why)) {
             return;
         }
         int id = body.GetInstanceID();
@@ -77,7 +77,7 @@ internal static class RagdollProbe {
     }
 
     internal static void Tick(Body body) {
-        if (!Net.IsRunning || body == null) {
+        if (!log.verbose || !Net.IsRunning || body == null) {
             return;
         }
         bool player = false;
@@ -279,7 +279,7 @@ internal static class RagdollProbe {
     }
 
     static void Log(string line) {
-        if (Plugin.log == null || string.IsNullOrEmpty(line)) {
+        if (!log.verbose || Plugin.log == null || string.IsNullOrEmpty(line)) {
             return;
         }
         Plugin.log.LogInfo(line);
