@@ -41,13 +41,6 @@ internal static class BuildInfo {
     }
 
     private static Type FindType(string name) {
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            Type type = assembly.GetType(name, false);
-            if (type != null) {
-                return type;
-            }
-        }
-
-        return null;
+        return Together.CoreLib.Type(name);
     }
 }

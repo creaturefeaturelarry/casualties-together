@@ -1146,6 +1146,12 @@ public static class Util {
         if (Net.IsRunning && WorldMP.RunUnchippedLock.Locked && !Multiplayer.rules.UnchippedIsIndividual) {
             return WorldMP.RunUnchippedLock.GlobalUnchipped;
         }
+        if (Net.IsRunning && Multiplayer.rules.UnchippedIsIndividual) {
+            ScavPlayer local = ScavPlayer.LocalPlayer;
+            if (local != null && (local.body != null || Util.IsInWorld())) {
+                return local.IsUnchipped();
+            }
+        }
         if (Util.IsInWorld()) {
             return WorldGeneration.unchipped;
         }
@@ -1523,12 +1529,9 @@ public static class Util {
                 air = 0;
                 continue;
             }
-            if (FluidManager.main != null) {
-                Vector2 floor = world.BlockToWorldPos(new Vector2Int(bx, y));
-                if (FluidManager.main.GetLiquid(floor) == 6 || FluidManager.main.GetLiquid(floor + Vector2.up) == 6) {
-                    air = 0;
-                    continue;
-                }
+            if (SpawnHazard(world, bx, y, stand)) {
+                air = 0;
+                continue;
             }
             PaintSpawnChunk(world, bx, stand, ChunkSize());
             pos = world.BlockToWorldPos(new Vector2Int(bx, stand));
@@ -1538,12 +1541,27 @@ public static class Util {
     }
 
     static Vector2 TopRowSpawn(WorldGeneration world, float x) {
+        int width = (int)world.width;
+        int bx = BlockX(world, x, width);
+        for (int dx = 0; dx <= 24; dx++) {
+            for (int dir = -1; dir <= 1; dir += 2) {
+                if (dx == 0 && dir > 0) {
+                    break;
+                }
+                int tryX = bx + dx * dir;
+                if (tryX < 0 || tryX >= width) {
+                    continue;
+                }
+                // air above a real floor, not the crust and not a pit or a magma cell.
+                if (TryWwmrColumn(world, tryX, 3, out Vector2 pos)) {
+                    return pos;
+                }
+            }
+        }
         int size = ChunkSize();
         int height = (int)world.height;
-        int width = (int)world.width;
         int top = height - 1;
         int row = top - (top % size);
-        int bx = BlockX(world, x, width);
         bool air = false;
         for (int y = top; y >= row; y--) {
             ushort block = world.GetBlock(new Vector2Int(bx, y));
@@ -1551,18 +1569,73 @@ public static class Util {
                 air = true;
                 continue;
             }
-            if (!air) {
+            if (!air || block == 36 || block == 39) {
                 continue;
             }
+            int head = 0;
+            for (int a = 1; a <= 3; a++) {
+                if (y + a >= height || world.GetBlock(new Vector2Int(bx, y + a)) != 0)
+                    break;
+                head++;
+            }
+            if (head < 3 || SpawnHazard(world, bx, y, y + 1))
+                continue;
             PaintSpawnChunk(world, bx, y + 1, size);
             return world.BlockToWorldPos(new Vector2Int(bx, y + 1));
         }
-        int hang = top - 2;
-        if (hang < row) {
-            hang = row;
+        return CarveDrop(world, bx);
+    }
+
+    // no open floor in reach. cut a shaft of air above the first real block so the body is not inside rock or over a pit.
+    static Vector2 CarveDrop(WorldGeneration world, int bx) {
+        int height = (int)world.height;
+        int floor = 1;
+        for (int y = height - 2; y >= 1; y--) {
+            ushort block = world.GetBlock(new Vector2Int(bx, y));
+            if (block != 0 && block != 36 && block != 39) {
+                floor = y;
+                break;
+            }
         }
-        PaintSpawnChunk(world, bx, hang, size);
-        return world.BlockToWorldPos(new Vector2Int(bx, hang));
+        int stand = floor + 1;
+        int size = ChunkSize();
+        for (int i = 0; i < 4; i++) {
+            int y = stand + i;
+            if (y >= height)
+                break;
+            Vector2Int cell = new Vector2Int(bx, y);
+            if (world.GetBlock(cell) != 0)
+                world.SetBlock(cell, 0);
+            if (FluidManager.main != null)
+                FluidManager.main.SetLiquid(world.BlockToWorldPos(cell), 0);
+        }
+        PaintSpawnChunk(world, bx, stand, size);
+        return world.BlockToWorldPos(new Vector2Int(bx, stand));
+    }
+
+    static bool SpawnHazard(WorldGeneration world, int bx, int floor, int stand) {
+        if (FluidManager.main != null) {
+            Vector2 floorPos = world.BlockToWorldPos(new Vector2Int(bx, floor));
+            Vector2 standPos = world.BlockToWorldPos(new Vector2Int(bx, stand));
+            if (FluidManager.main.GetLiquid(floorPos) != 0 || FluidManager.main.GetLiquid(standPos) != 0)
+                return true;
+        }
+        Vector2 at = world.BlockToWorldPos(new Vector2Int(bx, stand));
+        Collider2D[] hits = Physics2D.OverlapCircleAll(at, 2.5f);
+        for (int i = 0; i < hits.Length; i++) {
+            Collider2D col = hits[i];
+            if (col == null)
+                continue;
+            if (col.GetComponentInParent<BearTrap>() != null
+                || col.GetComponentInParent<SpikeStabberScript>() != null
+                || col.GetComponentInParent<GeyserScript>() != null
+                || col.GetComponentInParent<SawbladeScript>() != null
+                || col.GetComponentInParent<CoilScript>() != null
+                || col.GetComponentInParent<GunmineScript>() != null
+                || col.GetComponentInParent<StalactiteDropper>() != null)
+                return true;
+        }
+        return false;
     }
 
     static Vector2 AscentSpawn(WorldGeneration world) {

@@ -21,6 +21,7 @@ public static class PlayerCheckpoint {
     // mp species lock. separate from the bep config gg uses for a solo run.
     static readonly Dictionary<string, string> _species = new Dictionary<string, string>();
     static readonly Dictionary<string, int> _speciesSlot = new Dictionary<string, int>();
+    static readonly Dictionary<string, bool> _chip = new Dictionary<string, bool>();
 
     public static void Tick() {
         if (_writing || !Net.IsServer || !Util.IsWorldGenerated())
@@ -94,6 +95,7 @@ public static class PlayerCheckpoint {
                 StoreCurrentBiome(folder, WorldGeneration.world.biomeDepth);
             if (!string.IsNullOrEmpty(keepSpecies))
                 StampSpecies(folder, keepSpecies, keepSlot);
+            RememberChip(plr.GetPersistentId(), plr.unchipped);
             if (plr.IsLocal)
                 CopyHostFlag(folder);
         } catch (Exception e) {
@@ -141,6 +143,14 @@ public static class PlayerCheckpoint {
 
             plr.body.transform.position = pos;
             MapPoses.TryApply(plr.body);
+            if (TryRecallChip(plr.GetPersistentId(), out bool chip)) {
+                WorldMP.RunUnchippedLock.ApplyingSynced = true;
+                try {
+                    plr.SetUnchipped(chip);
+                } finally {
+                    WorldMP.RunUnchippedLock.ApplyingSynced = false;
+                }
+            }
             if (plr.ServerPlayerState != null) {
                 plr.ServerPlayerState.loaded_save = true;
                 plr.ServerPlayerState.did_give_spawn_location_from_a_save = false;
@@ -215,6 +225,26 @@ public static class PlayerCheckpoint {
     internal static void OnHostTransferInstalled() {
         _species.Clear();
         _speciesSlot.Clear();
+        _chip.Clear();
+    }
+
+    public static void RememberChip(string persistentId, bool unchipped) {
+        if (string.IsNullOrEmpty(persistentId))
+            return;
+        _chip[persistentId] = unchipped;
+        StampChip(Path.Combine(SavesystemPatch.SessionSaveFolder, persistentId), unchipped);
+    }
+
+    public static bool TryRecallChip(string persistentId, out bool unchipped) {
+        unchipped = false;
+        if (string.IsNullOrEmpty(persistentId))
+            return false;
+        if (_chip.TryGetValue(persistentId, out unchipped))
+            return true;
+        if (!ReadChipFile(Path.Combine(SavesystemPatch.SessionSaveFolder, persistentId), out unchipped))
+            return false;
+        _chip[persistentId] = unchipped;
+        return true;
     }
 
     public static bool TryReadSpecies(string persistentId, out string species, out int slot) {
@@ -327,6 +357,35 @@ public static class PlayerCheckpoint {
         PlayerCamera cam = PlayerCamera.main;
         if (cam != null && cam.craftingPanel != null && cam.craftingPanel.activeSelf)
             cam.RefreshRecipeList();
+    }
+
+    static void StampChip(string folder, bool unchipped) {
+        var path = Path.Combine(folder, "save.sv");
+        if (!File.Exists(path))
+            return;
+        try {
+            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(path)));
+            root["ggUnchipped"] = unchipped;
+            File.WriteAllBytes(path, SaveSystem.Zip(root.ToString(Newtonsoft.Json.Formatting.None)));
+        } catch (Exception e) {
+            log.error($"PlayerCheckpoint.StampChip\n{e}");
+        }
+    }
+
+    static bool ReadChipFile(string folder, out bool unchipped) {
+        unchipped = false;
+        var path = Path.Combine(folder, "save.sv");
+        if (!File.Exists(path))
+            return false;
+        try {
+            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(path)));
+            if (root["ggUnchipped"] == null || root["ggUnchipped"].Type != JTokenType.Boolean)
+                return false;
+            unchipped = root.Value<bool>("ggUnchipped");
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     static void StampSpecies(string folder, string species, int slot) {

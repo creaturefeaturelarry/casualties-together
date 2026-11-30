@@ -1,4 +1,3 @@
-using CUCoreLib.Networking;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -47,7 +46,7 @@ internal static class MpBody {
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool HostCore() {
         try {
-            return MultiplayerApi.IsHost;
+            return CoreMp.IsHost;
         } catch {
             return false;
         }
@@ -56,7 +55,7 @@ internal static class MpBody {
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool ClientCore() {
         try {
-            return MultiplayerApi.IsClient;
+            return CoreMp.IsClient;
         } catch {
             return false;
         }
@@ -372,18 +371,18 @@ internal static class MpBody {
                 return false;
             }
 
-            MethodInfo method = MultiplayerApi.FindKrokMpMethod(scavType, "GetClientIdFromBody",
+            MethodInfo method = CoreMp.FindKrokMpMethod(scavType, "GetClientIdFromBody",
                 new[] { typeof(Body) });
             if (method != null) {
                 object value = method.Invoke(null, new object[] { _localBody });
                 networkClientId = KnetToUInt(value);
             }
 
-            MemberInfo localMember = MultiplayerApi.FindKrokMpMember(scavType, "LocalPlayer")
-                ?? MultiplayerApi.FindKrokMpMember(scavType, "LOCAL_PLAYER");
+            MemberInfo localMember = CoreMp.FindKrokMpMember(scavType, "LocalPlayer")
+                ?? CoreMp.FindKrokMpMember(scavType, "LOCAL_PLAYER");
             object localPlayer = ReadMember(localMember, null);
-            MemberInfo idMember = MultiplayerApi.FindKrokMpMember(scavType, "playerId")
-                ?? MultiplayerApi.FindKrokMpMember(scavType, "PlayerId");
+            MemberInfo idMember = CoreMp.FindKrokMpMember(scavType, "playerId")
+                ?? CoreMp.FindKrokMpMember(scavType, "PlayerId");
             object idValue = ReadMember(idMember, localPlayer);
             playerId = KnetToUInt(idValue);
 
@@ -427,7 +426,7 @@ internal static class MpBody {
 
             Type knetType = Resolve("knetid");
             if (knetType == null) {
-                MemberInfo idMember = MultiplayerApi.FindKrokMpMember(scavType, "playerId");
+                MemberInfo idMember = CoreMp.FindKrokMpMember(scavType, "playerId");
                 if (idMember is FieldInfo field) {
                     knetType = field.FieldType;
                 } else if (idMember is PropertyInfo property) {
@@ -438,7 +437,7 @@ internal static class MpBody {
                 return null;
             }
 
-            MethodInfo method = MultiplayerApi.FindKrokMpMethod(scavType, "GetBodyFromClientId",
+            MethodInfo method = CoreMp.FindKrokMpMethod(scavType, "GetBodyFromClientId",
                 new[] { knetType });
             if (method == null) {
                 return null;
@@ -485,7 +484,7 @@ internal static class MpBody {
                 return 0;
             }
 
-            MethodInfo method = MultiplayerApi.FindKrokMpMethod(scavType, "GetClientIdFromBody",
+            MethodInfo method = CoreMp.FindKrokMpMethod(scavType, "GetClientIdFromBody",
                 new[] { typeof(Body) });
             if (method == null) {
                 return 0;
@@ -676,7 +675,7 @@ internal static class MpBody {
 
     private static Type Resolve(string name) {
         try {
-            return MultiplayerApi.ResolveKrokMpType(name);
+            return CoreMp.ResolveKrokMpType(name);
         } catch {
             return null;
         }
@@ -705,7 +704,7 @@ internal static class MpBody {
     private static bool CoreAvailable() {
         // cUCoreLib hard dep. IsAvailable is false until its multiplayer bridge is up.
         try {
-            return MultiplayerApi.IsAvailable;
+            return CoreMp.IsAvailable;
         } catch {
             return false;
         }
@@ -714,7 +713,7 @@ internal static class MpBody {
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool ActiveCore() {
         try {
-            return MultiplayerApi.IsAvailable && MultiplayerApi.IsRunning;
+            return CoreMp.IsAvailable && CoreMp.IsRunning;
         } catch {
             return false;
         }
@@ -725,7 +724,7 @@ internal static class MpBody {
         try {
             Body before = _localBody;
             int beforeChar = before != null ? before.charType : -1;
-            if (MultiplayerApi.TryGetLocalBody(out Body body)) {
+            if (CoreMp.TryGetLocalBody(out Body body)) {
                 _localBody = body;
             }
 
