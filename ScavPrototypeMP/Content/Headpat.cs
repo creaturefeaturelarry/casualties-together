@@ -1,3 +1,4 @@
+using CasualtiesTogetherUtils;
 using HarmonyLib;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -412,7 +413,7 @@ namespace Together {
             const int n = 256;
             Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
             tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Point;
             Color[] pix = new Color[n * n];
             float half = (n - 1) * 0.5f;
             for (int y = 0; y < n; y++) {
@@ -474,7 +475,7 @@ namespace Together {
             _armW = a1.width;
             _armH = a1.height;
             Texture2D sheet = new Texture2D(_armW * 3, _armH, TextureFormat.RGBA32, false);
-            sheet.filterMode = FilterMode.Bilinear;
+            sheet.filterMode = FilterMode.Point;
             sheet.wrapMode = TextureWrapMode.Clamp;
             sheet.SetPixels(0, 0, _armW, _armH, a1.GetPixels());
             sheet.SetPixels(_armW, 0, _armW, _armH, a2.GetPixels());
@@ -498,7 +499,7 @@ namespace Together {
             if (!ImageConversion.LoadImage(tex, bytes)) {
                 return null;
             }
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Point;
             tex.wrapMode = TextureWrapMode.Clamp;
             return tex;
         }
