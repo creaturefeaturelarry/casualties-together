@@ -459,48 +459,54 @@ namespace Together {
         }
 
         static void EnsureArt() {
-            if (_arms != null) {
+            // return if already loaded
+            if (_arms != null && _heads != null) {
                 return;
             }
-            Texture2D a1 = Load("headpat_arm1.png");
-            Texture2D a2 = Load("headpat_arm2.png");
-            Texture2D a3 = Load("headpat_arm3.png");
-            _heads[0] = Load("headpat_head0.png");
-            _heads[1] = Load("headpat_head1.png");
-            _heads[2] = Load("headpat_head2.png");
-            if (a1 == null || a2 == null || a3 == null) {
+            
+            // load headpat arms/head
+            Sprite arm1Sprite = CoopModAssets.LoadSprite("headpat_arm1.png");
+            Sprite arm2Sprite = CoopModAssets.LoadSprite("headpat_arm2.png");
+            Sprite arm3Sprite = CoopModAssets.LoadSprite("headpat_arm3.png");
+            // nullcheck because loadsprite is stupid and i hate it
+            if (arm1Sprite == null || arm2Sprite == null || arm3Sprite == null) {
                 return;
             }
-            _armW = a1.width;
-            _armH = a1.height;
-            Texture2D sheet = new Texture2D(_armW * 3, _armH, TextureFormat.RGBA32, false);
-            sheet.filterMode = FilterMode.Point;
-            sheet.wrapMode = TextureWrapMode.Clamp;
-            sheet.SetPixels(0, 0, _armW, _armH, a1.GetPixels());
-            sheet.SetPixels(_armW, 0, _armW, _armH, a2.GetPixels());
-            sheet.SetPixels(_armW * 2, 0, _armW, _armH, a3.GetPixels());
-            sheet.Apply(false, false);
-            _arms = sheet;
-            _armPix = sheet.GetPixels32();
+            // load every head (expie,milky,dune)
             for (int i = 0; i < 3; i++) {
-                if (_heads[i] != null) {
-                    _headPix[i] = _heads[i].GetPixels32();
+                _heads[i] = CoopModAssets.LoadSprite("headpat_head" + i + ".png").texture;
+            }
+            // nullchecks
+            if (arm1Sprite.texture == null || arm2Sprite.texture == null || arm3Sprite.texture == null) {
+                return;
+            }
+            for (int i = 0; i < 3; i++) {
+                if (_heads[i] == null) {
+                    return;
                 }
             }
-        }
-
-        static Texture2D Load(string name) {
-            byte[] bytes = CoopModAssets.ReadResource("textures." + name);
-            if (bytes == null) {
-                return null;
+            // get arm width and height for the spritesheet
+            _armW = arm1Sprite.texture.width;
+            _armH = arm1Sprite.texture.height;
+            
+            // create spritesheet (arm animation)
+            Texture2D sheet = new Texture2D(_armW * 3, _armH, TextureFormat.RGBA32, false);
+            // set filter/wrapmode
+            sheet.filterMode = FilterMode.Point;
+            sheet.wrapMode = TextureWrapMode.Clamp;
+            // set the pixels inside the spritesheet
+            sheet.SetPixels(0, 0, _armW, _armH, arm1Sprite.texture.GetPixels());
+            sheet.SetPixels(_armW, 0, _armW, _armH, arm2Sprite.texture.GetPixels());
+            sheet.SetPixels(_armW * 2, 0, _armW, _armH, arm3Sprite.texture.GetPixels());
+            // actually update the texture
+            sheet.Apply(false, false);
+            // set the texture to a script variable for other functions to use
+            _arms = sheet;
+            _armPix = sheet.GetPixels32();
+            // getting the pixels from the heads for some reason
+            for (int i = 0; i < 3; i++) {
+                _headPix[i] = _heads[i].GetPixels32();
             }
-            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(tex, bytes)) {
-                return null;
-            }
-            tex.filterMode = FilterMode.Point;
-            tex.wrapMode = TextureWrapMode.Clamp;
-            return tex;
         }
 
         [HarmonyPatch(typeof(Body), nameof(Body.Attack))]
