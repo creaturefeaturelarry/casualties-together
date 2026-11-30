@@ -15,7 +15,7 @@ internal static class ChipCachePatch {
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.SetUnchipped))]
 internal static class WorldUnchippedChipCachePatch {
     private static void Postfix(bool unchipped) {
-        TeammateListHost.ViewerUnchipped = unchipped;
+        TeammateListHost.RefreshViewerChip();
         TeammateListHost.Roster?.ResampleChipFlags();
     }
 }

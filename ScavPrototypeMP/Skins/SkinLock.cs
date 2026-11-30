@@ -1,4 +1,3 @@
-using CUCoreLib.Networking;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Reflection;
@@ -48,7 +47,7 @@ internal static class SkinLock {
         }
 
         try {
-            MultiplayerApi.Broadcast(LockChannel, Payload(false), false, true);
+            Together.CoreMp.Broadcast(LockChannel, Payload(false), false, true);
         } catch (Exception ex) {
             Log("broadcast failed: " + ex.Message);
         }
@@ -143,7 +142,7 @@ internal static class SkinLock {
 
     private static void ChatMessage(string message) {
         try {
-            Assembly assembly = MultiplayerApi.KrokMpAssembly;
+            Assembly assembly = Together.CoreMp.KrokMpAssembly;
             Type chat = assembly == null ? null : assembly.GetType("Together.Chat");
             if (chat == null) {
                 return;

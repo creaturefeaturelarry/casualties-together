@@ -36,7 +36,7 @@ internal static class FindTheBug {
     }
 
     internal static void Write(string line) {
-        if (!On || line == null) {
+        if (!log.verbose || !On || line == null) {
             return;
         }
         log.l("[findthebuginator] " + line, false);

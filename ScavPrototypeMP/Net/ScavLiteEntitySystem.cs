@@ -141,7 +141,7 @@ namespace Together {
         private SyncVar<Vector2_4byte_200> _velocity;
 
         private SyncVar<SByteScalarVec2> _moveDir;
-        [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated)]
+        [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.SyncGroup4)]
         private SyncVar<Vector2> _targetLookPos;
         private SyncVar<bool> _isRight;
         private SyncVar<bool> _crouching;
@@ -677,6 +677,8 @@ namespace Together {
         }
 
         public void ApplyBodyTeleportPacket(BodyTeleportPacket data) {
+            if (data.IsPiggyback && FriendThrow.StaleCarry(nb))
+                return;
             if (CreateCharacter()) {
 #if DEBUG
                 if (log.verbose) {
@@ -694,6 +696,8 @@ namespace Together {
             }
         }
         public static void ApplyBodyTeleportPacket(NetBody nb, BodyTeleportPacket data) {
+            if (data.IsPiggyback && FriendThrow.StaleCarry(nb))
+                return;
             log.devevent($"BodyTeleportPacket NB {nb}", data.Position);
 
             if (data.RagdollTime <= 0) {
@@ -713,7 +717,10 @@ namespace Together {
                     nb.StartPiggyback(target_nb, false, true);
                 }
             } else if (nb.piggybacking_on != null) {
+                FriendThrow.NoteServerReleased(nb);
                 nb.StopPiggyback();
+            } else {
+                FriendThrow.NoteServerReleased(nb);
             }
         }
 
@@ -807,20 +814,32 @@ namespace Together {
         }
         internal void ApplyDataToBody() {
             Body body = nb.body;
+            if (body == null)
+                return;
+            // far remote players only keep the root the shift arrow reads.
+            Vector2 at = _standing.Value ? _position.InterpolatedValue : _position.Value;
+            if (FarBody.Hold(nb, at))
+                return;
 
-            body.targetLookPos = _targetLookPos.InterpolatedValue;
+            // facing comes from the flag. pinning the look onto the body line, then letting
+            // SwitchDir read it, flipped a sit or lay clip every time the cursor sat behind the model.
+            bool faceRight = _isRight.Value;
+            body.targetLookPos = _targetLookPos.Value;
             body.moveDir = (Vector2)_moveDir.Value;
             body.crouching = _crouching.Value;
             body.handSlot = _offHand.Value ? 1 : 0;
 
 
-            if (_isPiggyback.Value) {
+            if (_isPiggyback.Value && FriendThrow.StaleCarry(nb)) {
+                // throw already let go locally. this snapshot would put them back on the carrier.
+            } else if (_isPiggyback.Value) {
                 if (NetBody.TryGetNetBodyFromId(_piggyback.Value, out NetBody target_nb)) {
                     nb.StartPiggyback(target_nb, false, true);
                 }
             } else if (nb.IsPiggybacking() && Time.unscaledTime - nb.piggybackStartedUnscaled < 2f) {
                 // server pose is still the one from the ground. stopping the carry here is what lets that snapshot land.
             } else {
+                FriendThrow.NoteServerReleased(nb);
                 if (nb.IsPiggybacking()) {
                     nb.StopPiggyback();
                 }
@@ -830,7 +849,7 @@ namespace Together {
                         Vector2 interp = _position.InterpolatedValue;
                         nb.SetBodyPosition(interp);
                         EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, interp);
-                        body.ForceSwitchDir(_isRight.Value);
+                        body.ForceSwitchDir(faceRight);
                     } else {
                         if (!KM.DistanceCheck(body.transform.position, _position.Value, 10)) {
                             Vector2 raw = _position.Value;
@@ -934,8 +953,12 @@ namespace Together {
             if (sc.sqrMagnitude < 0.0001f)
                 return;
             Vector3 cur = nb.body.transform.localScale;
-            if (cur.x != sc.x || cur.y != sc.y)
-                nb.body.transform.localScale = new Vector3(sc.x, sc.y, cur.z);
+            float x = sc.x;
+            // the server scale is the puppet's last turn. writing it back holds the local flip until that packet returns.
+            if (nb.body.conscious && cur.x != 0f && x != 0f)
+                x = Mathf.Abs(x) * Mathf.Sign(cur.x);
+            if (cur.x != x || cur.y != sc.y)
+                nb.body.transform.localScale = new Vector3(x, sc.y, cur.z);
         }
 
         internal bool readingRagdollData = false;
@@ -1087,6 +1110,9 @@ namespace Together {
         public SyncVar<Vector2_4byte_512> spider_target;
         public SyncVar<float> spider_biteCooldown;
         public SyncVar<float> spider_stunTime;
+        byte _biteGate;
+        byte _stunGate;
+        float _conditionPeak;
 
         //trader  
         public SyncVar<Vector2_4byte_512> trader_desiredpos;
@@ -1250,6 +1276,15 @@ namespace Together {
 
         static HashSet<string> UnfoundResourceIds = new HashSet<string>();
         GameObject InstantiateResource(string resourceId, in Vector2 pos) {
+#if FULLGAME
+            // slim lab guns live inside the structure, not as their own Resources entry.
+            // world clear left the local copy. bind that instead of the wide turret.
+            if (resourceId == "ceilingturretslim") {
+                GameObject slim = ClaimSlimTurret(pos);
+                if (slim != null)
+                    return slim;
+            }
+#endif
             bool isBackground = false;
             GameObject resource = Resources.Load<GameObject>(resourceId);
 
@@ -1355,6 +1390,41 @@ namespace Together {
 
             return instantiatedObject;
         }
+
+#if FULLGAME
+        static GameObject ClaimSlimTurret(Vector2 pos) {
+            CeilingTurret[] guns = UnityEngine.Object.FindObjectsOfType<CeilingTurret>(true);
+            CeilingTurret best = null;
+            float bestSqr = 9f;
+            for (int i = 0; i < guns.Length; i++) {
+                CeilingTurret gun = guns[i];
+                if (gun == null)
+                    continue;
+                bool slimName = gun.gameObject.name != null && gun.gameObject.name.StartsWith("ceilingturretslim");
+                if (!gun.alwaysSee && !slimName)
+                    continue;
+                BuildingEntity build = gun.GetComponent<BuildingEntity>();
+                if (build == null)
+                    build = gun.GetComponentInParent<BuildingEntity>();
+                GameObject root = build != null ? build.gameObject : gun.gameObject;
+                if (NetObjectRegistry.IsRegistered(root))
+                    continue;
+                float sqr = ((Vector2)root.transform.position - pos).sqrMagnitude;
+                if (sqr < bestSqr) {
+                    bestSqr = sqr;
+                    best = gun;
+                }
+            }
+            if (best == null)
+                return null;
+            BuildingEntity held = best.GetComponent<BuildingEntity>();
+            if (held == null)
+                held = best.GetComponentInParent<BuildingEntity>();
+            GameObject claimed = held != null ? held.gameObject : best.gameObject;
+            claimed.transform.position = pos;
+            return claimed;
+        }
+#endif
 
 
 
@@ -1680,7 +1750,7 @@ namespace Together {
             if (item.condition < 0f) {
                 item.condition = 0f;
             }
-            if (condition.Value != item.condition) {
+            if (condition.Value != SyncStep.StepItem(item.condition)) {
                 return true;
             }
             if (favourited.Value != item.favourited) {
@@ -1722,6 +1792,8 @@ namespace Together {
                 if (_custom.data != null && _custom.data.Length > 0 && _custom.data[0] is float data0 && specialdata2.Value != data0) {
                     return true;
                 }
+            } else if (item.id == "liquidcentrifuge" && _custom != null && _custom.data != null && _custom.data.Length > 0 && _custom.data[0] is float spin && specialdata2.Value != spin) {
+                return true;
             } else if (_plushLive && _plush != null && _plush.index >= 0) {
                 if (specialdata1.Value != (byte)_plush.index) {
                     return true;
@@ -1880,6 +1952,41 @@ namespace Together {
             return false;
         }
 
+        // 0 idle, 1 coasting above the snap, 2 snapped under it.
+        void GateTimer(ref byte phase, float live, ref SyncVar<float> field, bool stun) {
+            if (live > 0.5f) {
+                if (phase != 1) {
+                    if (field.Value != 0f) {
+                        field.Value = 0f;
+                    }
+                    phase = 1;
+                    SyncStep.Timer(stun, 0);
+                } else {
+                    SyncStep.Timer(stun, 2);
+                }
+                return;
+            }
+            if (live > 0f) {
+                if (phase != 2) {
+                    field.Value = live;
+                    phase = 2;
+                    SyncStep.Timer(stun, 1);
+                } else {
+                    SyncStep.Timer(stun, 2);
+                }
+                return;
+            }
+            if (phase != 0) {
+                if (field.Value != 0f) {
+                    field.Value = 0f;
+                }
+                phase = 0;
+                SyncStep.Timer(stun, 0);
+            } else {
+                SyncStep.Timer(stun, 2);
+            }
+        }
+
         internal void WriteObjectIntoPacket() {
             EnsureParts();
             FixSyringeHold.Begin(this, out FixSyringeHold.Snap syringe);
@@ -1901,10 +2008,18 @@ namespace Together {
 
                         FloatAngle newRot = go.transform.rotation.eulerAngles.z;
                         newRot.Normalize();
+                        newRot.Degrees = Mathf.Round(newRot.Degrees);
+                        bool rotWrote = _rotation.Value.Degrees != newRot.Degrees;
                         _rotation.Value = newRot;
-                    }
+                        SyncStep.Rot(rotWrote);
 
-                    _scale.Value = go.transform.localScale;
+                        Vector2 scale = go.transform.localScale;
+                        scale.x = Mathf.Round(scale.x * 100f) * 0.01f;
+                        scale.y = Mathf.Round(scale.y * 100f) * 0.01f;
+                        bool scaleWrote = _scale.Value.x != scale.x || _scale.Value.y != scale.y;
+                        _scale.Value = scale;
+                        SyncStep.Scale(scaleWrote);
+                    }
                 }
 
                 if (has_rb && !onBody) {
@@ -1923,7 +2038,10 @@ namespace Together {
                     item.condition = 0f;
                 }
 
-                condition.Value = item.condition;
+                float stepped = SyncStep.StepItem(item.condition);
+                bool condWrote = condition.Value != stepped;
+                condition.Value = stepped;
+                SyncStep.Cond(condWrote);
                 favourited.Value = item.favourited;
 #if FULLGAME
                 itemLabel.Value = item.label ?? "";
@@ -1955,6 +2073,8 @@ namespace Together {
                     if (_custom.data != null && _custom.data.Length > 0 && _custom.data[0] is float f) {
                         specialdata2.Value = f;
                     }
+                } else if (item.id == "liquidcentrifuge" && _custom != null && _custom.data != null && _custom.data.Length > 0 && _custom.data[0] is float spin) {
+                    specialdata2.Value = spin;
                 } else if (_plushLive && _plush != null && _plush.index >= 0) {
                     specialdata1.Value = (byte)_plush.index;
                 }
@@ -1991,7 +2111,10 @@ namespace Together {
 
             } else if (_buildLive && _build != null) {
                 BuildingEntity b = _build;
-                condition.Value = b.GetHealth();
+                float stepped = SyncStep.StepBuilding(ref _conditionPeak, b.GetHealth());
+                bool condWrote = condition.Value != stepped;
+                condition.Value = stepped;
+                SyncStep.Cond(condWrote);
 
                 if (b.TryGetComponent(out TrackerBuildingEntityBackgroundified tr)) {
                     building_backgroundified.Value = tr.is_backgroundified;
@@ -2013,8 +2136,8 @@ namespace Together {
                     specialdata1.Value = drel.working.ToByte();
                 } else if (go.TryGetComponent(out SpiderHandler spider)) {
                     spider_target.Value = spider.target;
-                    spider_biteCooldown.Value = spider.biteCooldown;
-                    spider_stunTime.Value = spider.stunTime;
+                    GateTimer(ref _biteGate, spider.biteCooldown, ref spider_biteCooldown, false);
+                    GateTimer(ref _stunGate, spider.stunTime, ref spider_stunTime, true);
                 } else if (go.TryGetComponent(out GrabberPlant grabber)) {
                     // tip and the bone scale, only while a player is in this chunk. the next write after they walk in carries the host tip.
                     if (GrabberPlant_Update_MultiplayerPatch.Live(go.transform.position)) {
@@ -2066,7 +2189,13 @@ namespace Together {
                 }
             }
             for (int i = stack.Count - 1; i >= 0; i--) {
-                byte id = (byte)reg[stack[i].liquidId];
+                string liquidId = stack[i].liquidId;
+                if (string.IsNullOrEmpty(liquidId)) {
+                    stack.RemoveAt(i);
+                    continue;
+                }
+                if (reg == null || !reg.TryGetValue(liquidId, out byte id))
+                    continue;
                 if (LiquidListed(id)) {
                     continue;
                 }
@@ -2087,7 +2216,8 @@ namespace Together {
             ml = 0f;
             bool found = false;
             for (int i = 0; i < stack.Count; i++) {
-                if ((byte)reg[stack[i].liquidId] != id) {
+                string liquidId = stack[i].liquidId;
+                if (reg == null || string.IsNullOrEmpty(liquidId) || !reg.TryGetValue(liquidId, out byte mapped) || mapped != id) {
                     continue;
                 }
                 ml = stack[i].amount;
@@ -2552,6 +2682,7 @@ namespace Together {
             }
             // seating and unloading in here is the packet, not the player. do not tell the host we moved it.
             Item parked = null;
+            bool contested = false;
             MoveCommit.PushApply();
             try {
                 bool run = FixInvSync.KeepHeld(this)
@@ -2576,22 +2707,31 @@ namespace Together {
                         HeldSeat.Release(item);
                     }
                 } else if (run) {
+                    // another item already owns this slot or wear under the same byte. do not sit on the body again.
+                    contested = container_data1.Value >= 100 && HeldSeat.ClaimRefused(this);
                     // still loose on this machine. sit on the owner while the slot or bag parent lands.
-                    if (!Net.IsServer && go.transform.parent == null) {
+                    if (!contested && !Net.IsServer && go.transform.parent == null) {
                         go.transform.position = SpawnNearOwner();
                     }
 
                     ItemSync.ItemsContainerInfo ici = ItemSync.ItemGetContainerInfo(item);
 
-                    if (CheckIfContainerIsWrong(ici)) {
+                    if (!contested && CheckIfContainerIsWrong(ici)) {
                         if (container_data1.Value >= 100) { // above 100 is a body 
                             if (ContainerLink.TryBody(this, out NetBody nb)) { // move the item to that player cuz its gonna get synced eventually
                                 if (container_data1.Value == 100) { // wearing
-                                    go.transform.position = nb.transform.position;
-                                    if (!item.Stats.wearable) {
-                                        nb.body.AutoPickUpItem(item);
+                                    Item worn = item.Stats != null && item.Stats.wearable ? nb.body.GetWearableBySlotID(item.Stats.wearSlotId) : null;
+                                    if (worn != null && worn != item && HeldSeat.SameClaim(this, worn)) {
+                                        HeldSeat.RefuseClaim(this);
+                                        contested = true;
                                     } else {
-                                        ItemSync.Body_ForceWearWearable(nb.body, item);
+                                        HeldSeat.ReleaseClaim(this);
+                                        go.transform.position = nb.transform.position;
+                                        if (!item.Stats.wearable) {
+                                            nb.body.AutoPickUpItem(item);
+                                        } else {
+                                            ItemSync.Body_ForceWearWearable(nb.body, item);
+                                        }
                                     }
                                 } else {
                                     int slot = container_data1.Value - 200;
@@ -2610,6 +2750,11 @@ namespace Together {
                                             HeldSeat.Show(item);
                                         } else if (occupant != null && occupant != item && CraftCommit.Yielded(item)) {
                                             // this copy was the ingredient. the result is in the slot now. do not take it back.
+                                            stole = true;
+                                        } else if (occupant != null && occupant != item && HeldSeat.SameClaim(this, occupant)) {
+                                            // same slot byte. evicting them just swaps who floats.
+                                            HeldSeat.RefuseClaim(this);
+                                            contested = true;
                                             stole = true;
                                         } else if (occupant != null && occupant != item && SlotHold.Other(nb.body, slot, item)) {
                                             // this slot is already spoken for. sit in the next open one instead of dropping it.
@@ -2642,10 +2787,10 @@ namespace Together {
                                         HeldSeat.Seat(nb.body, item, slot);
                                     }
                                 }
-                                if (nb.IsBodyLocal()) {
+                                if (!contested && nb.IsBodyLocal()) {
                                     ItemSync.RecordAndApplyInvState(nb.body);
                                 }
-                                if (DebugHelp._DEV_VISUALISE_NET_EVENTS) {
+                                if (!contested && DebugHelp._DEV_VISUALISE_NET_EVENTS) {
                                     DebugHelp.OnNetEvent(nb.transform.position, $"OBJSYNC: Item pickup {this} -> {nb}  data1: {container_data1}");
                                 }
                             }
@@ -2670,7 +2815,9 @@ namespace Together {
                 }
                 FixInvSync.AfterApply(this);
                 BagPlace.AfterApply(this);
-                if (item != null && container_data1.Value >= 100) {
+                if (contested) {
+                    HeldSeat.ParkRefused(item);
+                } else if (item != null && container_data1.Value >= 100) {
                     HeldSeat.Quiet(item);
                 }
             } finally {
@@ -2768,6 +2915,11 @@ namespace Together {
                     if (cib.data != null && cib.data.Length > 0 && cib.data[0] is float f) {
                         cib.data[0] = specialdata2;
                     }
+                } else if (item.id == "liquidcentrifuge" && item.TryGetComponent(out CustomItemBehaviour spin)) {
+                    if (spin.data == null || spin.data.Length == 0 || !(spin.data[0] is float))
+                        spin.data = new object[] { specialdata2.Value };
+                    else
+                        spin.data[0] = specialdata2.Value;
                 } else if (item.TryGetComponent(out PlushScript plush)) {
                     if (plush.index != specialdata1) {
                         plush.index = specialdata1;
@@ -3325,7 +3477,7 @@ namespace Together {
         public SyncVar<Color24> playerColor;
 
         public SyncVar<SByteScalarVec2> Move;
-        [SyncVarFlags(SyncFlags.Interpolated)]
+        [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.SyncGroup4)]
         public SyncVar<Vector2> LookPos;
         [SyncVarFlags(SyncFlags.Interpolated)]
         public SyncVar<Vector2_4byte_512> CameraPos;

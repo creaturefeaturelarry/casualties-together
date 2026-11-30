@@ -160,9 +160,6 @@
 		<Reference Include="LiteEntitySystem">
 			<HintPath>$(LibsDir)\LiteEntitySystem.dll</HintPath>
 		</Reference>
-		<Reference Include="CUCoreLib">
-			<HintPath>$(LibsDir)\CUCoreLib\CUCoreLib.dll</HintPath>
-		</Reference>
 		<Reference Include="com.rlabrecque.steamworks.net" Condition="'$(GameType)' != 'Fullgame'">
 			<HintPath>$(LibsDir)\com.rlabrecque.steamworks.net.dll</HintPath>
 		</Reference>
@@ -491,6 +488,21 @@
 		</EmbeddedResource>
 	</ItemGroup>
 
+	<Target Name="BuildSteamIo" BeforeTargets="BeforeBuild">
+		<PropertyGroup>
+			<_VcVars64 Condition="Exists('C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
+			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
+			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files\Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
+			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
+		</PropertyGroup>
+		<Error Condition="'$(_VcVars64)' == ''" Text="vcvars64.bat was not found. Install Visual Studio 2022 Build Tools, Community, Professional, or Enterprise with the Desktop development with C++ workload." />
+		<Exec WorkingDirectory="$(MSBuildProjectDirectory)\Native" Command="cmd /c &quot;call &quot;$(_VcVars64)&quot; &amp;&amp; cl /nologo /O2 /LD /W3 /Fo&quot;$(MSBuildProjectDirectory)\Native\TogetherSteamIo.obj&quot; TogetherSteamIo.c /link /OUT:&quot;$(MSBuildProjectDirectory)\Native\TogetherSteamIo.dll&quot;&quot;" />
+	</Target>
+
+	<ItemGroup>
+		<None Include="Native\TogetherSteamIo.dll" CopyToOutputDirectory="PreserveNewest" />
+	</ItemGroup>
+
 	<Target Name="GenerateBuildInfo" BeforeTargets="CoreCompile">
 		<WriteLinesToFile File="$(IntermediateOutputPath)BuildInfo.cs" Lines="namespace Together%3B public static class BuildInfo { public const string MOD_VERSION = &quot;$(FullModVersion)&quot;%3B }" Overwrite="true" />
 		<ItemGroup>
@@ -506,6 +518,8 @@
 		</ItemGroup>
 
 		<Copy SourceFiles="@(BuildOutputFiles)" DestinationFolder="$(ModPluginOutputDir)" SkipUnchangedFiles="true" />
+		<Copy SourceFiles="$(MSBuildProjectDirectory)\Native\TogetherSteamIo.dll" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Native\TogetherSteamIo.dll')" />
+		<Copy SourceFiles="$(MSBuildProjectDirectory)\Native\TogetherSteamIo.dll" DestinationFolder="$(ModPluginOutputDir)" SkipUnchangedFiles="true" Condition="Exists('$(MSBuildProjectDirectory)\Native\TogetherSteamIo.dll')" />
 
 		<ItemGroup>
 			<LibraryFiles Include="$(SlnRoot)\libs\dlls\*.dll" Exclude="$(SlnRoot)\libs\dlls\com.rlabrecque.steamworks.net.dll;$(SlnRoot)\libs\dlls\steam_api64.dll" />
