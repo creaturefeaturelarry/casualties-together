@@ -1,6 +1,7 @@
 using HarmonyLib;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -460,17 +461,16 @@ namespace Together {
 
         static void EnsureArt() {
             // return if already loaded
-            if (_arms != null && _heads != null) {
+            if (_arms != null) {
                 return;
             }
-
-            Sprite[] _armSprites = [];
+            Sprite[] _armSprites = new Sprite[3];
             // load headpat arms and every headpat head (expie,milky,dune)
             for (int i = 0; i < 3; i++) {
                 Sprite _tempArm;
                 Sprite _tempHead;
-                _tempArm = CoopModAssets.LoadSprite("headpat_arm" + i + ".png");
-                _tempHead = CoopModAssets.LoadSprite("headpat_head" + i + ".png");
+                _tempArm = CoopModAssets.LoadSprite("headpat_arm" + (i + 1).ToString() + ".png");
+                _tempHead = CoopModAssets.LoadSprite("headpat_head" + i.ToString() + ".png");
                 //nullcheck in the loop because loadsprite is fun
                 if(_tempArm == null || _tempHead == null)
                 {
@@ -490,9 +490,9 @@ namespace Together {
             sheet.filterMode = FilterMode.Point;
             sheet.wrapMode = TextureWrapMode.Clamp;
             // set the pixels inside the spritesheet
-            for (int i = 0; i < 3; i++) {
-                sheet.SetPixels(_armW * i, 0, _armW, _armH, _armSprites[i].texture.GetPixels());
-            }
+            sheet.SetPixels(0, 0, _armW, _armH, _armSprites[0].texture.GetPixels());
+            sheet.SetPixels(_armW, 0, _armW, _armH, _armSprites[1].texture.GetPixels());
+            sheet.SetPixels(_armW * 2, 0, _armW, _armH, _armSprites[2].texture.GetPixels());
             // actually update the texture
             sheet.Apply(false, false);
             // set the texture to a script variable for other functions to use
