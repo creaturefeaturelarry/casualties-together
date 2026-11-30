@@ -463,31 +463,26 @@ namespace Together {
             if (_arms != null && _heads != null) {
                 return;
             }
-            
-            // load headpat arms/head
-            Sprite arm1Sprite = CoopModAssets.LoadSprite("headpat_arm1.png");
-            Sprite arm2Sprite = CoopModAssets.LoadSprite("headpat_arm2.png");
-            Sprite arm3Sprite = CoopModAssets.LoadSprite("headpat_arm3.png");
-            // nullcheck because loadsprite is stupid and i hate it
-            if (arm1Sprite == null || arm2Sprite == null || arm3Sprite == null) {
-                return;
-            }
-            // load every head (expie,milky,dune)
+
+            Sprite[] _armSprites = [];
+            // load headpat arms and every headpat head (expie,milky,dune)
             for (int i = 0; i < 3; i++) {
-                _heads[i] = CoopModAssets.LoadSprite("headpat_head" + i + ".png").texture;
-            }
-            // nullchecks
-            if (arm1Sprite.texture == null || arm2Sprite.texture == null || arm3Sprite.texture == null) {
-                return;
-            }
-            for (int i = 0; i < 3; i++) {
-                if (_heads[i] == null) {
+                Sprite _tempArm;
+                Sprite _tempHead;
+                _tempArm = CoopModAssets.LoadSprite("headpat_arm" + i + ".png");
+                _tempHead = CoopModAssets.LoadSprite("headpat_head" + i + ".png");
+                //nullcheck in the loop because loadsprite is fun
+                if(_tempArm == null || _tempHead == null)
+                {
                     return;
                 }
+                _armSprites[i] = _tempArm;
+                _heads[i] = _tempHead.texture;
             }
+            
             // get arm width and height for the spritesheet
-            _armW = arm1Sprite.texture.width;
-            _armH = arm1Sprite.texture.height;
+            _armW = _armSprites[0].texture.width;
+            _armH = _armSprites[0].texture.height;
             
             // create spritesheet (arm animation)
             Texture2D sheet = new Texture2D(_armW * 3, _armH, TextureFormat.RGBA32, false);
@@ -495,9 +490,9 @@ namespace Together {
             sheet.filterMode = FilterMode.Point;
             sheet.wrapMode = TextureWrapMode.Clamp;
             // set the pixels inside the spritesheet
-            sheet.SetPixels(0, 0, _armW, _armH, arm1Sprite.texture.GetPixels());
-            sheet.SetPixels(_armW, 0, _armW, _armH, arm2Sprite.texture.GetPixels());
-            sheet.SetPixels(_armW * 2, 0, _armW, _armH, arm3Sprite.texture.GetPixels());
+            for (int i = 0; i < 3; i++) {
+                sheet.SetPixels(_armW * i, 0, _armW, _armH, _armSprites[i].texture.GetPixels());
+            }
             // actually update the texture
             sheet.Apply(false, false);
             // set the texture to a script variable for other functions to use
@@ -505,7 +500,9 @@ namespace Together {
             _armPix = sheet.GetPixels32();
             // getting the pixels from the heads for some reason
             for (int i = 0; i < 3; i++) {
-                _headPix[i] = _heads[i].GetPixels32();
+                if (_heads[i] != null) {
+                    _headPix[i] = _heads[i].GetPixels32();
+                }
             }
         }
 
