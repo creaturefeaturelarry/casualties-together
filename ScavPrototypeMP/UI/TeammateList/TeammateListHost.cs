@@ -28,25 +28,23 @@ internal static class TeammateListHost {
     }
 
     internal static void Tick() {
-        if (Roster == null || !Multiplayer.IsNetworkActiveAndIsInGame()) {
+        if (Roster == null || !Multiplayer.IsNetworkActiveAndIsInGame() || Multiplayer.rules.TeammateListDisabled)
             return;
-        }
         Roster.Tick();
     }
 
     internal static void Draw() {
-        if (Roster == null || !Multiplayer.IsNetworkActiveAndIsInGame()) {
+        if (Roster == null || !Multiplayer.IsNetworkActiveAndIsInGame() || Multiplayer.rules.TeammateListDisabled)
             return;
-        }
         Roster.Draw();
     }
 
     internal static void RefreshViewerChip() {
-        bool next = Util.IsUnchipped();
+        // a shared run uses the world flag. a personal chip uses this body only,
+        // so a chipped player still sees stats while an unchipped teammate is blank.
+        bool shared = Net.IsRunning && !Multiplayer.rules.UnchippedIsIndividual;
         ScavPlayer local = ScavPlayer.LocalPlayer;
-        if (local != null) {
-            next = local.IsUnchipped();
-        }
+        bool next = shared || local == null ? Util.IsUnchipped() : local.IsUnchipped();
         ViewerUnchipped = next;
     }
 

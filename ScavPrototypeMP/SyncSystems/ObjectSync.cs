@@ -339,9 +339,14 @@ public class SyncInfoGameObjectTracker : MonoBehaviour {
             if (info == null || info.go == null) {
                 continue;
             }
-            info.WriteObjectIntoPacket();
-            if (tracker.IsCrystal()) {
-                EvidenceCrystal.Host(info);
+            try {
+                info.WriteObjectIntoPacket();
+                if (tracker.IsCrystal()) {
+                    EvidenceCrystal.Host(info);
+                }
+            } catch (Exception e) {
+                // one object used to throw out of this loop, leave itself in the list, and skip ServerEntityManager.Update.
+                log.error("FlushFrameSamples: " + e);
             }
         }
         if (count == _frameSamples.Count) {
@@ -361,6 +366,7 @@ public class SyncInfoGameObjectTracker : MonoBehaviour {
                 // the go is going away but a bag id has to stay taken while any item still names it.
                 // parked SAVESTATE_ stays too, mesh and id.
                 if (NetObjectRegistry.KeepFarMesh(syncInfo, gameObject)) {
+                    ItemSync.Bug1(syncInfo.syncId, "host kept entity after mesh destroy id=" + (syncInfo.item != null ? syncInfo.item.id : syncInfo.ToString()));
                     syncInfo.tracker = null;
                     syncInfo.go = null;
                     syncInfo = null;
@@ -511,10 +517,30 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
                 ReleaseSaveStateItem(si);
                 continue;
             }
+            // the client world clear used to destroy the entity too. the rejoin snapshot
+            // updates an existing id and still sends its calls, so a missing id logged "Entity is null".
+            if (!Net.IsServer) {
+                DropClientMesh(si);
+                continue;
+            }
             si.Destroy();
         }
         if (Net.IsServer)
             RetieAfterKeep();
+    }
+
+    // the mesh is going away with the layer. the entity stays so the next snapshot can still address it.
+    static void DropClientMesh(SyncInfo si) {
+        if (si == null)
+            return;
+        GameObject mesh = si.go;
+        if (si.tracker != null) {
+            si.tracker.syncInfo = null;
+            si.tracker = null;
+        }
+        si.go = null;
+        if (mesh != null)
+            SyncRegistry.Remove(mesh);
     }
 
     // true when some other item's container id is this entity and this generation. freeing it would hand the bag to the next spawn.
@@ -895,10 +921,6 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
             // the rare pass still drops far trackers, then queues dead players or the
             // living-player downward circle. SlowStamp runs one of those circles every 0.1s.
             if (do_slow_mode) {
-#if FULLGAME
-                LayerBuildingStream.HostRegister();
-#endif
-
                 { // do unregistering
                     int autounregistercount = 0;
                     List<SyncInfo> dropWhole = null;
@@ -917,6 +939,9 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
                             // far pass destroys the mesh. a trader near a client then comes back as a new id
                             // and the click never lands. they are few, so the id stays.
                             if (item.Key.TryGetComponent(out TraderScript _))
+                                continue;
+                            // placed with the layer, or spawned by the host after that. the mesh stays, so a later visit does not need another scene search.
+                            if (item.Key.TryGetComponent(out LayerPlaced _))
                                 continue;
                             // crystals far-drop; clients refill from host via position cache on re-enter.
 #if !RELEASE

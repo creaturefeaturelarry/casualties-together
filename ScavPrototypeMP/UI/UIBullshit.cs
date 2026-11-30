@@ -1121,6 +1121,12 @@ namespace Together {
         }
 
         static float PLRDIRTAG_BARK_VISIBILITY_TIME = 3.0f;
+        static double _latestBark = -1;
+
+        internal static void NoteBark(double time) {
+            if (time > _latestBark)
+                _latestBark = time;
+        }
         static bool PLRDIRTAG_SHOULD_NOTIFY_DYING = true;
 
 
@@ -1321,7 +1327,12 @@ namespace Together {
 
         // single-purpose: called only from DoMPUserInterface which is called only from OnGUI
         static void _GUI_DoPlayerPointersGui() {
+            bool shiftHeld = Input.GetKey(KeyBinds.GetBind(CoopKeybinds.showplrs));
+            bool paused = Util.IsInGameAndPauseMenu();
             double t = Time.realtimeSinceStartupAsDouble;
+            bool barking = _latestBark >= 0d && t - _latestBark < PLRDIRTAG_BARK_VISIBILITY_TIME;
+            if (!shiftHeld && !paused && !barking)
+                return;
 
             // shift names use the typing font even when chat is only popped up or the console took focus
             bool pinned = UIBullshit.PushFocusedChatFont(out Font labelfont, out Font boxfont, out Font fieldfont);
@@ -1335,18 +1346,19 @@ namespace Together {
                     if (plr.IsLocal || plr.body == null || !plr.body.alive) {
                         continue;
                     }
+                    NetBody nb = plr.netBody;
+                    if (nb == null)
+                        continue;
                     float a = 1;
-                    bool shiftHeld = Input.GetKey(KeyBinds.GetBind(CoopKeybinds.showplrs));
-                    if (Util.IsInGameAndPauseMenu() || shiftHeld) {
-                    } else {
-                        float diff = (float)(t - plr.netBody.lastTimeBark);
+                    if (!paused && !shiftHeld) {
+                        float diff = (float)(t - nb.lastTimeBark);
                         if (diff < PLRDIRTAG_BARK_VISIBILITY_TIME) {
                             a = Mathf.Clamp01(1.0f - diff / PLRDIRTAG_BARK_VISIBILITY_TIME);
                         } else {
                             continue;
                         }
                     }
-                    _GUI__DrawPlayerDirection(plr.netBody, a, shiftHeld);
+                    _GUI__DrawPlayerDirection(nb, a, shiftHeld);
                 }
             } finally {
                 if (pinned) {
@@ -2197,7 +2209,7 @@ namespace Together {
             locplr.TryGetNetBody(out NetBody locpb);
             bool the_guy_is_piggybacking_or_carrying_me = targetpb.piggybacking_on == locpb || targetpb.carrying_person == locpb;
 
-            if (Multiplayer.rules.AllowPush && UnityEngine.Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.push))) {
+            if (Multiplayer.rules.AllowPush && UnityEngine.Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.push)) && !FriendThrow.OwnsPushKey()) {
                 if (_UpdateCheckInteractKeybinds_CheckDistNShi(targetpb)) {
                     locplr.netBody.Push(targetpb);
                 }

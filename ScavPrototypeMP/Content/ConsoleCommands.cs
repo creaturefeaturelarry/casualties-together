@@ -309,6 +309,18 @@ public class Con : CasualtiesTogetherSingleton {
             throw new Exception("Client can't do that.");
         }
     }
+    public static void ConFailIfNotHost() {
+        if (!Net.IsRunning) {
+            return;
+        }
+        if (Net.IsClient || !Net.IsServer) {
+            throw new Exception("Only the host can do that.");
+        }
+        ScavPlayer caller = GetCommandCallerPlayer();
+        if (caller != null && !caller.IsHost) {
+            throw new Exception("Only the host can do that.");
+        }
+    }
 
     static bool _healReceiver;
 
@@ -2223,17 +2235,22 @@ public class Con : CasualtiesTogetherSingleton {
                 ConsoleScript.instance.LogToConsole($"skybg {WorldMP.HasSkyBackground()} ");
             }, null, ("color", "skyColor"), ("float", "rainIntensity")));
 
-            RegisterCommand_LocalOnly(new Command("snowbg", "MP dev", (string[] splited) => {
+            RegisterCommand(new Command("snowbg", "MP dev", (string[] splited) => {
+                ConFailIfNotHost();
+                if (PlayerCamera.main == null || PlayerCamera.main.backgroundSnow == null) {
+                    ConsoleScript.instance.LogToConsole("snowbg unavailable");
+                    return;
+                }
                 var target = !PlayerCamera.main.backgroundSnow.activeSelf;
                 if (splited.Length > 1) {
                     target = ParseBool01(splited[1]);
                 }
-                PlayerCamera.main.backgroundSnow.SetActive(target);
-
+                WorldMP.SetSnowBackground(target, true);
                 ConsoleScript.instance.LogToConsole($"snowbg {PlayerCamera.main.backgroundSnow.activeSelf} ");
             }, null));
 
-            RegisterCommand_LocalOnly(new Command("crimsonbg", "MP dev", (string[] splited) => {
+            RegisterCommand(new Command("crimsonbg", "MP dev", (string[] splited) => {
+                ConFailIfNotHost();
                 var world = WorldGeneration.world;
                 if (world == null || world.crimsonParticle == null) {
                     ConsoleScript.instance.LogToConsole("crimsonbg unavailable");
@@ -2243,7 +2260,7 @@ public class Con : CasualtiesTogetherSingleton {
                 if (splited.Length > 1) {
                     target = ParseBool01(splited[1]);
                 }
-                world.crimsonParticle.SetActive(target);
+                WorldMP.SetCrimsonBackground(target, true);
                 ConsoleScript.instance.LogToConsole($"crimsonbg {world.crimsonParticle.activeSelf} ");
             }, null));
 
@@ -2460,7 +2477,7 @@ public class Con : CasualtiesTogetherSingleton {
 
                 var msg = String.Join(" ", splited.Skip(1));
 
-                win32windowtitlechanger.SetTitle(msg);
+                Win32Util.SetTitle(msg);
 
                 con.LogToConsole($"win32windowtitlechanger.SetTitle(\"{msg}\")");
             }, null, ("string", "message")));
@@ -3027,7 +3044,7 @@ public class Con : CasualtiesTogetherSingleton {
                 ConFailIfNetworkIsRunningAndIsClient();
 
                 con.CheckArgumentCount(splited, 1);
-                Multiplayer.PLAYER_COUNT_LIMIT = (byte)Mathf.Clamp(con.ParseInt(splited[1]), 0, 251);
+                Multiplayer.PLAYER_COUNT_LIMIT = (byte)Mathf.Clamp(con.ParseInt(splited[1]), 0, Multiplayer.CONST_MAX_POSSIBLE_PLAYER_COUNT);
 
                 con.LogToConsole($"Set player count limit to: {Multiplayer.PLAYER_COUNT_LIMIT}");
 
@@ -4590,7 +4607,7 @@ public class Con : CasualtiesTogetherSingleton {
                 if (splited.Count() < 3) {
                     return $"expected a number ";
                 } else {
-                    Multiplayer.PLAYER_COUNT_LIMIT = (byte)Mathf.Clamp((ushort.Parse(splited[2])), 0, 251);
+                    Multiplayer.PLAYER_COUNT_LIMIT = (byte)Mathf.Clamp((ushort.Parse(splited[2])), 0, Multiplayer.CONST_MAX_POSSIBLE_PLAYER_COUNT);
                     return $"Set player count limit to: {Multiplayer.PLAYER_COUNT_LIMIT} ";
                 }
 

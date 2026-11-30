@@ -1,9 +1,8 @@
 using System;
-using System.Collections.Generic;
+using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using CUCoreLib.Data;
-using CUCoreLib.Registries;
+using Together;
 
 // CUCoreLib only shows a tab for a category that owns an option. Register one
 // anchor option to create the "Skin Replacer" tab, take both the option and its
@@ -23,15 +22,11 @@ internal static class CoreLibIntegration {
             return;
         }
 
-        _tried = true;
-
-        if (!IsAvailable()) {
-            if (SpriteReplacerPlugin.Log != null) {
-                SpriteReplacerPlugin.Log.LogInfo(
-                    "CUCoreLib not found. The bug report tab is disabled.");
-            }
+        if (CoreLib.Latest == null) {
             return;
         }
+
+        _tried = true;
 
         try {
             RegisterCategory();
@@ -43,29 +38,34 @@ internal static class CoreLibIntegration {
         }
     }
 
-    private static bool IsAvailable() {
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (string.Equals(assembly.GetName().Name, "CUCoreLib", StringComparison.Ordinal)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void RegisterCategory() {
-        ModOptionDefinition anchor = ModOptionDefinition.Int(
-            AnchorOptionId,
-            CategoryName,
-            "Bug reports and links for the sprite replacer.",
-            CategoryName,
-            0,
-            0,
-            0,
-            null);
+        Type definition = CoreLib.Type("CUCoreLib.Data.ModOptionDefinition");
+        Type registry = CoreLib.Type("CUCoreLib.Registries.ModOptionsRegistry");
+        if (definition == null || registry == null) {
+            if (SpriteReplacerPlugin.Log != null) {
+                SpriteReplacerPlugin.Log.LogInfo(
+                    "CUCoreLib not found. The bug report tab is disabled.");
+            }
+            return;
+        }
 
-        if (!ModOptionsRegistry.Register(anchor)) {
+        MethodInfo create = definition.GetMethod(
+            "Int",
+            BindingFlags.Static | BindingFlags.Public,
+            null,
+            new[] {
+                typeof(string), typeof(string), typeof(string), typeof(string),
+                typeof(int), typeof(int), typeof(int), typeof(Action)
+            },
+            null);
+        MethodInfo register = registry.GetMethod(
+            "Register",
+            BindingFlags.Static | BindingFlags.Public,
+            null,
+            new[] { definition },
+            null);
+        if (create == null || register == null) {
             if (SpriteReplacerPlugin.Log != null) {
                 SpriteReplacerPlugin.Log.LogWarning(
                     "CUCoreLib rejected the Skin Replacer category.");
@@ -73,8 +73,28 @@ internal static class CoreLibIntegration {
             return;
         }
 
-        _categoryIndex = (int)anchor.Category;
-        RemoveAnchor();
+        object anchor = create.Invoke(null, new object[] {
+            AnchorOptionId,
+            CategoryName,
+            "Bug reports and links for the sprite replacer.",
+            CategoryName,
+            0,
+            0,
+            0,
+            null
+        });
+        object registered = register.Invoke(null, new[] { anchor });
+        if (!(registered is bool accepted) || !accepted) {
+            if (SpriteReplacerPlugin.Log != null) {
+                SpriteReplacerPlugin.Log.LogWarning(
+                    "CUCoreLib rejected the Skin Replacer category.");
+            }
+            return;
+        }
+
+        PropertyInfo category = definition.GetProperty("Category", BindingFlags.Instance | BindingFlags.Public);
+        _categoryIndex = category == null ? -1 : Convert.ToInt32(category.GetValue(anchor, null));
+        RemoveAnchor(registry);
 
         if (SpriteReplacerPlugin.Log != null) {
             SpriteReplacerPlugin.Log.LogInfo(
@@ -85,22 +105,28 @@ internal static class CoreLibIntegration {
 
     // the anchor exists only to create the tab. remove its settings row so the
     // tab shows the bug report buttons and nothing else.
-    private static void RemoveAnchor() {
-        List<ModOptionDefinition> options = GetRegisteredOptions();
-        if (options != null) {
-            options.RemoveAll(option => option != null && option.Id == AnchorOptionId);
+    private static void RemoveAnchor(Type registry) {
+        FieldInfo field = registry.GetField(
+            "RegisteredOptions",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+        if (field != null && field.GetValue(null) is IList options) {
+            for (int i = options.Count - 1; i >= 0; i--) {
+                object option = options[i];
+                if (option == null) {
+                    continue;
+                }
+
+                PropertyInfo id = option.GetType().GetProperty("Id", BindingFlags.Instance | BindingFlags.Public);
+                if (id != null && (string)id.GetValue(option, null) == AnchorOptionId) {
+                    options.RemoveAt(i);
+                }
+            }
         }
 
         if (Settings.settings != null) {
             Settings.settings.RemoveAll(setting =>
                 setting != null && setting.name == AnchorOptionId);
         }
-    }
-
-    private static List<ModOptionDefinition> GetRegisteredOptions() {
-        FieldInfo field = typeof(ModOptionsRegistry).GetField(
-            "RegisteredOptions", BindingFlags.Static | BindingFlags.NonPublic);
-        return field == null ? null : field.GetValue(null) as List<ModOptionDefinition>;
     }
 
     // the MP build keeps the slot and backup count in the Together settings tab.

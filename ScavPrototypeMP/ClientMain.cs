@@ -27,6 +27,7 @@ public static class CoopKeybinds {
     public const string voicechat = prefix + "voicechat"; // keyCode.V 
     public const string woundview = prefix + "woundview"; //, KeyCode.R 
     public const string push = prefix + "push"; // keyCode.F
+    public const string throwfriend = prefix + "throwfriend"; // keyCode.F, only while carrying
     public const string hug = prefix + "hug"; // keyCode.H 
     public const string carry = prefix + "carry";  // keyCode.O 
     public const string inventory = prefix + "inventory"; // keyCode.I 
@@ -39,6 +40,7 @@ public static class CoopKeybinds {
         { CoopKeybinds.voicechat, KeyCode.V },
         { CoopKeybinds.woundview , KeyCode.R },
         { CoopKeybinds.push, KeyCode.F },
+        { CoopKeybinds.throwfriend, KeyCode.F },
         { CoopKeybinds.hug, KeyCode.H },
         { CoopKeybinds.piggyback, KeyCode.P },
         { CoopKeybinds.carry, KeyCode.O },
@@ -281,6 +283,7 @@ public class ClientMain : MonoBehaviour {
 
                     if (cansendsyncnow) {
                         ClientMain.Client_SendCharacterSyncPacket();
+                        _last_sync_time = Time.realtimeSinceStartupAsDouble;
                     }
                 }
             }
@@ -304,8 +307,10 @@ public class ClientMain : MonoBehaviour {
         if (mydata.IncludeRagData() && loc_nb.alive) {
             WriteRagdollPacket(ref writer, loc_nb.body);
         }
-        writer.CompressWriter();
-        Net.Client_Send(DeliveryMethod.Unreliable, writer);
+        if (!OffMain.SendClient(DeliveryMethod.Unreliable, writer)) {
+            writer.CompressWriter();
+            Net.Client_Send(DeliveryMethod.Unreliable, writer);
+        }
         // WRITER END;
     }
 
@@ -472,6 +477,7 @@ public class ClientMain : MonoBehaviour {
         if (Multiplayer.rules.NoInventoryLock || !target.body.conscious) {
             InvButton_get_body_MultiplayerPatch.focused_body = target.body;
             InvButton_get_body_MultiplayerPatch.focused_body_position_smooth = Camera.main.WorldToScreenPoint(InvButton_get_body_MultiplayerPatch.focused_body.transform.position);
+            HeldSeat.Present(target.body);
             PlayerCamera.main.radialOpen = true;
         }
     }
@@ -785,10 +791,27 @@ public class ClientMain : MonoBehaviour {
         }
 
         foreach (var v in SetBlockChunks) {
+            if (!ChunkPaintable(v))
+                continue;
             WorldGeneration.world.UpdateChunk(v);
         }
 
         SetBlockChunks.Clear();
+    }
+
+    // UpdateChunk indexes chunks[,] and worldBlocks. a negative or past-the-edge chunk throws and drops the rest of the packet.
+    static bool ChunkPaintable(Vector2Int chunk) {
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || chunk.x < 0 || chunk.y < 0)
+            return false;
+        if ((uint)chunk.x >= world.chunkWidth || (uint)chunk.y >= world.chunkHeight)
+            return false;
+        int size = WorldGeneration.CHUNKSIZE;
+        if (size < 1)
+            return false;
+        long x1 = (long)chunk.x * size + (size - 1);
+        long y1 = (long)chunk.y * size + (size - 1);
+        return x1 < world.width && y1 < world.height;
     }
 
 

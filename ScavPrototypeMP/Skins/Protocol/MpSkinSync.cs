@@ -1,4 +1,3 @@
-using CUCoreLib.Networking;
 using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
@@ -294,7 +293,7 @@ internal static class MpSkinSync {
                 ["playerId"] = player,
                 ["clear"] = true
             };
-            MultiplayerApi.RequestServer(FullChannel, payload, OnUploadResponse, true);
+            CoreMp.RequestServer(FullChannel, payload, OnUploadResponse, true);
         } catch (Exception ex) {
             Log("clear request failed: " + ex.Message);
         }
@@ -307,7 +306,7 @@ internal static class MpSkinSync {
                 ["playerId"] = player,
                 ["clear"] = true
             };
-            MultiplayerApi.Broadcast(ApplyChannel, payload, false, true);
+            CoreMp.Broadcast(ApplyChannel, payload, false, true);
         } catch (Exception ex) {
             Log("clear broadcast failed: " + ex.Message);
         }
@@ -378,7 +377,7 @@ internal static class MpSkinSync {
 
     static Body ResolveLocalBodySafe() {
         try {
-            if (MultiplayerApi.TryGetLocalBody(out Body body)) {
+            if (CoreMp.TryGetLocalBody(out Body body)) {
                 return body;
             }
         } catch {
@@ -476,7 +475,7 @@ internal static class MpSkinSync {
     private static void RequestExistingSkins(uint localNetwork) {
         try {
             JObject request = new JObject { ["clientId"] = localNetwork };
-            MultiplayerApi.RequestServer(RequestChannel, request, OnSyncResponse, true);
+            CoreMp.RequestServer(RequestChannel, request, OnSyncResponse, true);
         } catch (Exception ex) {
             Log("request failed: " + ex.Message);
         }
@@ -487,43 +486,44 @@ internal static class MpSkinSync {
             return;
         }
 
+        if (CoreLib.Api == null) {
+            return;
+        }
+
         try {
             RegisterSenderHandler(FullChannel, OnServerFull);
             RegisterSenderHandler(RequestChannel, OnServerRequest);
             RegisterSenderHandler(FetchChannel, OnServerFetch);
-            MultiplayerApi.RegisterClientHandler(ApplyChannel, OnClientApply);
-            MultiplayerApi.RegisterClientHandler(ManifestChannel, OnClientManifest);
-            MultiplayerApi.RegisterClientHandler(SkinLock.LockChannel, SkinLock.ApplyRemote);
+            CoreMp.RegisterClientHandler(ApplyChannel, OnClientApply);
+            CoreMp.RegisterClientHandler(ManifestChannel, OnClientManifest);
+            CoreMp.RegisterClientHandler(SkinLock.LockChannel, SkinLock.ApplyRemote);
             ScavPlayer.OnPlayerLeft += OnPlayerLeft;
             Log("handlers registered.");
+            _handlers = true;
         } catch (Exception ex) {
             Log("handler registration failed: " + ex);
         }
-
-        _handlers = true;
     }
 
     // sender-aware handler lets the host check the real sender. older cores fall back to the payload id.
     private static void RegisterSenderHandler(string channel,
         Func<uint, JToken, JToken> handler) {
         try {
-            MethodInfo method = typeof(MultiplayerBridge).GetMethod(
+            Type bridge = CoreLib.Bridge;
+            MethodInfo method = bridge == null ? null : bridge.GetMethod(
                 "RegisterServerHandler",
-                BindingFlags.Static | BindingFlags.NonPublic,
+                BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic,
                 null,
                 new[] { typeof(string), typeof(Func<uint, JToken, JToken>) },
                 null);
             if (method != null) {
                 method.Invoke(null, new object[] { channel, handler });
-                Log("sender-aware handler registered for " + channel + ".");
                 return;
             }
-        } catch (Exception ex) {
-            Log("sender handler failed for " + channel + ": " + ex.Message);
+        } catch {
         }
 
-        MultiplayerApi.RegisterServerHandler(channel, token => handler(0, token));
-        Log("sender-aware handler missing for " + channel + ". Using the payload client ID.");
+        CoreMp.RegisterServerHandler(channel, token => handler(0, token));
     }
 
     private static JToken OnServerFull(uint sender, JToken token) {
@@ -535,8 +535,6 @@ internal static class MpSkinSync {
 
             uint claimedPlayer = ReadUInt(payload, "playerId");
             if (sender != 0 && claimedPlayer != sender) {
-                Log("rejected skin: claimed player " + claimedPlayer
-                    + ", sender " + sender + ".");
                 return new JValue("bad owner");
             }
 
@@ -547,8 +545,6 @@ internal static class MpSkinSync {
             }
 
             if (sender != 0 && !MpBody.PlayerMatchesNetwork(ownerNetwork, ownerPlayer)) {
-                Log("rejected skin: network " + ownerNetwork
-                    + " does not match player " + ownerPlayer + ".");
                 return new JValue("bad owner");
             }
 
@@ -556,15 +552,13 @@ internal static class MpSkinSync {
 
             if (payload.Value<bool?>("clear") == true) {
                 Remove(ownerNetwork, ownerPlayer);
-                MultiplayerApi.Broadcast(ApplyChannel, payload, false, true);
+                CoreMp.Broadcast(ApplyChannel, payload, false, true);
                 Log("cleared skin from client " + ownerNetwork + ".");
                 return SkinLock.Payload(false);
             }
 
             MpRateLimiter.Result limit = UploadLimiter.Check(ownerPlayer, ServerTime);
             if (!limit.Allowed && !limit.AcceptOnce) {
-                Log("rate limited upload from player " + ownerPlayer + " for "
-                    + limit.RetryIn.ToString("0") + "s, strike " + limit.Strikes + ".");
                 return SkinLock.Payload(false, limit.RetryIn, limit.Strikes);
             }
 
@@ -587,7 +581,6 @@ internal static class MpSkinSync {
                 : UploadPolicy.Check(ownerPlayer, SkinLock.IsLocked, HasStoredSkin(ownerPlayer));
             if (decision == MpUploadPolicy.Decision.Reject) {
                 package.Dispose();
-                Log("rejected locked skin from player " + ownerPlayer + ".");
                 return SkinLock.Payload(false);
             }
 
@@ -599,16 +592,12 @@ internal static class MpSkinSync {
             }
 
             Store(ownerNetwork, ownerPlayer, package);
-            SkinTrace.Event("host-store", SkinTrace.Ids(ownerNetwork, ownerPlayer)
-                + " allow=" + (allow ? 1 : 0)
-                + " same=" + (sameSkin ? 1 : 0)
-                + " " + SkinTrace.PackageSummary(package));
             if (SpriteReplacerPlugin.DownloadSkins) {
                 MpBody.ApplyRemoteSkin(ownerNetwork, ownerPlayer, package.Sprites, package.SetName,
                     package.Species, SkinStamp(package));
             }
 
-            MultiplayerApi.Broadcast(ApplyChannel, payload, false, true);
+            CoreMp.Broadcast(ApplyChannel, payload, false, true);
 
             if (limit.AcceptOnce) {
                 return SkinLock.Payload(allow, limit.RetryIn, limit.Strikes, true);
@@ -652,7 +641,7 @@ internal static class MpSkinSync {
             }
 
             JObject manifest = new JObject { ["skins"] = entries };
-            MultiplayerApi.Broadcast(ManifestChannel, manifest, false, true);
+            CoreMp.Broadcast(ManifestChannel, manifest, false, true);
 
             bool allow = SkinLock.IsLocked && UploadPolicy.HasAllowance(requester);
             SkinTrace.Event("host-manifest", "requester=" + requester
@@ -707,7 +696,7 @@ internal static class MpSkinSync {
                         }
 
                         uint player = PlayerIds.TryGetValue(pair.Key, out uint id) ? id : 0;
-                        MultiplayerApi.Broadcast(ApplyChannel,
+                        CoreMp.Broadcast(ApplyChannel,
                             ToPayload(pair.Value, pair.Key, player), false, true);
                         sent++;
                     }
@@ -727,7 +716,7 @@ internal static class MpSkinSync {
     }
 
     private static void EnsureLocalPackage() {
-        if (!MultiplayerApi.IsHost) {
+        if (!CoreMp.IsHost) {
             return;
         }
 
@@ -892,7 +881,7 @@ internal static class MpSkinSync {
                 ["clientId"] = localNetwork,
                 ["hashes"] = hashes
             };
-            MultiplayerApi.RequestServer(FetchChannel, request, OnFetchResponse, true);
+            CoreMp.RequestServer(FetchChannel, request, OnFetchResponse, true);
         } catch (Exception ex) {
             Log("fetch request failed: " + ex.Message);
         }
@@ -989,7 +978,7 @@ internal static class MpSkinSync {
     }
 
     private static bool SendToServer(MpSkinPackage package, uint localNetwork, uint localPlayer) {
-        bool sent = MultiplayerApi.RequestServer(FullChannel,
+        bool sent = CoreMp.RequestServer(FullChannel,
             ToPayload(package, localNetwork, localPlayer), OnUploadResponse, true);
         Log("sent local skin (" + package.SetName + ") network=" + localNetwork
             + " player=" + localPlayer + " result=" + sent + ".");
@@ -997,7 +986,7 @@ internal static class MpSkinSync {
     }
 
     private static void Broadcast(MpSkinPackage package, uint localNetwork, uint localPlayer) {
-        MultiplayerApi.Broadcast(ApplyChannel,
+        CoreMp.Broadcast(ApplyChannel,
             ToPayload(package, localNetwork, localPlayer), false, true);
         Log("broadcast local skin (" + package.SetName + ") network=" + localNetwork
             + " player=" + localPlayer + ".");
@@ -1279,8 +1268,6 @@ internal static class MpSkinSync {
 
         MpSkinPackage package = MpSkinPackage.FromSlot(SpriteReplacerPlugin.ActiveSlot);
         if (package == null) {
-            SkinTrace.Event("sample-pack-fail", SkinTrace.Ids(localNetwork, localPlayer)
-                + " slot=" + (SpriteReplacerPlugin.ActiveSlot ?? "-"));
             return;
         }
 
@@ -1311,7 +1298,6 @@ internal static class MpSkinSync {
         bool sent = SendToServer(package, localNetwork, localPlayer);
         package.Dispose();
         if (!sent) {
-            SkinTrace.Event("sample-send-fail", SkinTrace.Ids(localNetwork, localPlayer));
             return;
         }
 

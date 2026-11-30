@@ -14,12 +14,13 @@ namespace Together {
 
         static IEnumerator Warm() {
             yield return null;
+            KrokV5Optimization.EvidenceCache.HookCore();
             WorldGeneration world = WorldGeneration.world;
             if (world != null && world.generatingWorld) {
                 KrokV5Optimization.FindTheBug.Write("cache warm skipped, world is generating");
                 yield break;
             }
-            Type cache = AccessTools.TypeByName("CUCoreLib.Helpers.ResourceCache");
+            Type cache = CoreLib.Type("CUCoreLib.Helpers.ResourceCache");
             MethodInfo init = cache == null ? null : AccessTools.Method(cache, "TryInitialize");
             if (init == null) {
                 KrokV5Optimization.FindTheBug.Write("cache warm skipped, cache missing");

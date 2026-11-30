@@ -23,6 +23,8 @@ namespace Together.UI.TeammateList {
         private const string ChipNotDetected = "Chip Not Detected";
 
         private const string Terminated = "TERMINATED";
+        static readonly GUIContent MeasureAy = new GUIContent("Ay");
+        static readonly GUIContent TerminatedLabel = new GUIContent(Terminated);
 
         private readonly List<Slot> _slots = new List<Slot>(8);
 
@@ -121,6 +123,8 @@ namespace Together.UI.TeammateList {
             }
 
             ReconcileIfChanged();
+            TeammateListHost.RefreshViewerChip();
+            ResampleChipFlags();
             RefreshPageRange();
             if (!Typing() && Bind.Pressed()) {
                 _collapsed = !_collapsed;
@@ -203,10 +207,17 @@ namespace Together.UI.TeammateList {
             if (_page < 0) {
                 _page = 0;
             }
+            int onPage = _high - _page * 4;
+            if (onPage > 4) {
+                onPage = 4;
+            }
+            if (onPage < 1) {
+                onPage = 1;
+            }
             float num3 = 360f * num;
             float num4 = 112f * num;
             float num5 = 8f * num;
-            float num6 = 4f * num4 + 3f * num5;
+            float num6 = onPage * num4 + (onPage - 1) * num5;
             float num7 = MeterLeft() - num3 - 3f;
             float num8 = ((float)Screen.height - num6) * 0.5f;
             _panel = new Rect(num7, num8, num3, num6);
@@ -241,6 +252,10 @@ namespace Together.UI.TeammateList {
             int num10 = _page * 4;
             Rect val = default(Rect);
             for (int j = 0; j < 4; j++) {
+                if (j >= onPage) {
+                    _hit[j] = default(Rect);
+                    continue;
+                }
                 val = new Rect(num7, num8 + (float)j * (num4 + num5), num3, num4);
                 _hit[j] = val;
                 Slot slot = ((num10 + j < _high) ? _slots[num10 + j] : null);
@@ -252,6 +267,8 @@ namespace Together.UI.TeammateList {
         // same 1-4 printed on that player's card
         internal bool TrySlotDigit(ScavPlayer plr, out int digit) {
             digit = 0;
+            if (Multiplayer.rules.TeammateListDisabled)
+                return false;
             if ((Object)(object)plr == (Object)null || !_index.TryGetValue(plr, out int index) || index < 0) {
                 return false;
             }
@@ -478,6 +495,10 @@ namespace Together.UI.TeammateList {
         }
 
         private void ReadDanger(Slot slot) {
+            if (!slot.ChipReadable) {
+                slot.Danger = 0f;
+                return;
+            }
             Body body = slot.Body;
             // expie full blood is 5L. tint starts there and is solid at 60% (3L).
             // bleed is solid at 1L/min, a fifth of that full volume each minute.
@@ -516,6 +537,12 @@ namespace Together.UI.TeammateList {
                     slot.Mind = text;
                 }
             }
+            if (!slot.ChipReadable) {
+                if (slot.Satiety != ChipNotDetected) {
+                    slot.Satiety = ChipNotDetected;
+                }
+                return;
+            }
             string text2 = "Satiety: " + Mathf.RoundToInt((body.hunger + body.thirst) * 0.5f);
             if (slot.Satiety != text2) {
                 slot.Satiety = text2;
@@ -545,6 +572,9 @@ namespace Together.UI.TeammateList {
 
         private void FillMoodles(Slot slot) {
             slot.MoodleCount = 0;
+            if (TeammateListHost.ViewerUnchipped) {
+                return;
+            }
             Body body = slot.Body;
             MoodleManager main = MoodleManager.main;
             if ((Object)(object)body == (Object)null || !body.alive || (Object)(object)main == (Object)null || main.icons == null || (Object)(object)WorldGeneration.world == (Object)null) {
@@ -554,16 +584,6 @@ namespace Together.UI.TeammateList {
                 Push(slot, main, 8, "focused");
             } else if (body.horrifiedLevel > 0f) {
                 Push(slot, main, (body.horrifiedLevel <= 50f) ? 1 : 3, (body.horrifiedLevel <= 50f) ? "impendingdoom" : "horrified");
-            }
-            if (TeammateListHost.ViewerUnchipped && !body.inCardiacArrest) {
-                if (body.heartRate > 110f) {
-                    Push(slot, main, (body.heartRate > 160f) ? ((!(body.heartRate > 200f)) ? 1 : 2) : 0, "tachycardia");
-                } else if (body.heartRate < 60f) {
-                    Push(slot, main, (body.heartRate < 40f) ? 1 : 0, "bradycardia");
-                }
-                if (body.fibrillationProgress > 50f || body.heartRate > 240f) {
-                    Push(slot, main, 3, "palpitations");
-                }
             }
             if (body.lastStandTime > 0f) {
                 Push(slot, main, 8, "lastleg");
@@ -1128,32 +1148,40 @@ namespace Together.UI.TeammateList {
 
         private void DropStale() {
             int count = _slots.Count;
-            int high = 0;
+            int write = 0;
             for (int i = 0; i < count; i++) {
                 Slot slot = _slots[i];
-                if ((Object)(object)slot.Player == (Object)null) {
+                if ((Object)(object)slot.Player == (Object)null || slot.Stamp != _gen) {
+                    if ((Object)(object)slot.Player != (Object)null) {
+                        _index.Remove(slot.Player);
+                    }
+                    if ((Object)(object)slot.Body != (Object)null) {
+                        _byBody.Remove(slot.Body);
+                    }
+                    slot.Player = null;
+                    slot.Body = null;
+                    slot.Name = "";
+                    slot.Mood = "";
+                    slot.Yap = "";
+                    slot.Blood = "";
+                    slot.Mind = "";
+                    slot.Satiety = "";
+                    slot.Danger = 0f;
+                    slot.MoodleCount = 0;
                     continue;
                 }
-                if (slot.Stamp == _gen) {
-                    high = i + 1;
-                    continue;
+                if (write != i) {
+                    Slot hole = _slots[write];
+                    _slots[write] = slot;
+                    _slots[i] = hole;
                 }
-                _index.Remove(slot.Player);
+                _index[slot.Player] = write;
                 if ((Object)(object)slot.Body != (Object)null) {
-                    _byBody.Remove(slot.Body);
+                    _byBody[slot.Body] = write;
                 }
-                slot.Player = null;
-                slot.Body = null;
-                slot.Name = "";
-                slot.Mood = "";
-                slot.Yap = "";
-                slot.Blood = "";
-                slot.Mind = "";
-                slot.Satiety = "";
-                slot.Danger = 0f;
-                slot.MoodleCount = 0;
+                write++;
             }
-            _high = high;
+            _high = write;
             int num = ((_high == 0) ? 1 : ((_high + 4 - 1) / 4));
             if (_page >= num) {
                 _page = num - 1;
@@ -1268,7 +1296,7 @@ namespace Together.UI.TeammateList {
             float digitW = 18f * s;
             float icon = num5 * 1.2f;
             if (_left != null) {
-                float textH = _left.CalcSize(new GUIContent("Ay")).y;
+                float textH = _left.CalcSize(MeasureAy).y;
                 if (textH >= 1f && textH < num5) {
                     icon = textH * 1.2f;
                 }
@@ -1296,7 +1324,7 @@ namespace Together.UI.TeammateList {
             }
             float num4 = num3 * 0.5f;
             bool dead = slot.Body != null && !slot.Body.alive;
-            float statusW = _right.CalcSize(new GUIContent(Terminated)).x + 4f * s;
+            float statusW = _right.CalcSize(TerminatedLabel).x + 4f * s;
             if (statusW > num3 * 0.55f) {
                 statusW = num3 * 0.55f;
             }

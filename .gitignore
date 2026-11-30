@@ -54,3 +54,11 @@ omnisharp.json
 # Local Tools
 tools/FakePlayer/
 .github/workflows/sync-to-public.yml
+
+# :uuhh:
+**/bin/
+**/obj/
+ScavPrototypeMP/Native/TogetherSteamIo.dll
+ScavPrototypeMP/Native/TogetherSteamIo.exp
+ScavPrototypeMP/Native/TogetherSteamIo.obj
+ScavPrototypeMP/Native/TogetherSteamIo.lib

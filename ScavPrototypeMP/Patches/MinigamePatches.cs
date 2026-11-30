@@ -2598,7 +2598,7 @@ namespace Together {
 
                     return;
                 }
-                Plugin.log.LogError($"Wtf is this bandage bro (server somehow skipped it or wat?): ID:{item_si.item.id}   SCI:{item_si} ");
+                Plugin.log.LogError($"[bug1] bandage lambda missing ID:{item_si.item.id} SCI:{item_si} cond={(item_si.item != null ? item_si.item.condition : -1f)}");
 
                 healerPlr.Server_DoAlertSingle(Lang.MarkMsgAsLocaleKey("serverdeny_bandage1"));
                 MinigameMPManager.Server_ForceEndMinigameForPlayer(healerPlr);
