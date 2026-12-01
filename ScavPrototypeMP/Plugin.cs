@@ -21,6 +21,7 @@ using System.Runtime.InteropServices;
 using Together;
 using Unity.VisualScripting;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -1306,35 +1307,142 @@ namespace Together {
         }
 
         private void Update() {
-            CapPhysicsCatchUp();
-            FriendThrow.Tick();
-            using (FindTheBugInator.Time(FindTheBugInator.Plugin)) {
-                TitleScreenFpsCap.Tick();
-                PlayerCheckpoint.Tick();
-                CraftCommit.Tick();
-                MoveCommit.Tick();
-                TorchWet.Tick();
-                UntouchedDespawn.Tick();
+            long t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/CatchUp");
+            try {
+                CapPhysicsCatchUp();
+            } finally {
+                EndUpdateSample(0, t);
             }
-            using (FindTheBugInator.Time(FindTheBugInator.Chunks)) {
-                ChunkSleep.Tick();
-                BagSleep.Tick();
-                ClientSpiderBite.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/FriendThrow");
+            try {
+                FriendThrow.Tick();
+            } finally {
+                EndUpdateSample(1, t);
             }
-            using (FindTheBugInator.Time(FindTheBugInator.Opt)) {
-                OptimizerMain.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Commits");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Plugin)) {
+                    TitleScreenFpsCap.Tick();
+                    PlayerCheckpoint.Tick();
+                    CraftCommit.Tick();
+                    MoveCommit.Tick();
+                    TorchWet.Tick();
+                    UntouchedDespawn.Tick();
+                }
+            } finally {
+                EndUpdateSample(2, t);
             }
-
-            using (FindTheBugInator.Time(FindTheBugInator.Roster)) {
-                UI.TeammateList.TeammateListHost.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Chunks");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Chunks)) {
+                    ChunkSleep.Tick();
+                    BagSleep.Tick();
+                    ClientSpiderBite.Tick();
+                }
+            } finally {
+                EndUpdateSample(3, t);
+            }
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Opt");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Opt)) {
+                    OptimizerMain.Tick();
+                }
+            } finally {
+                EndUpdateSample(4, t);
+            }
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Roster");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Roster)) {
+                    UI.TeammateList.TeammateListHost.Tick();
+                }
+            } finally {
+                EndUpdateSample(5, t);
             }
 #if FULLGAME
-            using (FindTheBugInator.Time(FindTheBugInator.Crystals)) {
-                CrystalChunkSim.Tick();
-                CrystalAuthority.ClientTickBlankResync();
-                BlueHeartMp.EnsurePresent();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Crystals");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Crystals)) {
+                    CrystalChunkSim.Tick();
+                    CrystalAuthority.ClientTickBlankResync();
+                }
+            } finally {
+                EndUpdateSample(6, t);
             }
 #endif
+            NoteUpdateSamples();
+        }
+
+        const int UpdateSamples = 7;
+        static readonly long[] _updateSum = new long[UpdateSamples];
+        static readonly long[] _updateMax = new long[UpdateSamples];
+        static int _updateFrames;
+        static int _updateReports;
+
+        static void EndUpdateSample(int id, long start) {
+            Profiler.EndSample();
+            long dt = Stopwatch.GetTimestamp() - start;
+            if (dt <= 0)
+                return;
+            _updateSum[id] += dt;
+            if (dt > _updateMax[id])
+                _updateMax[id] = dt;
+        }
+
+        static void NoteUpdateSamples() {
+            WorldGeneration world = WorldGeneration.world;
+            if (world == null || !world.worldExists || world.generatingWorld) {
+                if (_updateFrames > 0)
+                    ResetUpdateSamples();
+                return;
+            }
+            _updateFrames++;
+            if (_updateReports == 0 && _updateFrames == 2000)
+                ReportUpdateSamples();
+            else if (_updateReports == 1 && _updateFrames == 5000)
+                ReportUpdateSamples();
+        }
+
+        static void ResetUpdateSamples() {
+            Array.Clear(_updateSum, 0, _updateSum.Length);
+            Array.Clear(_updateMax, 0, _updateMax.Length);
+            _updateFrames = 0;
+            _updateReports = 0;
+        }
+
+        static void ReportUpdateSamples() {
+            _updateReports++;
+            int n = _updateFrames;
+            double freq = Stopwatch.Frequency;
+            log.LogInfo("plugin.update frames=" + n
+                + " catchup=" + UpdateMs(0, n, freq)
+                + " friend=" + UpdateMs(1, n, freq)
+                + " commits=" + UpdateMs(2, n, freq)
+                + " chunks=" + UpdateMs(3, n, freq)
+                + " opt=" + UpdateMs(4, n, freq)
+                + " roster=" + UpdateMs(5, n, freq)
+                + " crystals=" + UpdateMs(6, n, freq)
+                + " maxCatch=" + UpdateMax(0, freq)
+                + " maxFriend=" + UpdateMax(1, freq)
+                + " maxCommits=" + UpdateMax(2, freq)
+                + " maxChunks=" + UpdateMax(3, freq)
+                + " maxOpt=" + UpdateMax(4, freq)
+                + " maxRoster=" + UpdateMax(5, freq)
+                + " maxCrystals=" + UpdateMax(6, freq));
+        }
+
+        static string UpdateMs(int id, int frames, double freq) {
+            return (_updateSum[id] * 1000.0 / freq / frames).ToString("0.000");
+        }
+
+        static string UpdateMax(int id, double freq) {
+            return (_updateMax[id] * 1000.0 / freq).ToString("0.000");
         }
 
         // one step while the frame is keeping up. match the frame between one and two steps.

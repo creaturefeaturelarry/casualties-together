@@ -470,14 +470,10 @@ public static class RegenerateWorldPatch {
 // create my own special ids for certain objects to sync it properly 
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GenerateEntityAtPos))]
 public static class WorldGeneration_GenerateEntityAtPos_MultiplayerPatch {
-    public static void Prefix(WorldGeneration __instance, Vector2 pos, GameObject basObj) {
+    public static void Prefix(WorldGeneration __instance, GameObject basObj) {
         foreach (Transform ch in basObj.transform) {
             ScavMPBuildingSynchronizer.RegisterNonUniqueIdBg(ch, false);
         }
-#if FULLGAME
-        if (basObj != null && basObj.name.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0)
-            BlueHeartMp.NoteAnchor(pos);
-#endif
     }
 }
 
