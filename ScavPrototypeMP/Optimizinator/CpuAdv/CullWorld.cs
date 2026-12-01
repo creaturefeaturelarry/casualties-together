@@ -30,6 +30,7 @@ internal static class CullWorld
 		internal bool Parked;
 		internal bool InGrid;
 		internal long Cell;
+		internal bool BodyReady;
 	}
 
 	private static readonly List<Entry> Entries = new List<Entry>(512);
@@ -949,6 +950,7 @@ internal static class CullWorld
 					continue;
 				}
 				entry.Go.SetActive(true);
+				BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
 				asleep++;
 			}
 		}
@@ -1261,6 +1263,22 @@ internal static class CullWorld
 		return false;
 	}
 
+	internal static void ForgetBody(GameObject go) {
+		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
+			return;
+		if (index < 0 || index >= Entries.Count || Entries[index] == null)
+			return;
+		Entries[index].BodyReady = false;
+	}
+
+	internal static void NoteBody(GameObject go) {
+		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
+			return;
+		if (index < 0 || index >= Entries.Count || Entries[index] == null)
+			return;
+		Entries[index].BodyReady = true;
+	}
+
 	internal static bool HoldsOff(GameObject go)
 	{
 		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
@@ -1284,11 +1302,17 @@ internal static class CullWorld
 		{
 			entry.OffAt = -1f;
 			entry.Parked = false;
-			if (on)
-				return false;
-			entry.Go.SetActive(true);
-			budget--;
-			return true;
+			bool flipped = false;
+			if (!on)
+			{
+				entry.Go.SetActive(true);
+				entry.BodyReady = false;
+				budget--;
+				flipped = true;
+			}
+			if (!entry.BodyReady)
+				entry.BodyReady = BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
+			return flipped;
 		}
 		if (Held(entry))
 		{
@@ -1309,6 +1333,7 @@ internal static class CullWorld
 			return false;
 		entry.Go.SetActive(false);
 		entry.Parked = true;
+		entry.BodyReady = false;
 		entry.OffAt = -1f;
 		budget--;
 		return true;

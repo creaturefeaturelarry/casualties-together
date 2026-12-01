@@ -35,6 +35,14 @@ static class FarBody
 		return !Held.ContainsKey(__instance);
 	}
 
+	// Body is disabled while parked. this is the check if something turns it back on.
+	internal static bool Parked(Body body)
+	{
+		if (body == null || !body.TryGetNetBody(out NetBody nb) || nb == null)
+			return false;
+		return Held.ContainsKey(nb);
+	}
+
 	// true: caller leaves the body alone. the root was just moved.
 	internal static bool Hold(NetBody nb, Vector2 at)
 	{

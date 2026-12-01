@@ -659,9 +659,6 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
     static internal IEnumerator Patched_GenerateWorld(WorldGeneration world) {
         world.loadingObject.SetActive(value: true);
-#if FULLGAME
-        BlueHeartMp.ClearAnchor();
-#endif
         world.generatingWorld = true;
         SharedMain.LocalWorldIsGenerating = true;
         WorldGeneration_ApplyLayerModifiers_MultiplayerPatch.sent_to_clients = false;
@@ -1108,6 +1105,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 #if FULLGAME
             BlueHeartMp.CargoUnlocked = false;
             BlueHeartMp.ClientCutsceneFromHost = false;
+            BlueHeartMp.CutsceneSpent = false;
             BlueHeartMp.ResetCargoEnsureState();
 #endif
             if (PlayerCamera.main != null) {

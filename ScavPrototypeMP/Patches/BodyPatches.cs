@@ -991,6 +991,40 @@ namespace Together {
 
     //    // remove heart thumps for remote peers
 
+    // cpu adv turns the world off outside the local view. a remote body kept running
+    // circulation there, so oxygen, temperature, and breath drifted into isDying
+    // while the host still had them healthy and the position stream kept them walking.
+    [HarmonyPatch(typeof(Body), "HandleBody")]
+    static class Body_HandleBody_Puppet {
+        static bool Prefix(Body __instance) {
+            if (!MedicalSync.IsPuppet(__instance))
+                return true;
+            MedicalSync.Present(__instance);
+            return false;
+        }
+    }
+
+    [HarmonyPatch(typeof(Body), "HandleBodyTemperature")]
+    static class Body_HandleBodyTemperature_Puppet {
+        static bool Prefix(Body __instance) {
+            return !MedicalSync.IsPuppet(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(Body), "HandleRadiationSickness")]
+    static class Body_HandleRadiationSickness_Puppet {
+        static bool Prefix(Body __instance) {
+            return !MedicalSync.IsPuppet(__instance);
+        }
+    }
+
+    [HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
+    static class Body_HandlePeriodicChecks_Puppet {
+        static bool Prefix(Body __instance) {
+            return !MedicalSync.IsPuppet(__instance);
+        }
+    }
+
     [HarmonyPatch(typeof(Body), nameof(Body.HandleCirculation))]
     public static class Body_HandleCirculation_MultiplayerPatch {
         struct aaaaaaaaaeeeeeeeeeeuhh {

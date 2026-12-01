@@ -888,6 +888,11 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
             npc.last_mood = happiness;
         }
 
+        // breathing and bleed speed are derived. a puppet does not run HandleBody,
+        // so the distance marker would stay red until something recomputed them.
+        if (MedicalSync.IsPuppet(body))
+            MedicalSync.Present(body);
+
     }
 
     public override string ToString() {
@@ -2621,59 +2626,129 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
 
 
-    static readonly List<knetid> _healthViewers = new List<knetid>();
+    // a client copy of someone else's body. the host is the sim. this machine only displays it.
+    internal static bool IsPuppet(Body body) {
+        if (!Net.IsRunning || Net.IsServer || body == null || Util.IsBodyLocal(body))
+            return false;
+        return body.TryGetNetBody(out _);
+    }
 
-    // player bodies: recipients inside the view radius, plus the owner. other bodies stay a broadcast.
-    static IReadOnlyList<knetid> HealthRecipients(NetBody nb) {
-        if (nb == null || !nb.IsPlayer || nb.plr == null) {
-            return ServerMain.AllClientIdsExceptHost;
+    // breathing and totalBleedSpeed are not in the health packet. HandleBody derives them,
+    // and the off-screen marker treats a stale false breath as dying.
+    internal static void Present(Body body) {
+        if (body == null)
+            return;
+        body.breathing = body.alive && body.respiratoryRate > 10f;
+        float bleed = 0f;
+        float pain = 0f;
+        Limb[] limbs = body.limbs;
+        if (limbs != null) {
+            float adrenaline = body.curAdrenaline * 0.5f;
+            for (int i = 0; i < limbs.Length; i++) {
+                Limb limb = limbs[i];
+                if (limb == null || limb.dismembered)
+                    continue;
+                bleed += limb.bleedAmount * limb.bleedSpeedMult * (limb.blockedBleeding ? 0f : 1f);
+                float p = limb.pain - adrenaline;
+                if (p > pain)
+                    pain = p;
+            }
         }
-        _healthViewers.Clear();
-        Vector2 at = nb.body != null ? (Vector2)nb.body.transform.position : nb.plr.pos;
-        float limit = ItemSync.max_plr_view_distance_sqr;
-        IReadOnlyList<ScavPlayer> players = ServerMain.AllPlayersExceptHost;
-        for (int i = 0; i < players.Count; i++) {
-            ScavPlayer viewer = players[i];
-            if (viewer == null) {
+        bleed += Mathf.Clamp(body.internalBleeding, 0f, 25f) * 0.0057f;
+        bleed -= body.bloodRegenSpeed;
+        if (bleed < 0f)
+            bleed = 0f;
+        body.totalBleedSpeed = bleed;
+        if (body.skills != null)
+            pain *= 1f - body.skills.RESFrom10 * 0.025f;
+        if (pain < 0f)
+            pain = 0f;
+        body.averagePain = pain;
+    }
+
+    // clients inside this player's view circle, plus the owner. the owner always
+    // needs the authoritative copy. everyone else waits for the one-a-second walk.
+    static readonly List<knetid> _healthNear = new List<knetid>(8);
+    static int _farHealthCursor;
+    static float _farHealthWait;
+
+    static void FillHealthNear(NetBody nb) {
+        _healthNear.Clear();
+        if (nb == null || nb.body == null)
+            return;
+        Vector2 at = nb.body.transform.position;
+        knetid owner = nb.plr != null ? nb.plr.playerId : default;
+        bool haveOwner = nb.plr != null;
+        IReadOnlyList<knetid> clients = ServerMain.AllClientIdsExceptHost;
+        for (int i = 0; i < clients.Count; i++) {
+            knetid id = clients[i];
+            if (haveOwner && id.id == owner.id) {
+                _healthNear.Add(id);
                 continue;
             }
-            if (viewer == nb.plr || (viewer.pos - at).sqrMagnitude <= limit) {
-                _healthViewers.Add(viewer.playerId);
-            }
+            if (ScavPlayer.TryGetPlayerFromClientId(id, out ScavPlayer viewer) && viewer != null && SyncStep.Sees(viewer, at))
+                _healthNear.Add(id);
         }
-        return _healthViewers;
+    }
+
+    // one player, every client, once a second. a client asking for its own far set
+    // would unicast this same snapshot once per viewer.
+    static void BroadcastOnePlayerHealth() {
+        int count = NetBody.all_instances.Count;
+        if (count == 0)
+            return;
+        for (int n = 0; n < count; n++) {
+            if (_farHealthCursor >= count)
+                _farHealthCursor = 0;
+            NetBody nb = NetBody.all_instances[_farHealthCursor];
+            _farHealthCursor++;
+            if (nb == null || nb.body == null || !nb.IsPlayer)
+                continue;
+            SendHealth(nb, false, ServerMain.AllClientIdsExceptHost, false);
+            return;
+        }
     }
 
     public static void Server_SendCharacterHealth(NetBody nb, bool force = false) {
-        if ((force || MedicalSync.CanSyncHealth())) {
+        if (nb == null || nb.body == null)
+            return;
+        if (!(force || MedicalSync.CanSyncHealth()))
+            return;
 
-            Body cur_body = nb.body;
+        // creatures stay on the full list. a player goes to the people who can see them.
+        if (!nb.IsPlayer) {
+            SendHealth(nb, force, ServerMain.AllClientIdsExceptHost, true);
+            return;
+        }
+        FillHealthNear(nb);
+        if (_healthNear.Count == 0)
+            return;
+        SendHealth(nb, force, _healthNear, true);
+    }
 
-            var health = new CharacterHealthStateSyncPacket();
-            health.Write(cur_body);
+    static void SendHealth(NetBody nb, bool force, IReadOnlyList<knetid> viewers, bool consumeConfirm) {
+        if (viewers == null || viewers.Count == 0)
+            return;
 
-            var writer = Net.CreateWriter(NetmsgId.CLIENT_HealthSync);
+        var health = new CharacterHealthStateSyncPacket();
+        health.Write(nb.body);
 
-            writer.Put(nb.netId);
-            writer.Put(health);
-            writer.Put(nb.healthConfirm);
+        var writer = Net.CreateWriter(NetmsgId.CLIENT_HealthSync);
+
+        writer.Put(nb.netId);
+        writer.Put(health);
+        // the slow broadcast must not eat a confirm meant for the owner's fast packet.
+        bool confirm = consumeConfirm && nb.healthConfirm;
+        writer.Put(confirm);
+        if (confirm)
             nb.healthConfirm = false;
 
-            IReadOnlyList<knetid> viewers = HealthRecipients(nb);
-            if (viewers.Count == 0) {
-                return;
-            }
-            if (!OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers)) {
-                writer.CompressWriter();
-                Net.Server_SendToClients(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, clientIds: viewers);
-            }
-
-            // a forced push is a level-up or a carried-weight tick. the slow unreliable
-            // round robin is what made crafting intelligence show up late, or not at all.
-            // another player's health is only useful in view. their own client still gets it.
-
-            // WRITER END;
+        if (!OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers)) {
+            writer.CompressWriter();
+            Net.Server_SendToClients(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, clientIds: viewers);
         }
+
+        // WRITER END;
     }
 
     // where its not really important to send character health right now and doesnt even matter if it arrives
@@ -2858,6 +2933,14 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
             }
         }
 
+        // one player to every client, once a second. viewers who can see them also get the fast walk.
+        if (Util.IsWorldGenerated() && CanSyncHealth()) {
+            _farHealthWait += Time.unscaledDeltaTime;
+            if (_farHealthWait >= 1f) {
+                _farHealthWait = 0f;
+                BroadcastOnePlayerHealth();
+            }
+        }
 
         timer_HealthUpdateSyncClients += Time.unscaledDeltaTime;
 

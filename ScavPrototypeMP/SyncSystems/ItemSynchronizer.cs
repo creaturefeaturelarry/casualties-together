@@ -300,16 +300,10 @@ public static class Item_Update_MultiplayerPatch {
                 box.ContainerBroke();
             return false;
         }
-        // the host still has a sliver. deleting the mesh here makes the next packet build it again.
-        if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject)) {
-            if (NetObjectRegistry.TryGetSyncInfo(__instance, out SyncInfo kept) && kept != null)
-                ItemSync.Bug1(kept.syncId, "client keep zero " + __instance.id
-                    + " local=" + __instance.condition.ToString("0.###")
-                    + " host=" + kept.condition.Value.ToString("0.###")
-                    + " parent=" + (__instance.transform.parent != null ? __instance.transform.parent.name : "none")
-                    + " active=" + __instance.gameObject.activeInHierarchy);
+        // the host still has the entity. deleting the mesh here makes the next packet build it again.
+        // the host breaks it once the synced step reaches 0.01, which used to sit there forever.
+        if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject))
             return false;
-        }
         // held or bagged, nothing to rot, and it cannot get wet. the range test is the rest of the method.
         if (IdleCarried(__instance))
             return false;
@@ -587,6 +581,9 @@ static class WaterContainerItem_UpdateCondition_Clamp {
 
 [HarmonyPatch(typeof(Item), nameof(Item.HandleDecay))]
 static class Item_HandleDecay_MultiplayerPatch {
+    // BagSleep passes the seconds since the last rot. below zero means this frame's deltaTime.
+    internal static float Step = -1f;
+
     // copypasted code cuz patcher breaks it for some reason,  i only needed to add the bodygetteroverrider
     static bool Prefix(Item __instance) {
         // the host float is the condition. a client that also rots crosses zero while that float is still above it.
@@ -596,6 +593,7 @@ static class Item_HandleDecay_MultiplayerPatch {
         if (__instance.Stats == null || __instance.Stats.rotSpeed == 0f)
             return false;
 
+        float dt = Step >= 0f ? Step : Time.deltaTime;
         float decMultiplier = __instance.decayMultiplier * (__instance.isWet ? 6f : 1f) * WorldGeneration.globalDecayRate;
         if ((__instance.Stats.decayInfo & (byte)ItemInfo.DecayType.NoDecayWithoutContainerItem) != 0 && __instance.cont.itemCount == 0) {
             decMultiplier *= 0f;
@@ -614,9 +612,9 @@ static class Item_HandleDecay_MultiplayerPatch {
 
         if ((__instance.Stats.decayInfo & (byte)ItemInfo.DecayType.BatteryDecay) != 0) {
             float mult = ((__instance.battery.preset == BatteryItem.BatteryPreset.Large) ? 3f : ((__instance.battery.preset == BatteryItem.BatteryPreset.Medium) ? 1f : 0.5f));
-            __instance.battery.DrainCharge(__instance.Stats.rotSpeed * 0.01f * mult * decMultiplier * Time.deltaTime);
+            __instance.battery.DrainCharge(__instance.Stats.rotSpeed * 0.01f * mult * decMultiplier * dt);
         } else {
-            __instance.condition -= __instance.Stats.rotSpeed * decMultiplier * Time.deltaTime * 0.01f;
+            __instance.condition -= __instance.Stats.rotSpeed * decMultiplier * dt * 0.01f;
         }
 
         __instance.condition = Mathf.Clamp01(__instance.condition);
@@ -1578,12 +1576,6 @@ public static class Body_CombineItems_MultiplayerPatch {
         float took = Mathf.Min(a, it2.condition);
         it1.condition += took;
         it2.condition -= took;
-        if (it2.condition <= 0f && ItemSync.TryGetSyncInfo(it2, out SyncInfo emptied) && emptied != null)
-            ItemSync.Bug1(emptied.syncId, "combine emptied " + it2.id
-                + " into " + it1.id
-                + " side=" + (Net.IsServer ? "host" : "client")
-                + " destroyAtZero=" + (it2.Stats != null && it2.Stats.destroyAtZeroCondition)
-                + " active=" + it2.gameObject.activeInHierarchy);
         combinerguy.CreateCloudMini(it1.transform.position);
         Util.PlayWorldSoundOnScreenIfInRange("combine", combinerguy.transform.position);
         if (it1.TryGetParentContainer(out var cont) && (cont.AboveHoldingWeight() || it1.totalWeight > cont.maxWeightPerItem)) {
@@ -2481,9 +2473,14 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 
     internal static void SpentDestroy(Item item) {
         // disconnect used to leave Type as Host, and this ran on the old world with nobody hosting.
-        if (!Net.IsRunning || !Net.IsServer || item == null || item.condition > 0f)
+        if (!Net.IsRunning || !Net.IsServer || item == null)
             return;
         if (item.Stats == null || !item.Stats.destroyAtZeroCondition)
+            return;
+        // the sync step is 0.01. a tool that had already reached 0 stayed on that last step and never broke.
+        if (item.id != "gravbag" && item.condition <= 0.0101f)
+            item.condition = 0f;
+        if (item.condition > 0f)
             return;
         // an empty battery grav bag still rots. one with a cell detonates in GravBagBoom.
         if (GravBagBoom.Armed(item, item.condition))
@@ -2505,7 +2502,6 @@ internal class ItemSync : CasualtiesTogetherSingleton {
             return;
         }
         try {
-            Bug1(item.GetInstanceID(), "host destroy zero " + item.id + " parent=" + (item.transform.parent != null ? item.transform.parent.name : "none"));
             UnityEngine.Object.Destroy(item.gameObject);
         } catch (Exception ex) {
             log.error("[join] spent item " + item.id + " " + ex.Message);

@@ -19,6 +19,10 @@ public static class ChunkSleep {
     // the lag is the longest an object in a far chunk waits to wake once its chunk turns hot or shown.
     const float FarRecheckSeconds = 0.1f;
     const float FarRecheckSpreadSeconds = 0.1f;
+    // a stable object does not need another transform read until this elapses, or the chunk window moves.
+    const float StableHold = 0.5f;
+    const float NearAsleepHold = 0.25f;
+    const float FarAsleepHold = 1f;
     static int _wakeLeft;
 
     sealed class Entry {
@@ -32,9 +36,13 @@ public static class ChunkSleep {
         public bool Settled;
         public bool WideKnown;
         public bool Wide;
+        public bool BodyReady;
         public Slot Slot;
         // last visibility generation that already read this transform. a settled entry skips that read until the window moves.
         public int SeenGen = -1;
+        // HoldGen matches _visGen while Next is in the future. the cursor then skips the object without a Unity call.
+        public int HoldGen = -1;
+        public float Next;
     }
 
     // one occupied chunk. Unsettled counts the placed objects that still need a wake try.
@@ -109,6 +117,18 @@ public static class ChunkSleep {
         return SyncStep.NearAny(pos, extra);
     }
 
+    internal static void ForgetBody(GameObject go) {
+        if (go == null || !ById.TryGetValue(go.GetInstanceID(), out Entry entry) || entry == null)
+            return;
+        entry.BodyReady = false;
+    }
+
+    internal static void NoteBody(GameObject go) {
+        if (go == null || !ById.TryGetValue(go.GetInstanceID(), out Entry entry) || entry == null)
+            return;
+        entry.BodyReady = true;
+    }
+
     internal static bool IsAsleep(GameObject go) {
         if (go == null)
             return false;
@@ -170,6 +190,7 @@ public static class ChunkSleep {
         _wakeLeft = WakeBudget;
         WakeFreshChunks();
         int steps = Entries.Count < Batch ? Entries.Count : Batch;
+        float now = Time.unscaledTime;
         for (int s = 0; s < steps; s++) {
             if (Entries.Count == 0)
                 return;
@@ -177,6 +198,10 @@ public static class ChunkSleep {
                 _cursor = 0;
             int index = _cursor;
             Entry entry = Entries[index];
+            if (entry.HoldGen == _visGen && entry.Next > now) {
+                _cursor = index + 1;
+                continue;
+            }
             if (entry.Go == null) {
                 DropAt(index);
                 continue;
@@ -186,17 +211,58 @@ public static class ChunkSleep {
         }
     }
 
+    static void ArmHold(Entry entry, float seconds) {
+        entry.HoldGen = _visGen;
+        entry.Next = Time.unscaledTime + seconds;
+    }
+
+    // items and buildings the host already tracks. the safety net registers from this instead of an overlap.
+    internal static void CollectForSync(Vector2 pos, float radius, List<GameObject> into) {
+        if (into == null || radius <= 0f)
+            return;
+        float reachSqr = (radius + 46f) * (radius + 46f);
+        float keepSqr = radius * radius;
+        foreach (KeyValuePair<long, Slot> pair in ByChunk) {
+            Slot slot = pair.Value;
+            if (slot == null)
+                continue;
+            Vector2 center = slot.World != null ? slot.Center : CenterOf(pair.Key);
+            if ((center - pos).sqrMagnitude > reachSqr)
+                continue;
+            List<Entry> list = slot.List;
+            for (int i = 0; i < list.Count; i++) {
+                GameObject go = list[i].Go;
+                if (go == null)
+                    continue;
+                if (((Vector2)go.transform.position - pos).sqrMagnitude > keepSqr)
+                    continue;
+                into.Add(go);
+            }
+        }
+        for (int i = 0; i < Entries.Count; i++) {
+            Entry entry = Entries[i];
+            if (entry.Placed || entry.Go == null)
+                continue;
+            if (((Vector2)entry.Go.transform.position - pos).sqrMagnitude > keepSqr)
+                continue;
+            into.Add(entry.Go);
+        }
+    }
+
     static void Visit(Entry entry) {
         if (Ignored(entry)) {
             entry.ColdSince = -1f;
             Wake(entry);
             NoteSeen(entry);
+            ArmHold(entry, StableHold);
             return;
         }
         // settled entries stay where they were until the camera window moves. the transform read is the cost.
         if (entry.Settled && entry.SeenGen == _visGen) {
-            if (entry.Go.activeSelf || CullWorld.HoldsOff(entry.Go))
+            if (entry.Go.activeSelf || CullWorld.HoldsOff(entry.Go)) {
+                ArmHold(entry, StableHold);
                 return;
+            }
             MarkSettled(entry, false);
         }
         Vector2 pos = entry.Go.transform.position;
@@ -209,11 +275,14 @@ public static class ChunkSleep {
         if (AwakeAt(pos, entry.WideKnown ? entry.Wide : Keep.UsesWideRange(entry.Go))) {
             if (CullWorld.HoldsOff(entry.Go)) {
                 NoteSeen(entry);
+                ArmHold(entry, StableHold);
                 return;
             }
             entry.ColdSince = -1f;
             Wake(entry);
             NoteSeen(entry);
+            if (entry.Settled)
+                ArmHold(entry, StableHold);
             return;
         }
         float now = Time.unscaledTime;
@@ -221,6 +290,10 @@ public static class ChunkSleep {
             entry.ColdSince = now;
         else if (!entry.Asleep && now - entry.ColdSince >= ColdFor)
             Sleep(entry);
+        if (entry.Asleep)
+            ArmHold(entry, entry.Slot != null && entry.Slot.Near ? NearAsleepHold : FarAsleepHold);
+        else
+            ArmHold(entry, Mathf.Max(0.05f, entry.ColdSince + ColdFor - now));
         NoteSeen(entry);
     }
 
@@ -274,6 +347,7 @@ public static class ChunkSleep {
             return;
         entry.Go.SetActive(false);
         entry.Asleep = true;
+        entry.BodyReady = false;
         MarkSettled(entry, false);
     }
 
@@ -284,6 +358,8 @@ public static class ChunkSleep {
         if (BagSleep.LeaveAsleep(entry.Go))
             return;
         if (!entry.Asleep && entry.Go.activeSelf) {
+            if (!entry.BodyReady)
+                entry.BodyReady = BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
             MarkSettled(entry, true);
             return;
         }
@@ -294,7 +370,10 @@ public static class ChunkSleep {
                 return;
             _wakeLeft--;
             entry.Go.SetActive(true);
+            entry.BodyReady = false;
         }
+        if (!entry.BodyReady)
+            entry.BodyReady = BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
         entry.Asleep = false;
         entry.ColdSince = -1f;
         MarkSettled(entry, true);

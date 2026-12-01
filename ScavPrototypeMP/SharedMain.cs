@@ -156,6 +156,12 @@ namespace Together {
                 return true;
             }
             if (CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value) {
+                // the cull rect trails a player who is far from the host camera.
+                // the 3x3 around every player is already stamped. fluids and heaters
+                // have to keep running there, or the host copy desats and cools
+                // while that player is still walking, and the distance marker pulses red.
+                if (Net.IsServer && WorldGeneration.world != null && WorldGeneration.world.worldExists)
+                    return PositionIsInSimulatedChunk(pos);
                 return false;
             }
 
