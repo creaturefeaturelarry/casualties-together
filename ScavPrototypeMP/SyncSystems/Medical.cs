@@ -544,6 +544,9 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
     public float energy { get { return compressednum4 / 2.55f; } set { compressednum4 = (byte)(Mathf.Clamp(value, 0f, 100f) * 2.55f); } }
 
     public float happiness;
+    // the layer mood offset is written on the camera body only. horrified is a short spike the puppet never receives.
+    public float layerModifierHappiness;
+    public float horrifiedLevel;
     public float weightOffset;// -80 to 100
     public float radiationSickness;
     public float internalBleeding;
@@ -647,6 +650,8 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
             stamina = body.stamina;
             energy = body.energy;
             happiness = body.happiness;
+            layerModifierHappiness = body.layerModifierHappiness;
+            horrifiedLevel = body.horrifiedLevel;
             weightOffset = body.weightOffset;
             radiationSickness = body.radiationSickness;
             internalBleeding = body.internalBleeding;
@@ -806,6 +811,8 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
             body.stamina = stamina;
             body.energy = energy;
             body.happiness = happiness;
+            body.layerModifierHappiness = layerModifierHappiness;
+            body.horrifiedLevel = horrifiedLevel;
 
             body.weightOffset = weightOffset;
             body.radiationSickness = radiationSickness;
@@ -2491,6 +2498,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                     woundview_ecg.followBody = true;
                 } else {
                     woundview_ecg.followBody = false;
+                    Beat(body);
                     woundview_ecg.writeHeight = body.GetECGHeight(woundview_ecg.timeToUpdate - 0.028f);
                 }
                 if (woundview_ecg.followBody != oldfollowbody) { // reset the ecg screen
@@ -2633,12 +2641,35 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         return body.TryGetNetBody(out _);
     }
 
+    static readonly Action<Body, float> SetBleedRate = OpenFloat("bleedingSpeedMultiplier");
+    static readonly Action<Body, float> SetClot = OpenFloat("bleedClottingSpeed");
+    static readonly Action<Body, float> SetLimbHeal = OpenFloat("hungerLimbHealCurrent");
+    static readonly Action<Body, string> SetBreathReadout = OpenString("respiratoryRateReadout");
+
+    static Action<Body, float> OpenFloat(string property) {
+        return (Action<Body, float>)Delegate.CreateDelegate(typeof(Action<Body, float>), AccessTools.PropertySetter(typeof(Body), property));
+    }
+
+    static Action<Body, string> OpenString(string property) {
+        return (Action<Body, string>)Delegate.CreateDelegate(typeof(Action<Body, string>), AccessTools.PropertySetter(typeof(Body), property));
+    }
+
     // breathing and totalBleedSpeed are not in the health packet. HandleBody derives them,
     // and the off-screen marker treats a stale false breath as dying.
     internal static void Present(Body body) {
         if (body == null)
             return;
         body.breathing = body.alive && body.respiratoryRate > 10f;
+        // HandlePeriodicChecks writes these. a puppet skips it, so limb bleed liters stayed at 0
+        // and the heal rate the muscle number was drifting against stayed at 0.
+        float viscosity = body.bloodViscosity;
+        SetClot(body, 0.025f * Mathf.Clamp01(Body.Remap(viscosity, -100f, 0f, 0f, 1f)) * Mathf.Clamp01(1f - body.venomCurrent / 20f));
+        SetBleedRate(body, (0.01f + Mathf.Clamp01(Body.Remap(viscosity, -100f, 0f, 0.01f, 0f))) * WorldGeneration.GetRunSettingFloat("bleedrate"));
+        if (body.hungerLimbHeal != null)
+            SetLimbHeal(body, body.hungerLimbHeal.Evaluate(body.hunger));
+        body.curAdrenaline = Mathf.MoveTowards(body.curAdrenaline, body.adrenaline, Time.deltaTime * 5f);
+        body.bloodPressureReadout = Mathf.RoundToInt(body.bloodPressure) + "/" + Mathf.RoundToInt(body.bloodPressure * 0.66f);
+        SetBreathReadout(body, Mathf.RoundToInt(body.respiratoryRate * 0.25f) + "/m");
         float bleed = 0f;
         float pain = 0f;
         Limb[] limbs = body.limbs;
@@ -2664,6 +2695,68 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         if (pain < 0f)
             pain = 0f;
         body.averagePain = pain;
+        // HandlePeriodicChecks derives this. a puppet never runs it, so the wound view stayed at 0.
+        float immunity = 100f
+            + (body.hunger - 70f) * 0.75f
+            + (body.thirst - 60f) * 0.3f
+            + (body.energy - 60f) * 0.2f
+            + (body.temperature - 37f) * 8f
+            + (body.bloodVolume - 100f) * 0.2f
+            - Mathf.Max(0f, body.dirtyness - 50f)
+            - body.sicknessAmount * 0.8f
+            - body.radiationSickness * 0.5f;
+        if (body.antibioticImmunityTime > 0f)
+            immunity += 70f;
+        body.immunity = Mathf.Clamp(immunity, 0f, 200f);
+        if (body.immunityInfectionSpeed != null)
+            body.curImmunityMult = body.immunityInfectionSpeed.Evaluate(body.immunity);
+    }
+
+    // Limb.Update heals, clots, and rewrites pain on top of the snapshot. the host already did that.
+    // keep the shader and the drip, which are the only reason that update has to run here.
+    internal static void PaintLimb(Limb limb) {
+        if (limb == null || limb.body == null)
+            return;
+        Material mat = LimbMat.GetValue(limb) as Material;
+        if (mat != null) {
+            bool prosthetic = limb.prostheticInfo.hasProsthetic;
+            mat.SetFloat("_SkinDamage", 100f - limb.skinHealth);
+            mat.SetFloat("_MuscleDamage", (100f - limb.muscleHealth) * (prosthetic ? 10f : 1f));
+            mat.SetFloat("_InfectionPercent", limb.infectionAmount * 0.01f);
+            mat.SetFloat("_SnowAmount", Mathf.Max(limb.body.snowAmount, limb.body.dirtyness * 0.01f));
+            mat.SetFloat("_Dirtyness", Mathf.Clamp01(limb.body.dirtyness * 0.02f));
+            mat.SetFloat("_Pain", Mathf.Clamp01(limb.pain * 0.01f - limb.body.adrenaline * 0.005f));
+        }
+        float wet = limb.body.wetness * 0.01f;
+        var drip = (ParticleSystem.EmissionModule)LimbDrip.GetValue(limb);
+        drip.rateOverTime = wet * wet * (float)LimbDripRand.GetValue(limb);
+    }
+
+    static readonly FieldInfo LimbMat = AccessTools.Field(typeof(Limb), "mat");
+    static readonly FieldInfo LimbDrip = AccessTools.Field(typeof(Limb), "dripEmmis");
+    static readonly FieldInfo LimbDripRand = AccessTools.Field(typeof(Limb), "randDripMult");
+
+    // stock advances heartProg inside HandleBody, then GetECGHeight multiplies by randomFibrillationVariation.
+    // both stay at 0 on a puppet, so the monitor is a flat line at the baseline.
+    internal static void Beat(Body body) {
+        if (body == null)
+            return;
+        if (body.randomFibrillationVariation <= 0f)
+            body.randomFibrillationVariation = 1f;
+        if (body.heartRate <= 0f)
+            return;
+        body.heartProg += Time.unscaledDeltaTime * body.heartRate / 60f;
+        if (body.heartProg <= 1f)
+            return;
+        if (body.heartProg > 1.2f)
+            body.heartProg = 1.2f;
+        body.heartProg -= 1f;
+        if (body.fibrillationProgress > 40f) {
+            float span = (body.fibrillationProgress - 40f) / 150f;
+            body.randomFibrillationVariation = 1f + UnityEngine.Random.Range(0f - span, span);
+        } else {
+            body.randomFibrillationVariation = 1f;
+        }
     }
 
     // clients inside this player's view circle, plus the owner. the owner always
