@@ -1,9 +1,9 @@
 {
-  "casualtiestogether_loaderror_possible_nonascii_path": "Make sure you have only english characters in your game path:",
+  "casualtiestogether_loaderror_possible_nonascii_path": "Переконайтеся, що в шляху до гри містяться лише англійські символи:",
   "casualtiestogether_plr_finished_tutorial": "щойно закінчив навчання.",
   "casualtiestogether_host_started_tutorial": "Хост починає навчання.",
   "casualtiestogether_host_started": "Хост починає гру.",
-  "casualtiestogether_host_gotomainmenu": "Going back to main menu.",
+  "casualtiestogether_host_gotomainmenu": "Повернення до головного меню.",
   "casualtiestogether_autostarting_run": "Автоматичний запуск гри!",
   "casualtiestogether_autocontinue_run": "Сервер автоматично продовжує гру!",
   "casualtiestogether_wait_for_host": "Чекаємо хоста!",
