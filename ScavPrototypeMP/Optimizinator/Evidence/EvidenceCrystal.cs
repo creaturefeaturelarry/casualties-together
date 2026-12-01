@@ -42,6 +42,8 @@ internal static class EvidenceCrystal
 
 	static void Note(SyncInfo si, Vector2 pos, Vector2 raw, bool host)
 	{
+		if (!log.verbose)
+			return;
 		float now = Time.unscaledTime;
 		if (_next < 0f)
 			_next = now + 1f;

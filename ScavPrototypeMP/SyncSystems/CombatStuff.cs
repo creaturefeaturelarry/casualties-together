@@ -40,6 +40,8 @@ public static class Body_UseItemInHand_MultiplayerPatch {
     }
 
     static PendingUse _pending;
+    // UseItem runs inside UseItemInHand. the hand path already sends the click.
+    internal static bool WillAnnounce => _pending.on;
     static readonly Dictionary<ushort, StateHold> StateHolds = new Dictionary<ushort, StateHold>();
 
     // true while this byte is older than the click. the hold stays up for the whole wait,
@@ -186,6 +188,19 @@ public static class Body_UseItem_MultiplayerPatch {
             return true;
         }
         if (item != null && item.Stats != null && item.Stats.usable && ItemSync.TooSpentToUse(item)) {
+            return false;
+        }
+
+        // the client use splits the stack into local bottles the host never sees, then the empty
+        // snapshot arrives and the real split never happens. the host runs this click.
+        // a hand click is already queued by UseItemInHand. an inventory click is only this method.
+        if (Net.IsClient && !Net.IsServer && item != null && item.id == "liquidcentrifuge") {
+            if (!Body_UseItemInHand_MultiplayerPatch.WillAnnounce
+                && __instance.TryGetNetBody(out var spinBody) && spinBody.IsLocal
+                && ItemSync.TryGetSyncInfo(item, out var spinSi)) {
+                __state = spinSi;
+                spinBody.RollUseRandom();
+            }
             return false;
         }
 
@@ -610,6 +625,8 @@ public static class Body_Attack_MultiplayerPatch {
 
 
 
+    static int _cryoLogs;
+
     //OG: Body.Attack
     public static float DamageBuilding(Body attacker, AttackInfo atk, BuildingEntity be, float armstrength, bool do_sound, Vector2 hitPos) {
 
@@ -625,6 +642,14 @@ public static class Body_Attack_MultiplayerPatch {
         if (!(Net.IsRunning && Net.IsClient))
             be.SetHealth(be.GetHealth() - building_dmg);
 
+        if (be.GetComponent<LaserDroneScript>() != null && _cryoLogs < 8) {
+            _cryoLogs++;
+            Plugin.log.LogWarning("[cryo] damage side=" + (Net.IsServer ? "host" : "client")
+                + " before=" + healthBefore.ToString("0.#")
+                + " minus=" + building_dmg.ToString("0.#")
+                + " local=" + (attacker != null && attacker.IsBodyLocal()));
+        }
+
         if (Net.IsRunning && be != null) {
             EvidenceBag.Arm();
             EvidenceBag.Line("damage " + EvidenceBag.Side()
@@ -636,6 +661,15 @@ public static class Body_Attack_MultiplayerPatch {
 
         if (do_sound) {
             Sound.Play(be.hitSound, be.transform.position);
+        }
+
+        // the swing swallows the vanilla hit, which is where an unarmed punch ragdolls on a saw.
+        if (atk != null && atk.unarmed && attacker != null) {
+            if (be.TryGetComponent(out SawbladeScript _)) {
+                attacker.Ragdoll();
+            } else if (be.TryGetComponent(out CoilScript coil) && attacker.limbs != null && attacker.limbs.Length > 0) {
+                coil.Shock(attacker.limbs[0]);
+            }
         }
 
         if (be.animal) {

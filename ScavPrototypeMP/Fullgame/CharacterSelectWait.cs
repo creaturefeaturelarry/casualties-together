@@ -43,6 +43,30 @@ public static class CharacterSelectWait {
     static Button _charSelectStart;
     static Button _presetsNext;
     static Button _charSelectBack;
+    static GameObject _chipBar;
+    static Button _chipChipped;
+    static Button _chipUnchipped;
+    static TextMeshProUGUI _chipChippedLabel;
+    static TextMeshProUGUI _chipUnchippedLabel;
+    static bool _draftUnchipped;
+
+    static bool _chipPicked;
+
+    // personal pick while the host rule lets each player choose. otherwise the run setting.
+    public static bool ChipToReport() {
+        if (Net.IsRunning && Multiplayer.rules.UnchippedIsIndividual) {
+            if (_chipPicked)
+                return _draftUnchipped;
+            ScavPlayer local = ScavPlayer.LocalPlayer;
+            if (local != null && PlayerCheckpoint.TryRecallChip(local.GetPersistentId(), out bool saved))
+                return saved;
+        }
+        try {
+            return WorldGeneration.unchipped;
+        } catch {
+            return false;
+        }
+    }
 
     public static bool SpeciesLocked => Waiting && _speciesLocked;
 
@@ -457,6 +481,7 @@ public static class CharacterSelectWait {
             _openedRunSettings = false;
         }
         SetCharBrowseInteractable(PreRunScript.instance, true);
+        HideChipBar();
     }
 
     // startRun -> ready gate; LoadRun / Continue -> direct load
@@ -636,6 +661,7 @@ public static class CharacterSelectWait {
 
         if (!Waiting) {
             RestoreCharSelectStartStock(prs);
+            HideChipBar();
             return;
         }
 
@@ -1092,6 +1118,7 @@ public static class CharacterSelectWait {
                 labels[i].raycastTarget = false;
             }
         }
+        UpdateChipBar(prs);
     }
 
     static void RestoreCharSelectStartStock(PreRunScript prs) {
@@ -1170,6 +1197,136 @@ public static class CharacterSelectWait {
         Server_SetReady(clientId, ready, chr);
     }
 
+    static void HideChipBar() {
+        if (_chipBar != null) {
+            _chipBar.SetActive(false);
+        }
+    }
+
+    static void UpdateChipBar(PreRunScript prs) {
+        bool show = prs != null && Waiting && Net.IsRunning
+            && Multiplayer.rules.UnchippedIsIndividual
+            && IsSpeciesSelectPageVisible(prs);
+        if (!show) {
+            HideChipBar();
+            return;
+        }
+        Transform charSelect = FindCharSelectRoot(prs);
+        Button start = FindCharSelectStartButton(prs);
+        if (charSelect == null || start == null) {
+            return;
+        }
+        if (_chipBar == null) {
+            BuildChipBar(charSelect, start);
+        }
+        if (_chipBar.transform.parent != charSelect) {
+            _chipBar.transform.SetParent(charSelect, false);
+        }
+        FitChipBar(charSelect, start);
+        _chipBar.SetActive(true);
+        _chipBar.transform.SetAsLastSibling();
+        PaintChipBar();
+    }
+
+    static void BuildChipBar(Transform charSelect, Button start) {
+        _chipBar = new GameObject("CT_ChipChoice", typeof(RectTransform));
+        _chipBar.transform.SetParent(charSelect, false);
+        _chipChipped = MakeChipButton(start, false);
+        _chipUnchipped = MakeChipButton(start, true);
+    }
+
+    static Button MakeChipButton(Button template, bool unchipped) {
+        Button button = UnityEngine.Object.Instantiate(template, _chipBar.transform, false);
+        button.name = unchipped ? "Chip_Unchipped" : "Chip_Chipped";
+        button.onClick = new Button.ButtonClickedEvent();
+        RectTransform rect = (RectTransform)button.transform;
+        rect.anchorMin = new Vector2(unchipped ? 0.5f : 0f, 0f);
+        rect.anchorMax = new Vector2(unchipped ? 1f : 0.5f, 1f);
+        rect.offsetMin = Vector2.zero;
+        rect.offsetMax = Vector2.zero;
+        rect.localScale = Vector3.one;
+        bool want = unchipped;
+        button.onClick.AddListener(() => {
+            _chipPicked = true;
+            _draftUnchipped = want;
+            PaintChipBar();
+        });
+        TextMeshProUGUI label = button.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (unchipped) {
+            _chipUnchippedLabel = label;
+        } else {
+            _chipChippedLabel = label;
+        }
+        return button;
+    }
+
+    static void FitChipBar(Transform charSelect, Button start) {
+        RectTransform root = charSelect as RectTransform;
+        Transform bottom = FindDeepChild(charSelect, "Bottom");
+        RectTransform footer = bottom as RectTransform;
+        RectTransform row = _chipBar.transform as RectTransform;
+        if (root == null || footer == null || row == null || root.rect.height < 1f) {
+            return;
+        }
+        Vector2 bottomLeft = root.InverseTransformPoint(footer.TransformPoint(footer.rect.min));
+        Vector2 topRight = root.InverseTransformPoint(footer.TransformPoint(footer.rect.max));
+        Vector2 footerMin = (bottomLeft - root.rect.min) / root.rect.size;
+        Vector2 footerMax = (topRight - root.rect.min) / root.rect.size;
+        // Bottom is the whole footer, taller than Back / Ready. match one of those buttons.
+        float height = footerMax.y - footerMin.y;
+        RectTransform sample = start != null ? start.transform as RectTransform : null;
+        if (sample != null) {
+            Vector3 low = root.InverseTransformPoint(sample.TransformPoint(sample.rect.min));
+            Vector3 high = root.InverseTransformPoint(sample.TransformPoint(sample.rect.max));
+            float buttonHeight = Mathf.Abs(high.y - low.y) / root.rect.height;
+            if (buttonHeight > 0.001f) {
+                height = buttonHeight;
+            }
+        }
+        row.anchorMin = new Vector2(footerMin.x, footerMax.y);
+        row.anchorMax = new Vector2(footerMax.x, footerMax.y + height);
+        row.offsetMin = Vector2.zero;
+        row.offsetMax = Vector2.zero;
+        row.localScale = Vector3.one;
+    }
+
+    static void PaintChipBar() {
+        if (_chipChippedLabel != null) {
+            _chipChippedLabel.text = Lang.Get("chip_chipped");
+            _chipChippedLabel.raycastTarget = false;
+        }
+        if (_chipUnchippedLabel != null) {
+            _chipUnchippedLabel.text = Lang.Get("chip_unchipped");
+            _chipUnchippedLabel.raycastTarget = false;
+        }
+        Color selected = new Color(0.35f, 0.85f, 0.55f, 1f);
+        if (_chipChipped != null && _chipChipped.targetGraphic != null) {
+            _chipChipped.targetGraphic.color = _draftUnchipped ? Color.white : selected;
+        }
+        if (_chipUnchipped != null && _chipUnchipped.targetGraphic != null) {
+            _chipUnchipped.targetGraphic.color = _draftUnchipped ? selected : Color.white;
+        }
+    }
+
+    internal static void ApplyChipCheckboxVisibility() {
+        if (!Net.IsRunning) {
+            return;
+        }
+        PreRunScript prs = PreRunScript.instance;
+        if (prs == null || prs.runSettingObjects == null) {
+            return;
+        }
+        bool hide = Multiplayer.rules.UnchippedIsIndividual;
+        foreach (RunSettingDisplay display in prs.runSettingObjects) {
+            if (display == null || display.associated == null || display.associated.name != "unchipped") {
+                continue;
+            }
+            if (display.gameObject.activeSelf != !hide) {
+                display.gameObject.SetActive(!hide);
+            }
+        }
+    }
+
     [ClientReceiver((byte)NetmsgId.CLIENT_CharSelectWait)]
     static void Client_CharSelectWait(knetid _, LiteNetLib.Utils.NetDataReader reader) {
         reader.GetArray(out knetid[] ready);
@@ -1205,6 +1362,14 @@ static class PreRunScript_Start_CharSelectWaitHooksPatch {
             // still install; TickUi no-ops until net is up, hooks ready when lobby starts
         }
         CharacterSelectWait.EnsureUiHooks(__instance);
+        CharacterSelectWait.ApplyChipCheckboxVisibility();
+    }
+}
+
+[HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.UpdateAllSettingDisplays))]
+static class PreRunScript_UpdateAllSettingDisplays_ChipChoicePatch {
+    static void Postfix() {
+        CharacterSelectWait.ApplyChipCheckboxVisibility();
     }
 }
 

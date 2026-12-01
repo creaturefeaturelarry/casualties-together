@@ -25,23 +25,67 @@ namespace Together;
 
 
 public class ItemDespawnerIfUntouched : MonoBehaviour {
-    void Awake() {
-
-    }
-
     public float despawntime = 60;
     float timer = 0;
+    bool parked;
+
     void Update() {
-        if (Multiplayer.IsNetworkActiveAndIsClient() || transform.parent != null) { // is in a container or inventory
+        if (!parked) {
+            parked = true;
+            UntouchedDespawn.Note(this);
+        }
+        enabled = false;
+    }
+
+    internal void Accrue(float dt) {
+        if (Multiplayer.IsNetworkActiveAndIsClient() || transform.parent != null) {
             timer = 0;
             return;
         }
-
-        timer += Time.deltaTime;
-
+        timer += dt;
         if (timer > despawntime) {
             timer = -1f;
             NetObjectRegistry.SafeDestroyObject(gameObject);
+        }
+    }
+}
+
+// one list, once a second. the per-item Update only parks itself.
+static class UntouchedDespawn {
+    static readonly List<ItemDespawnerIfUntouched> Live = new List<ItemDespawnerIfUntouched>();
+    static float _nextReal;
+    static float _lastGame;
+
+    internal static void Note(ItemDespawnerIfUntouched item) {
+        if (item == null)
+            return;
+        Live.Add(item);
+    }
+
+    internal static void Tick() {
+        if (Live.Count == 0 || Multiplayer.IsNetworkActiveAndIsClient())
+            return;
+        float real = Time.unscaledTime;
+        float game = Time.time;
+        if (_nextReal == 0f) {
+            _nextReal = real + 1f;
+            _lastGame = game;
+            return;
+        }
+        if (real < _nextReal)
+            return;
+        _nextReal = real + 1f;
+        float dt = game - _lastGame;
+        _lastGame = game;
+        if (dt < 0f)
+            dt = 0f;
+        for (int i = Live.Count - 1; i >= 0; i--) {
+            ItemDespawnerIfUntouched item = Live[i];
+            if (item == null) {
+                Live.RemoveAt(i);
+                continue;
+            }
+            item.Accrue(dt);
         }
     }
 }
@@ -71,6 +115,7 @@ static class GravBagBoom {
 [HarmonyPatch(typeof(CustomItemBehaviour), nameof(CustomItemBehaviour.Update))]
 public static class CustomItemBehaviour_Update_MultiplayerPatch {
     static float last_zoomtime = 0;
+    static int _centrifugeLogs;
 
     public static bool Prefix(CustomItemBehaviour __instance) {
         if (Multiplayer.IsNetworkActiveAndIsWorldGenerated()) {
@@ -121,8 +166,16 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
                         UnityEngine.Object.Destroy(item.gameObject);
                 }
                 return false;
+            } else if (item.id == "liquidcentrifuge" && Net.IsClient && !Net.IsServer) {
+                object[] spin = __instance.data;
+                if (spin == null || spin.Length == 0 || !(spin[0] is float)) {
+                    __instance.data = new object[] { 0f };
+                    if (_centrifugeLogs < 6) {
+                        _centrifugeLogs++;
+                        Plugin.log.LogWarning("[centrifuge] client timer missing");
+                    }
+                }
             }
-            // btw campfire is okay, its checks only the local player always which unintendedly does what i want it to
         }
         return true;
     }
@@ -249,12 +302,28 @@ public static class Item_Update_MultiplayerPatch {
         }
         // the host still has a sliver. deleting the mesh here makes the next packet build it again.
         if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject)) {
+            if (NetObjectRegistry.TryGetSyncInfo(__instance, out SyncInfo kept) && kept != null)
+                ItemSync.Bug1(kept.syncId, "client keep zero " + __instance.id
+                    + " local=" + __instance.condition.ToString("0.###")
+                    + " host=" + kept.condition.Value.ToString("0.###")
+                    + " parent=" + (__instance.transform.parent != null ? __instance.transform.parent.name : "none")
+                    + " active=" + __instance.gameObject.activeInHierarchy);
             return false;
         }
+        // held or bagged, nothing to rot, and it cannot get wet. the range test is the rest of the method.
+        if (IdleCarried(__instance))
+            return false;
         return true;
     }
 
+    static bool IdleCarried(Item item) {
+        if (item == null || item.transform.parent == null || item.canGetWet)
+            return false;
+        return item.Stats == null || item.Stats.rotSpeed == 0f;
+    }
+
     static void Postfix(Item __instance) {
+        HeldSeat.NoteParent(__instance);
         if (__instance != null)
             ChunkSleep.Watch(__instance);
         if (__instance != null)
@@ -274,7 +343,7 @@ public static class Item_Update_MultiplayerPatch {
                 // stock wets from OnWillRenderObject, which this build skips. the view flag
                 // used to be required here, so a torch outside the host camera never got wet
                 // and the host condition put the client's flame back on.
-                if (TorchWet.InWetLiquid(__instance) && __instance.canGetWet) {
+                if (__instance.canGetWet && TorchWet.InWetLiquid(__instance)) {
                     __instance.wetTime = Time.time;
                     if (__instance.id == "torch") {
                         if (Net.IsServer)
@@ -302,9 +371,11 @@ public static class Item_Update_MultiplayerPatch {
 
         int i = 0;
 
-        while (!(codes[i].ToString().Contains("get_enabled") && codes[i].opcode == OpCodes.Callvirt && codes[i].ToString().Contains("Renderer"))) { // find the end of that chunk finder
+        while (i < codes.Count && !(codes[i].ToString().Contains("get_enabled") && codes[i].opcode == OpCodes.Callvirt && codes[i].ToString().Contains("Renderer"))) {
             i++;
         }
+        if (i >= codes.Count)
+            return codes;
         i++;
 #if DEBUG
         Plugin.log.LogWarning($"TRANSPILER: Item_Update TRANSPILER get_enabled found at {i}"); // should be 9
@@ -321,10 +392,7 @@ public static class Item_Update_MultiplayerPatch {
         //call	bool [KrokoshaCasualtiesMP]KrokoshaCasualtiesMP.SharedMain::MPinSimRange(valuetype [UnityEngine.CoreModule]UnityEngine.Vector2)
 
         newInstructions.Add(new CodeInstruction(OpCodes.Ldarg_0));
-        newInstructions.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(UnityEngine.Component), "get_transform")));
-        newInstructions.Add(new CodeInstruction(OpCodes.Callvirt, AccessTools.Method(typeof(UnityEngine.Transform), "get_position")));
-        newInstructions.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(UnityEngine.Vector2), "op_Implicit", new Type[] { typeof(UnityEngine.Vector3) })));
-        newInstructions.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(SharedMain), nameof(SharedMain.WorldInSimRange))));
+        newInstructions.Add(new CodeInstruction(OpCodes.Call, AccessTools.Method(typeof(ItemSimRange), nameof(ItemSimRange.Query))));
 
 
 #if DEBUG
@@ -355,12 +423,72 @@ public static class Item_Update_MultiplayerPatch {
 
 }
 
+// one WorldInSimRange per chunk per frame, and a still item keeps that answer until the sim window moves.
+static class ItemSimRange {
+    sealed class Slot {
+        internal Item Item;
+        internal int Cx;
+        internal int Cy;
+        internal int Gen = int.MinValue;
+        internal int Qx;
+        internal int Qy;
+        internal bool In;
+        internal bool Have;
+    }
+
+    static readonly Dictionary<int, Slot> ByItem = new Dictionary<int, Slot>();
+    static readonly Dictionary<long, bool> ByChunk = new Dictionary<long, bool>();
+    static int _frame = -1;
+
+    internal static bool Query(Item item) {
+        if (item == null)
+            return false;
+        Vector2 pos = item.transform.position;
+        Vector2Int chunk = ChunkStamp.ChunkOf(pos);
+        int gen = BuildingEntity_Update_MultiplayerPatch.WindowGeneration;
+        bool cpu = CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value;
+        int qx = cpu ? (int)Mathf.Floor(pos.x) : 0;
+        int qy = cpu ? (int)Mathf.Floor(pos.y) : 0;
+        int id = item.GetInstanceID();
+        if (ByItem.TryGetValue(id, out Slot slot) && slot.Have && slot.Item == item && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == gen && (!cpu || (slot.Qx == qx && slot.Qy == qy)))
+            return slot.In;
+
+        int frame = Time.frameCount;
+        if (_frame != frame) {
+            _frame = frame;
+            ByChunk.Clear();
+        }
+        long key = ChunkStamp.Pack(chunk);
+        bool inRange;
+        if (!cpu && ByChunk.TryGetValue(key, out inRange)) {
+        } else {
+            inRange = SharedMain.WorldInSimRange(pos);
+            if (!cpu)
+                ByChunk[key] = inRange;
+        }
+        if (slot == null || slot.Item != item) {
+            slot = new Slot();
+            ByItem[id] = slot;
+        }
+        slot.Item = item;
+        slot.Have = true;
+        slot.Cx = chunk.x;
+        slot.Cy = chunk.y;
+        slot.Gen = gen;
+        slot.Qx = qx;
+        slot.Qy = qy;
+        slot.In = inRange;
+        return inRange;
+    }
+}
+
 // a client standing in water can be outside the host's awake chunks. the host copy then
 // never drains, and the next packet lights the client's torch again. the client reports
 // the torch, the host drains it, and a client who can see the water does not take a higher condition.
 static class TorchWet {
     static readonly Dictionary<int, Item> Noted = new Dictionary<int, Item>();
     static readonly Dictionary<int, float> NextReport = new Dictionary<int, float>();
+    static readonly Dictionary<int, float> SentCondition = new Dictionary<int, float>();
     static readonly List<int> Drop = new List<int>();
 
     [CTPostInit]
@@ -428,12 +556,19 @@ static class TorchWet {
             if (item.gameObject.activeInHierarchy || item.condition <= 0f)
                 continue;
             item.condition = Mathf.Max(0f, item.condition - dt);
-            if (NetObjectRegistry.TryGetSyncInfo(item, out SyncInfo si) && si != null && !si.IsDestroyed)
-                si.WriteObjectIntoPacket();
+            if (!NetObjectRegistry.TryGetSyncInfo(item, out SyncInfo si) || si == null || si.IsDestroyed)
+                continue;
+            int id = pair.Key;
+            bool due = !SentCondition.TryGetValue(id, out float sent) || sent - item.condition >= 0.05f || item.condition <= 0f;
+            if (!due)
+                continue;
+            SentCondition[id] = item.condition;
+            si.WriteObjectIntoPacket();
         }
         for (int i = 0; i < Drop.Count; i++) {
             Noted.Remove(Drop[i]);
             NextReport.Remove(Drop[i]);
+            SentCondition.Remove(Drop[i]);
         }
     }
 }
@@ -458,6 +593,8 @@ static class Item_HandleDecay_MultiplayerPatch {
         if (Net.IsClient && (__instance is not null) && NetObjectRegistry.IsRegistered(__instance.gameObject)) {
             return false;
         }
+        if (__instance.Stats == null || __instance.Stats.rotSpeed == 0f)
+            return false;
 
         float decMultiplier = __instance.decayMultiplier * (__instance.isWet ? 6f : 1f) * WorldGeneration.globalDecayRate;
         if ((__instance.Stats.decayInfo & (byte)ItemInfo.DecayType.NoDecayWithoutContainerItem) != 0 && __instance.cont.itemCount == 0) {
@@ -774,7 +911,11 @@ public static class Item_SetupItems_Listener {
         //OG: Item.SetupItems       V6.1
         Item.GlobalItems["blueprint"].useAction = delegate (Body body, Item item) {
             item.condition = 0f;
-            body.skills.AddExp(2, 30f);
+            // the using client and the host both run this. AddExp on the client already
+            // applied Dune's 0.5, and the report made the host apply it again.
+            // offline and the host pay the base once; the health snapshot carries it.
+            if (!Net.IsRunning || Net.IsServer)
+                SkillSync.HostGrant(body, 2, 30f);
             var recipeindex = item.GetComponent<BlueprintScript>().recipeIndex;
             Recipe recipe = Recipes.recipes[recipeindex];
             if (Net.IsRunning) {
@@ -1434,8 +1575,15 @@ public static class Body_CombineItems_MultiplayerPatch {
             return false;
         }
         float a = 1f - it1.condition;
-        it1.condition += Mathf.Min(a, it2.condition);
-        it2.condition -= Mathf.Min(a, it2.condition);
+        float took = Mathf.Min(a, it2.condition);
+        it1.condition += took;
+        it2.condition -= took;
+        if (it2.condition <= 0f && ItemSync.TryGetSyncInfo(it2, out SyncInfo emptied) && emptied != null)
+            ItemSync.Bug1(emptied.syncId, "combine emptied " + it2.id
+                + " into " + it1.id
+                + " side=" + (Net.IsServer ? "host" : "client")
+                + " destroyAtZero=" + (it2.Stats != null && it2.Stats.destroyAtZeroCondition)
+                + " active=" + it2.gameObject.activeInHierarchy);
         combinerguy.CreateCloudMini(it1.transform.position);
         Util.PlayWorldSoundOnScreenIfInRange("combine", combinerguy.transform.position);
         if (it1.TryGetParentContainer(out var cont) && (cont.AboveHoldingWeight() || it1.totalWeight > cont.maxWeightPerItem)) {
@@ -2357,10 +2505,20 @@ internal class ItemSync : CasualtiesTogetherSingleton {
             return;
         }
         try {
+            Bug1(item.GetInstanceID(), "host destroy zero " + item.id + " parent=" + (item.transform.parent != null ? item.transform.parent.name : "none"));
             UnityEngine.Object.Destroy(item.gameObject);
         } catch (Exception ex) {
             log.error("[join] spent item " + item.id + " " + ex.Message);
         }
+    }
+
+    static readonly HashSet<int> _bug1 = new HashSet<int>();
+
+    // one line per id. the client keep and the host destroy should pair up. a keep whose host sample is already 0 did not get a destroy.
+    internal static void Bug1(int key, string msg) {
+        if (!_bug1.Add(key))
+            return;
+        Plugin.log.LogWarning("[bug1] " + msg);
     }
 
     internal static void ReleaseNamedContents(SyncInfo bag) {

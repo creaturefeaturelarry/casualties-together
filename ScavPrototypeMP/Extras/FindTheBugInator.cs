@@ -44,6 +44,7 @@ namespace Together {
 
         internal static void Tick() {
             FindTheBugReports.Tick();
+            SyncStep.Pulse();
         }
 
         // 10s frame timers. each line is one part of the mod. the last line is the rest of the frame, the game.
@@ -132,6 +133,21 @@ namespace Together {
             Interlocked.Increment(ref _outMsgs);
         }
 
+        internal static void NoteSteamIo(long inBytes, long inMsgs, long outBytes, long outMsgs) {
+            if (inBytes > 0) {
+                Interlocked.Add(ref _inBytes, inBytes);
+            }
+            if (inMsgs > 0) {
+                Interlocked.Add(ref _inMsgs, inMsgs);
+            }
+            if (outBytes > 0) {
+                Interlocked.Add(ref _outBytes, outBytes);
+            }
+            if (outMsgs > 0) {
+                Interlocked.Add(ref _outMsgs, outMsgs);
+            }
+        }
+
         internal static void Install() {
             if (_installed) {
                 return;
@@ -158,8 +174,11 @@ namespace Together {
                 PlayerLoop.SetPlayerLoop(loop);
                 _installed = true;
                 _windowStart = Stopwatch.GetTimestamp();
+                SyncStep.Install();
             } catch (Exception e) {
-                log.l("[findthebuginator] install failed " + e.Message, false);
+                if (log.verbose) {
+                    log.l("[findthebuginator] install failed " + e.Message, false);
+                }
             }
         }
 
@@ -253,37 +272,41 @@ namespace Together {
             long inMsgs = Interlocked.Exchange(ref _inMsgs, 0);
             long outMsgs = Interlocked.Exchange(ref _outMsgs, 0);
 
-            _sb.Clear();
-            _sb.Append("[findthebuginator] ");
-            _sb.Append(sec.ToString("0.0"));
-            _sb.Append("s frames=");
-            _sb.Append(_frames);
-            _sb.Append(" bands <1 1-4 4-8 8-16 16-33 33+");
-            _sb.Append(" steamOut=");
-            _sb.Append((outBytes / 1024.0 / sec).ToString("0.0"));
-            _sb.Append("KB/s in=");
-            _sb.Append((inBytes / 1024.0 / sec).ToString("0.0"));
-            _sb.Append("KB/s msgs ");
-            _sb.Append((outMsgs / sec).ToString("0"));
-            _sb.Append("/s out ");
-            _sb.Append((inMsgs / sec).ToString("0"));
-            _sb.Append("/s in");
-            for (int i = 0; i < Count; i++) {
-                _sb.Append('\n');
-                _sb.Append(Names[i]);
-                _sb.Append(' ');
-                _sb.Append((Total[i] * 1000.0 / Stopwatch.Frequency / frames).ToString("0.00"));
-                _sb.Append('/');
-                _sb.Append((Max[i] * 1000.0 / Stopwatch.Frequency).ToString("0.00"));
-                _sb.Append("ms");
-                for (int b = 0; b < Bands; b++) {
+            // frame timings are dev-only. still clear the counters below so a later
+            // mpverbose toggle starts from a fresh 10s window instead of a backlog.
+            if (log.verbose) {
+                _sb.Clear();
+                _sb.Append("[findthebuginator] ");
+                _sb.Append(sec.ToString("0.0"));
+                _sb.Append("s frames=");
+                _sb.Append(_frames);
+                _sb.Append(" bands <1 1-4 4-8 8-16 16-33 33+");
+                _sb.Append(" steamOut=");
+                _sb.Append((outBytes / 1024.0 / sec).ToString("0.0"));
+                _sb.Append("KB/s in=");
+                _sb.Append((inBytes / 1024.0 / sec).ToString("0.0"));
+                _sb.Append("KB/s msgs ");
+                _sb.Append((outMsgs / sec).ToString("0"));
+                _sb.Append("/s out ");
+                _sb.Append((inMsgs / sec).ToString("0"));
+                _sb.Append("/s in");
+                for (int i = 0; i < Count; i++) {
+                    _sb.Append('\n');
+                    _sb.Append(Names[i]);
                     _sb.Append(' ');
-                    _sb.Append(Hist[i, b]);
+                    _sb.Append((Total[i] * 1000.0 / Stopwatch.Frequency / frames).ToString("0.00"));
+                    _sb.Append('/');
+                    _sb.Append((Max[i] * 1000.0 / Stopwatch.Frequency).ToString("0.00"));
+                    _sb.Append("ms");
+                    for (int b = 0; b < Bands; b++) {
+                        _sb.Append(' ');
+                        _sb.Append(Hist[i, b]);
+                    }
                 }
+                AppendPhases(frames);
+                LeaveGear.AppendStatus(_sb);
+                log.l(_sb.ToString(), false);
             }
-            AppendPhases(frames);
-            LeaveGear.AppendStatus(_sb);
-            log.l(_sb.ToString(), false);
 
             Array.Clear(Total, 0, Total.Length);
             Array.Clear(Max, 0, Max.Length);

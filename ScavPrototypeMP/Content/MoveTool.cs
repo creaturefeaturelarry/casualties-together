@@ -364,6 +364,10 @@ static class MoveTool {
 
     static readonly Dictionary<GameObject, SavedCols> colliders = new Dictionary<GameObject, SavedCols>();
 
+    internal static bool CollidersHeld(GameObject go) {
+        return go != null && colliders.ContainsKey(go);
+    }
+
     internal static void HoldColliders(GameObject go) {
         if (go == null || colliders.ContainsKey(go))
             return;

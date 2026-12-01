@@ -2151,10 +2151,14 @@ public class NetBody : MonoBehaviour {
             Util.PlayWorldSoundOnScreenIfInRange("landsmall1", victim.pos);
 
             targetbody.SetVelocity(targetbody.rb.velocity + KM.NormalTo(this.body.rb.position, targetbody.rb.position, out var _) * vel);
-            // ANNOUNCE PUSH!!!!!
-            Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_Push_Ego_Naxuy, victim.netId, true);
+            // ordered delivery waited behind whatever else was on that channel, so the shove
+            // showed up only after the local prediction had already been corrected away.
+            var push = Net.CreateWriter(NetmsgId.SERVER_Push_Ego_Naxuy);
+            push.Put(victim.netId);
+            Net.Client_Send(DeliveryMethod.ReliableUnordered, push);
         } else {
-
+            // their own position stream is still the pre-push pose. ignore it until this shove is in their packets.
+            victim.SetNetIgnoreTime(0.75f);
             victim.body.Ragdoll();
 
             victim.body.SetVelocity(victim.rb.velocity + KM.NormalTo(this.rb.position,
@@ -2162,7 +2166,7 @@ public class NetBody : MonoBehaviour {
                                                           out var _) *
                                                     vel);
 
-            victim.Server_RemindPlayersCurrentState();
+            victim.Server_RemindPlayersCurrentState(false);
 
             ServerMain.Server_AnnounceSound(victim.body.rb.position, "landsmall1", IsPlayer ? ServerMain.GetListOfClientIdsExceptThis(this.plr.playerId) : ServerMain.AllClientIds);
 
