@@ -369,6 +369,7 @@
   "casualtiestogether_rule_desc_TeammateListUsesRange": "When on, the teammate list greys out past wound-view range. Turn off to keep the list working at any distance.",
   "casualtiestogether_rule_name_TeammateListDisabled": "Disable teammate list",
   "casualtiestogether_rule_desc_TeammateListDisabled": "When on, nobody can open the teammate list, use its hotkeys, or see its slot numbers.",
+  "casualtiestogether_setting_general_suppress_achievements": "Suppress achievement unlocks",
   "casualtiestogether_setting_chatposx": "Chat position X",
   "casualtiestogether_setting_chatposy": "Chat Position Y",
   "casualtiestogether_setting_chatsizex": "Chat Size X",
