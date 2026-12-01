@@ -654,10 +654,8 @@ namespace Together {
                     ServerEntitySendRate,
                     ServerSendRate.EqualToFPS
                 );
-                // worldgen still queues one full baseline. after that, each diff is sent the tick it is built.
-                ServerEntityManager.ShouldSendEntityDiff = SendBudget.Allow;
-                ServerEntityManager.BeforeLogicTick = FixRejoinBaseline.BeforeTick;
-
+                // this LiteEntitySystem commit sends every changed entity. the rejoin refresh
+                // runs from the OnLogicTick prefix, which is the start of the server tick.
                 ServerEntityManager.AddSingleton<ServerWorldStateSingleton>();
             }
         }
