@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Unity.VisualScripting;
 using UnityEngine;
@@ -1504,12 +1505,17 @@ namespace Together {
     // median pull flips sign while unconscious so the lobby trends together.
     // solo sleep ramps to 3x over SoloSleepBonusRampSeconds.
     // together sleep is timescale, applied in ServerMain.HandleSleepUpdate.
-    // riding on someone is scored Okay in Body_HandleGroundedState_PiggySleep.
     [HarmonyPatch(typeof(Body), "HandleBody")]
     static class Body_HandleBody_MpSleepSpeed {
         static void Prefix(Body __instance, out float __state) {
             __state = __instance.sleepCycleSpeed;
-            if (!Net.IsRunning || __instance == null || !__instance.alive || !__instance.TryGetNetBody(out NetBody nb) || !nb.IsPlayer) {
+            if (!Net.IsRunning || !__instance.alive || !__instance.TryGetNetBody(out NetBody nb)) {
+                PiggybackSleep.RestoreSurface(__instance);
+                return;
+            }
+            // HandleBody reads curSleep before this frame's ground check.
+            PiggybackSleep.UpdateRider(nb);
+            if (!nb.IsPlayer) {
                 return;
             }
 
@@ -1542,14 +1548,56 @@ namespace Together {
         }
     }
 
-    // ragdoll ground check scores the floor under a rider. a piggyback is a fine place to sleep.
-    [HarmonyPatch(typeof(Body), "HandleGroundedState")]
-    static class Body_HandleGroundedState_PiggySleep {
-        static void Postfix(Body __instance) {
-            if (!Net.IsRunning || __instance == null || !__instance.alive) {
+    [HarmonyPatch]
+    static class PiggybackSleep {
+        // Ground checks leave curSleep alone in midair. Give them the last surface score
+        // as their starting point so a release in midair can't inherit the carry score.
+        sealed class Surface {
+            public Body.SleepQuality quality;
+        }
+        static readonly ConditionalWeakTable<Body, Surface> surfaces = new ConditionalWeakTable<Body, Surface>();
+
+        internal static void UpdateRider(NetBody nb) {
+            Body body = nb.body;
+            if (!nb.IsPiggybacking()) {
+                RestoreSurface(body);
                 return;
             }
-            if (__instance.TryGetNetBody(out NetBody nb) && nb.piggybacking_on != null) {
+            surfaces.GetValue(body, b => new Surface { quality = b.curSleep });
+            body.curSleep = Body.SleepQuality.Okay;
+        }
+
+        internal static void RestoreSurface(Body body) {
+            if (surfaces.TryGetValue(body, out var surface)) {
+                body.curSleep = surface.quality;
+                surfaces.Remove(body);
+            }
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(NetBody), nameof(NetBody.StartPiggyback))]
+        static void OnPickup(NetBody __instance, bool __result) {
+            if (__result && Net.IsRunning && __instance.body.alive)
+                UpdateRider(__instance);
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(NetBody), nameof(NetBody.StopPiggyback))]
+        static void OnRelease(NetBody __instance, bool __result) {
+            if (__result)
+                RestoreSurface(__instance.body);
+        }
+
+        // The remote-client prefix computes the surface itself and skips the original.
+        [HarmonyPriority(Priority.First)]
+        [HarmonyPrefix, HarmonyPatch(typeof(Body), "HandleGroundedState")]
+        static void BeforeGround(Body __instance) {
+            if (surfaces.TryGetValue(__instance, out var surface))
+                __instance.curSleep = surface.quality;
+        }
+
+        [HarmonyPostfix, HarmonyPatch(typeof(Body), "HandleGroundedState")]
+        static void AfterGround(Body __instance) {
+            if (surfaces.TryGetValue(__instance, out var surface)) {
+                surface.quality = __instance.curSleep;
                 __instance.curSleep = Body.SleepQuality.Okay;
             }
         }

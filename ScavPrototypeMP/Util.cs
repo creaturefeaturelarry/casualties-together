@@ -1853,6 +1853,7 @@ public static class Util {
         if (limb == null) {
             return;
         }
+        PlayerFallCrate.RestoreLimbContacts(limb);
         ClientMain.SavedHingeJointState state = limb.GetComponent<ClientMain.SavedHingeJointState>();
         if (state == null) {
             return;

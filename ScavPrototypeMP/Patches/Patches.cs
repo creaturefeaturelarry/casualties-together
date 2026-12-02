@@ -628,7 +628,8 @@ public static class Body_HandleVisuals_MultiplayerPatch {
 static class Body_HandleGroundedState_ClientRemote {
     // the host already burned feet and tiles. a remote client still has to know if the body is
     // on the ground, or the fall clip never ends.
-    static bool Prefix(Body body) {
+    static bool Prefix(Body __instance) {
+        Body body = __instance;
         if (!Net.IsRunning || Net.IsServer || body == null || Util.IsBodyLocal(body))
             return true;
         BoxCollider2D col = body.col;
@@ -640,6 +641,16 @@ static class Body_HandleGroundedState_ClientRemote {
         int mask = LayerMask.GetMask("Ground");
         RaycastHit2D floor = Physics2D.BoxCast(origin, size, 0f, Vector2.down, down, mask);
         bool hit = floor.collider != null;
+        // Remote bodies skip stock ground effects, but sleep still needs the surface at this hit.
+        if (body.charType == 2 && body.bodyAffect != null && body.bodyAffect.wasWater) {
+            body.curSleep = Body.SleepQuality.Good;
+        } else if (hit && Util.IsWorldGenerated()) {
+            WorldGeneration world = WorldGeneration.world;
+            Vector2 below = floor.point + Vector2.down * 0.5f;
+            ushort block = Math.Max(world.GetBlock(below + Vector2.left * 0.5f), world.GetBlock(below + Vector2.right * 0.5f));
+            var quality = block == 0 ? Body.SleepQuality.Okay : world.GetBlockInfo(block).sleep;
+            body.curSleep = body.usingSleepingBag ? Body.BumpUpSleepQuality(quality) : quality;
+        }
         if (hit && !body.grounded && body.bodyAnimator != null)
             body.bodyAnimator.Play("Grounded");
         body.grounded = hit;

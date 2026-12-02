@@ -368,6 +368,9 @@ public class NetBody : MonoBehaviour {
         return null;
     }
     public void OnDamageEvent(BodyDamageEvent dmg) {
+#if FULLGAME
+        if (dmg.type == BodyDamageEvent.DamageEventType.Revive) harvestedVitalParts = 0;
+#endif
         DamageHistory.Enqueue(dmg);
 #if !RELEASE
         log.l($"DAMAGE LOG: EVENT: {dmg}");
@@ -969,6 +972,9 @@ public class NetBody : MonoBehaviour {
 
 
     public byte butchering_dropmeat_skip_counter = 0;
+#if FULLGAME
+    internal byte harvestedVitalParts;
+#endif
 
     #region NET_STUFF
 
@@ -1442,6 +1448,9 @@ public class NetBody : MonoBehaviour {
                 OnDeath();
             } else {
                 // воскрес
+#if FULLGAME
+                harvestedVitalParts = 0;
+#endif
                 if (Util.IsBodyLocal(body)) {
 #if FULLGAME
                     if (!ConcurrentEndings.KeepSpectating)
