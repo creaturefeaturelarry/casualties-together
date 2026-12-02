@@ -1,6 +1,7 @@
 using HarmonyLib;
 using LiteNetLib;
 using LiteNetLib.Utils;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -412,7 +413,7 @@ namespace Together {
             const int n = 256;
             Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
             tex.wrapMode = TextureWrapMode.Clamp;
-            tex.filterMode = FilterMode.Bilinear;
+            tex.filterMode = FilterMode.Point;
             Color[] pix = new Color[n * n];
             float half = (n - 1) * 0.5f;
             for (int y = 0; y < n; y++) {
@@ -459,48 +460,50 @@ namespace Together {
         }
 
         static void EnsureArt() {
+            // return if already loaded
             if (_arms != null) {
                 return;
             }
-            Texture2D a1 = Load("headpat_arm1.png");
-            Texture2D a2 = Load("headpat_arm2.png");
-            Texture2D a3 = Load("headpat_arm3.png");
-            _heads[0] = Load("headpat_head0.png");
-            _heads[1] = Load("headpat_head1.png");
-            _heads[2] = Load("headpat_head2.png");
-            if (a1 == null || a2 == null || a3 == null) {
-                return;
+            Sprite[] _armSprites = new Sprite[3];
+            // load headpat arms and every headpat head (expie,milky,dune)
+            for (int i = 0; i < 3; i++) {
+                Sprite _tempArm;
+                Sprite _tempHead;
+                _tempArm = CoopModAssets.LoadSprite("headpat_arm" + (i + 1).ToString() + ".png");
+                _tempHead = CoopModAssets.LoadSprite("headpat_head" + i.ToString() + ".png");
+                //nullcheck in the loop because loadsprite is fun
+                if(_tempArm == null || _tempHead == null)
+                {
+                    return;
+                }
+                _armSprites[i] = _tempArm;
+                _heads[i] = _tempHead.texture;
             }
-            _armW = a1.width;
-            _armH = a1.height;
+            
+            // get arm width and height for the spritesheet
+            _armW = _armSprites[0].texture.width;
+            _armH = _armSprites[0].texture.height;
+            
+            // create spritesheet (arm animation)
             Texture2D sheet = new Texture2D(_armW * 3, _armH, TextureFormat.RGBA32, false);
-            sheet.filterMode = FilterMode.Bilinear;
+            // set filter/wrapmode
+            sheet.filterMode = FilterMode.Point;
             sheet.wrapMode = TextureWrapMode.Clamp;
-            sheet.SetPixels(0, 0, _armW, _armH, a1.GetPixels());
-            sheet.SetPixels(_armW, 0, _armW, _armH, a2.GetPixels());
-            sheet.SetPixels(_armW * 2, 0, _armW, _armH, a3.GetPixels());
+            // set the pixels inside the spritesheet
+            sheet.SetPixels(0, 0, _armW, _armH, _armSprites[0].texture.GetPixels());
+            sheet.SetPixels(_armW, 0, _armW, _armH, _armSprites[1].texture.GetPixels());
+            sheet.SetPixels(_armW * 2, 0, _armW, _armH, _armSprites[2].texture.GetPixels());
+            // actually update the texture
             sheet.Apply(false, false);
+            // set the texture to a script variable for other functions to use
             _arms = sheet;
             _armPix = sheet.GetPixels32();
+            // getting the pixels from the heads for some reason
             for (int i = 0; i < 3; i++) {
                 if (_heads[i] != null) {
                     _headPix[i] = _heads[i].GetPixels32();
                 }
             }
-        }
-
-        static Texture2D Load(string name) {
-            byte[] bytes = CoopModAssets.ReadResource("textures." + name);
-            if (bytes == null) {
-                return null;
-            }
-            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            if (!ImageConversion.LoadImage(tex, bytes)) {
-                return null;
-            }
-            tex.filterMode = FilterMode.Bilinear;
-            tex.wrapMode = TextureWrapMode.Clamp;
-            return tex;
         }
 
         [HarmonyPatch(typeof(Body), nameof(Body.Attack))]
