@@ -674,6 +674,11 @@ public class Con : CasualtiesTogetherSingleton {
 
     internal static void _RegisterMultiplayerConsoleCommands() {
         var con = ConsoleScript.instance;
+        try {
+            TpDoors.Register();
+        } catch (Exception e) {
+            log.error("tpdoor register\n" + e);
+        }
 
         // patched commands - any missing vanilla SearchExact must not abort MP RegisterCommand (species/tele/admin).
         try {

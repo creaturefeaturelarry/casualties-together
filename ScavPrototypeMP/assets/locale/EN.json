@@ -223,6 +223,8 @@
   "casualtiestogether_mmct_gamemodes_title": "Multiplayer Gamemodes",
   "casualtiestogether_mmct_gamemodes_imposter": "Legally Distinct Imposter Hunt",
   "casualtiestogether_mmct_gamemodes_prophunt": "Prop Hunt",
+  "casualtiestogether_mmct_gamemodes_pvpteams": "PvP [Teams]",
+  "casualtiestogether_mmct_gamemodes_pvpffa": "PvP [FFA]",
   "casualtiestogether_mmct_gamemodes_needhost": "Host a lobby before opening multiplayer gamemodes.",
   "casualtiestogether_mmct_maps_official": "Official Maps",
   "casualtiestogether_mmct_maps_official_empty": "No official maps yet.",
