@@ -1,0 +1,165 @@
+{
+  "version": 2,
+  "name": "MpGamemodeMaps",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5000,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "dimmer",
+      "name": "Dimmer",
+      "type": "image",
+      "anchorMin": [0, 0],
+      "anchorMax": [1, 1],
+      "pos": [0, 0],
+      "size": [0, 0],
+      "sprite": "whitesquare",
+      "imageType": "simple",
+      "color": "#000000AE",
+      "preserveAspect": false,
+      "children": [
+        {
+          "id": "window",
+          "name": "Window",
+          "type": "panel",
+          "sprite": "uiBlock",
+          "size": [860, 720],
+          "layout": {
+            "type": "vertical",
+            "padding": [24, 24, 64, 24],
+            "spacing": 8,
+            "childAlign": "UpperCenter",
+            "controlWidth": true,
+            "controlHeight": true,
+            "expandWidth": true,
+            "expandHeight": false
+          },
+          "children": [
+            {
+              "id": "close",
+              "name": "Close",
+              "type": "button",
+              "anchorMin": [1, 1],
+              "anchorMax": [1, 1],
+              "pivot": [1, 1],
+              "pos": [-10, -10],
+              "size": [44, 44],
+              "sprite": "uiBlockSmall",
+              "text": "X",
+              "textColor": "#FFFFFFFF",
+              "align": "Center",
+              "onClick": "",
+              "action": "close",
+              "layoutElement": { "ignore": true }
+            },
+            {
+              "id": "title",
+              "name": "Title",
+              "type": "text",
+              "size": [800, 56],
+              "text": "Gamemode",
+              "fontSize": 28,
+              "align": "Center",
+              "layoutElement": { "preferredHeight": 56 }
+            },
+            {
+              "id": "officialHeader",
+              "name": "Official Maps",
+              "type": "button",
+              "size": [800, 52],
+              "sprite": "uiBlock",
+              "text": "[-]  Official Maps",
+              "textColor": "#FFFFFFFF",
+              "fontSize": 22,
+              "align": "Center",
+              "onClick": "OnOfficial",
+              "layoutElement": { "preferredHeight": 52 }
+            },
+            {
+              "id": "officialEmpty",
+              "name": "No official maps",
+              "type": "text",
+              "size": [800, 36],
+              "text": "No official maps yet.",
+              "fontSize": 18,
+              "align": "Center",
+              "layoutElement": { "preferredHeight": 36 }
+            },
+            {
+              "id": "customHeader",
+              "name": "Custom Debug Maps",
+              "type": "button",
+              "size": [800, 52],
+              "sprite": "uiBlock",
+              "text": "[-]  Custom Debug Maps",
+              "textColor": "#FFFFFFFF",
+              "fontSize": 22,
+              "align": "Center",
+              "onClick": "OnCustom",
+              "layoutElement": { "preferredHeight": 52 }
+            },
+            {
+              "id": "customEmpty",
+              "name": "No debug maps",
+              "type": "text",
+              "size": [800, 36],
+              "text": "No saved debug maps.",
+              "fontSize": 18,
+              "align": "Center",
+              "layoutElement": { "preferredHeight": 36 }
+            },
+            {
+              "id": "customScroll",
+              "name": "Debug map list",
+              "type": "scroll",
+              "size": [800, 420],
+              "sprite": "uiBlockNano",
+              "color": "#3C3C3CFF",
+              "vertical": true,
+              "horizontal": false,
+              "scrollbar": true,
+              "scrollbarWidth": 16,
+              "scrollbarColor": "#2A2A2AFF",
+              "scrollHandleColor": "#8A8A8AFF",
+              "viewportPadding": [8, 20, 8, 8],
+              "fitHeight": "preferred",
+              "layoutElement": { "preferredHeight": 420 },
+              "layout": {
+                "type": "vertical",
+                "padding": [8, 8, 8, 8],
+                "spacing": 6,
+                "childAlign": "UpperCenter",
+                "controlWidth": true,
+                "controlHeight": true,
+                "expandWidth": true,
+                "expandHeight": false
+              },
+              "children": [
+                {
+                  "id": "debugMap",
+                  "name": "Debug map",
+                  "type": "button",
+                  "template": true,
+                  "size": [760, 48],
+                  "sprite": "uiBlockSmall",
+                  "text": "Map",
+                  "textColor": "#FFFFFFFF",
+                  "fontSize": 20,
+                  "align": "Center",
+                  "onClick": "",
+                  "layoutElement": { "preferredHeight": 48 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
