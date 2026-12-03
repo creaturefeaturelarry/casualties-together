@@ -928,17 +928,23 @@ public class Voicechat :  CasualtiesTogetherSingleton {
 
 
     private void Start() {
-
-        current_microphone = SettingsJsonThing.json.GetString(_PREF_MICNAME, NOMIC);
-
-        if (current_microphone == Voicechat.NOMIC) {
-            Plugin.log.LogInfo($" VOICECHAT: Start(): Attempting to select default microphone. ");
+        try {
+            current_microphone = SettingsJsonThing.json.GetString(_PREF_MICNAME, NOMIC);
+            if (current_microphone == Voicechat.NOMIC) {
+                Plugin.log.LogInfo(" VOICECHAT: Start(): Attempting to select default microphone. ");
+                string[] devices = Microphone.devices;
+                if (devices == null || devices.Length == 0) {
+                    Plugin.log.LogInfo(" VOICECHAT: Start(): No microphone found.");
+                    return;
+                }
+                current_microphone = devices[0];
+            }
+            StartRecording(current_microphone);
+        } catch (Exception e) {
+            Plugin.log.LogError("VOICECHAT: Start failed: " + e);
+            current_microphone = NOMIC;
+            IS_RECORDING = false;
         }
-        StartRecording(current_microphone);
-        if (!IS_RECORDING && Microphone.devices.Length > 0) { // this never happened, but just in case try to pick at least some microphone 
-            StartRecording(Microphone.devices[0]);
-        }
-
     }
 
 

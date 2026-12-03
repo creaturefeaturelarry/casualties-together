@@ -58,10 +58,22 @@ public static class MpGamemodesMenu {
         SetText("title", Lang.Get("mmct_gamemodes_title"));
         SetText("imposter", Lang.Get("mmct_gamemodes_imposter"));
         SetText("prophunt", Lang.Get("mmct_gamemodes_prophunt"));
+        SetText("pvpteams", Lang.Get("mmct_gamemodes_pvpteams"));
+        SetText("pvpffa", Lang.Get("mmct_gamemodes_pvpffa"));
         CloseRunMenu();
     }
 
     static bool TryInstall(PreRunScript menu) {
+        try {
+            return TryInstallColumn(menu);
+        } catch (Exception e) {
+            Plugin.log.LogError("MP Gamemodes column failed: " + e);
+            _installed = true;
+            return true;
+        }
+    }
+
+    static bool TryInstallColumn(PreRunScript menu) {
         Button resume = menu.loadButton;
         if (resume == null)
             return false;
@@ -267,6 +279,8 @@ public static class MpGamemodesMenu {
     sealed class GamemodeDialogHost {
         public void OnImposter() => Choose(Lang.Get("mmct_gamemodes_imposter"));
         public void OnPropHunt() => Choose(Lang.Get("mmct_gamemodes_prophunt"));
+        public void OnPvpTeams() => Choose(Lang.Get("mmct_gamemodes_pvpteams"));
+        public void OnPvpFfa() => Choose(Lang.Get("mmct_gamemodes_pvpffa"));
     }
 
     static bool ScreenIsOpen() {

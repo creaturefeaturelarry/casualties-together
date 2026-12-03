@@ -29,13 +29,13 @@
           "name": "Window",
           "type": "panel",
           "sprite": "uiBlock",
-          "size": [860, 340],
+          "size": [860, 520],
           "children": [
             {
               "id": "title",
               "name": "Title",
               "type": "text",
-              "pos": [0, 118],
+              "pos": [0, 198],
               "size": [780, 56],
               "text": "Multiplayer Gamemodes",
               "fontSize": 28
@@ -59,7 +59,7 @@
               "id": "imposter",
               "name": "Imposter",
               "type": "button",
-              "pos": [0, 24],
+              "pos": [0, 104],
               "size": [740, 72],
               "sprite": "uiBlockSmall",
               "text": "Legally Distinct Imposter Hunt",
@@ -71,12 +71,36 @@
               "id": "prophunt",
               "name": "Prop hunt",
               "type": "button",
-              "pos": [0, -72],
+              "pos": [0, 8],
               "size": [740, 72],
               "sprite": "uiBlockSmall",
               "text": "Prop Hunt",
               "textColor": "#FFFFFFFF",
               "onClick": "OnPropHunt",
+              "action": "close"
+            },
+            {
+              "id": "pvpteams",
+              "name": "PvP Teams",
+              "type": "button",
+              "pos": [0, -88],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "PvP [Teams]",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnPvpTeams",
+              "action": "close"
+            },
+            {
+              "id": "pvpffa",
+              "name": "PvP FFA",
+              "type": "button",
+              "pos": [0, -184],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "PvP [FFA]",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnPvpFfa",
               "action": "close"
             }
           ]

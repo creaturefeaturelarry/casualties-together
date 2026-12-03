@@ -724,6 +724,7 @@ public static class SavesystemPatch {
             if (FluidManager.main != null)
                 File.WriteAllBytes(Path.Combine(folder, "world_fluid.bin"), SerializeWorldFluids());
             MapPoses.Write(folder);
+            TpDoors.Write(folder);
             log.l("Debug map saved to " + folder);
         } catch (Exception e) {
             log.error($"WriteDebugWorld\n{e}");
@@ -740,6 +741,7 @@ public static class SavesystemPatch {
             if (File.Exists(fluids))
                 WorldMP.ccccccccccccccccccccccccccc = File.ReadAllBytes(fluids);
             MapPoses.Read(folder);
+            TpDoors.Read(folder);
             log.l("Debug map read from " + folder);
         } catch (Exception e) {
             log.error($"ReadDebugWorld\n{e}");

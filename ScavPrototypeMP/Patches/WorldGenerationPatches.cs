@@ -602,6 +602,18 @@ static class WorldGeneration_Update_EarthquakeBlocksPatch {
     }
 }
 
+// debug maps begin as a depth-0 run, so canStartMercRun latches on before the override flips to Debug.
+// stock then drops a techball once you walk down. that run is not a merc run.
+[HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.Update))]
+static class WorldGeneration_Update_NoTechballDebugMap {
+    static void Prefix(WorldGeneration __instance) {
+        if (__instance == null)
+            return;
+        if (SavesystemPatch.InDebugMap || __instance.biomeOverride == WorldGeneration.OverrideSceneType.Debug)
+            __instance.canStartMercRun = false;
+    }
+}
+
 // geothermal (depth 8): the top chunk is the drop-in. hot rock tiles, lava, and geysers there spawnkill.
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.UpdateWorld))]
 static class WorldGeneration_UpdateWorld_GeothermalSpawnRow_MultiplayerPatch {
