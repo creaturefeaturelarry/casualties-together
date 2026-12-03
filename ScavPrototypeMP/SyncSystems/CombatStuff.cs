@@ -751,8 +751,10 @@ public static class Body_Attack_MultiplayerPatch {
     static bool _LastHitWasBlock;
 
     // vanilla pickaxe AttackInfo.distance (Item.SetupItems). 2x so lag/lerp don't reject real hits.
-    public const float BlockHitReachReference = 5.2f;
-    public const float BlockHitMaxReach = BlockHitReachReference * 2f;
+    // Changed the limit from 2x Blockhitreachreference to 15, this is to add compatibility for custom weapons. might add lag compensation as additional risk - Wallydo
+    // 756 references old block in-case it is needed
+    //public const float BlockHitReachReference = 5.2f;
+    public const float BlockHitMaxReach = 15f;
 
     class _MyAttackState {
         public float PlayerCamera_main_lastAttackCool = 0;
