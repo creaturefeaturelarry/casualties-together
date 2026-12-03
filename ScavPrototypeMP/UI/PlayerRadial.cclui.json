@@ -5,7 +5,7 @@
   "width": 1920,
   "height": 1080,
   "sortingOrder": 5000,
-  "closeOnEscape": true,
+  "closeOnEscape": false,
   "hand": "Grasp",
   "handIdle": "",
   "handClick": "",

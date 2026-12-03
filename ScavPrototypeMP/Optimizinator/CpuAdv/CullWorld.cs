@@ -178,7 +178,8 @@ internal static class CullWorld
 		}
 
 		Camera cam = ViewCamera();
-		bool camOk = cam != null && cam.orthographic;
+		// Dedicated keeps a calculated circle on each player. The spectator camera is not a sim window.
+		bool camOk = !HostWatch.IsDedicated() && cam != null && cam.orthographic;
 		Body localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
 		_hosting = HostWatch.IsHost();
 		EnsureOthers(localBody);
@@ -1135,7 +1136,7 @@ internal static class CullWorld
 		Body local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
 		EnsureOthers(local);
 		Camera cam = ViewCamera();
-		if (cam != null && cam.orthographic)
+		if (!HostWatch.IsDedicated() && cam != null && cam.orthographic)
 		{
 			Rect2 view = ViewOf(cam, Anchor(cam));
 			_coverProp.Add(view.Expand(prop));

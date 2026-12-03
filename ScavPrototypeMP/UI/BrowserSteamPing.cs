@@ -6,7 +6,8 @@ using UnityEngine;
 namespace Together;
 
 // real RTT via short-lived SteamNetworkingSockets ConnectP2P on a dedicated virtual port.
-// hosts listen on VirtualPort and accept+close; browsers connect, read m_nPing, then close.
+// hosts listen on VirtualPort and accept. the browser reads m_nPing, then closes.
+// closing on connect drops the measurement, so the host stays up until the browser is done.
 internal static class BrowserSteamPing {
     public const int VirtualPort = 13;
     public const int MaxConcurrent = 6;
@@ -114,6 +115,9 @@ internal static class BrowserSteamPing {
             info.pingMs = 0;
             return true;
         }
+        if (info.HasPing) {
+            return true;
+        }
 
         EnsureCallbacks();
         SteamNetworkingUtils.InitRelayNetworkAccess();
@@ -190,6 +194,10 @@ internal static class BrowserSteamPing {
         if (ms < 0) {
             return;
         }
+        // zero shows up before the measurement exists. a real zero still lands after a short wait.
+        if (ms == 0 && Time.realtimeSinceStartup - probe.StartedAt < 0.35f) {
+            return;
+        }
         if (probe.Info != null) {
             probe.Info.pingMs = ms;
         }
@@ -202,8 +210,8 @@ internal static class BrowserSteamPing {
             SteamNetworkingSockets.AcceptConnection(cb.m_hConn);
             return;
         }
-        if (state == ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected) {
-            // real RTT is available on the probe side; drop the acceptor immediately.
+        if (state == ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer
+            || state == ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally) {
             SteamNetworkingSockets.CloseConnection(cb.m_hConn, 0, "browser_ping", false);
         }
     }

@@ -302,6 +302,10 @@ namespace Together {
             halfW = halfH * aspect;
         }
 
+        internal static float ViewRadius(byte id) {
+            return RadiusOf(id, false);
+        }
+
         static float RadiusOf(byte id, bool localCamera) {
             float halfH;
             float aspect;

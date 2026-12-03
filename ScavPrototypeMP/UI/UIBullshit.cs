@@ -455,6 +455,20 @@ namespace Together {
         void __GUI__AllTheMenus() {
             try {
 
+                if (HeadlessLaunch.Busy) {
+                    GUIStyle waitStyle = new GUIStyle(GUI.skin.label);
+                    waitStyle.fontSize = 22;
+                    waitStyle.wordWrap = true;
+                    waitStyle.alignment = TextAnchor.MiddleCenter;
+                    waitStyle.normal.textColor = Color.white;
+                    GUIContent waitText = new GUIContent(HeadlessLaunch.Status);
+                    float width = Mathf.Min(Screen.width - 40f, Mathf.Max(860f, Screen.width * 0.62f));
+                    float height = Mathf.Max(72f, waitStyle.CalcHeight(waitText, width - 40f) + 36f);
+                    Rect wait = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.5f - height * 0.5f, width, height);
+                    GUI.Box(wait, GUIContent.none);
+                    GUI.Label(new Rect(wait.x + 20f, wait.y + 12f, wait.width - 40f, wait.height - 24f), waitText, waitStyle);
+                }
+
                 if (
                     !Con.IsConsoleOpen() && !HostTransferUI.IsModalOpen
                 ) {
@@ -1379,6 +1393,18 @@ namespace Together {
                 return;
             }
 
+            // dedicated has no local body. the first player to spawn is who the camera should sit on.
+            if (Net.IsDedicatedServer && !Con._DEV_FREECAM && Spectator.GetCameraFollow() == null) {
+                foreach (ScavPlayer plr in ScavPlayer.AllPlayers) {
+                    if (plr == null || plr.body == null)
+                        continue;
+                    if (spectator_only_alive && !plr.body.alive)
+                        continue;
+                    Spectator_SetTarget(plr.netBody != null ? plr.netBody : plr.body);
+                    break;
+                }
+            }
+
             int dir = 0;
 
 
@@ -1746,8 +1772,8 @@ namespace Together {
 
 
         static void _GUI_DoMPUserInterface() {
-
-
+            if (Application.isBatchMode)
+                return;
 
             if (
                 Multiplayer.rules.ShowPlayerDirections

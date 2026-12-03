@@ -146,6 +146,7 @@ static class ConsoleScript_TryExecuteCommand_MultiplayerPatch {
 static class ConsoleScript_LogToConsole_MultiplayerPatch {
     static bool Prefix(ConsoleScript __instance, string text) {
 
+        DedicatedConsole.Mirror(text);
         if (Multiplayer.IsNetworkActiveAndIsServer()) {
             if (text.StartsWith("The character with Unicode value \\u")) { // cuz it spams ts
                 return true;

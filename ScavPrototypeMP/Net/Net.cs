@@ -1069,6 +1069,14 @@ namespace Together {
         public static bool OnWantToConnect(string ipport_input, Net.NetType type) {
             Net.ShutdownReset();
 
+            if (type == Net.NetType.Client && OwnerPipe.IsJoinAddress(ipport_input)) {
+                if (OwnerPipe.BeginClient()) {
+                    Multiplayer.DoMultiplayerStatusMessageLog("Joined the local dedicated server.");
+                    return true;
+                }
+                return false;
+            }
+
             if (_DoOnWantToConnect(ipport_input, type)) {
                 Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("net_started"), type.ToString()));
                 return true;

@@ -162,26 +162,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             }
         }
 
-        // fix the randomass jitter when on a rope
-        if (body.currentClimbable != null && !body.grounded) {
-            var gi = body.currentClimbable.GetGrabInfo(body.transform.position);
-            if (gi.distanceToPlayer < 1) {
-                var gggggggggggggggggggggg = targetvel.y * 0.1f;
-                var neeeeeeeeeeeee = body.climbableProgress + gggggggggggggggggggggg;
-                // idk why im doing this, i thought i could maybe make the rope jitter less noticable but idk if everything here is necessary 
-                if (neeeeeeeeeeeee >= body.currentClimbable.totalLength) {
-                    body.climbableProgress = body.currentClimbable.totalLength - 0.0001f;
-                    body.climbVelocity = 0f;
-                } else if (neeeeeeeeeeeee <= 0f) {
-                    body.climbVelocity = 0f;
-                } else {
-                    body.climbVelocity = targetvel.y;
-                    body.climbableProgress = Mathf.Clamp01(gi.pathDistance);
-                }
-            } else if (gi.distanceToPlayer > 2) {
-                body.StopClimbing();
-            }
-        }
+        ClimbPose.MatchRemote(body, targetvel.y);
 
         if (!body.IsBodyLocal() && body.sleeping && body.moveDir != Vector2.zero) { // if theyre sleeping and moving, they probably woke up
             body.sleeping = false;
@@ -196,6 +177,30 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
     }
 
+}
+
+// pathDistance is a length along the rope, same units as totalLength. the climb clip reads climbVelocity.
+static class ClimbPose {
+    public static void MatchRemote(Body body, float velocityY) {
+        if (body == null || body.IsBodyLocal() || body.currentClimbable == null || body.grounded)
+            return;
+        ClimbableGrabInfo grab = body.currentClimbable.GetGrabInfo(body.transform.position);
+        if (grab.distanceToPlayer > 2f) {
+            body.StopClimbing();
+            return;
+        }
+        if (grab.distanceToPlayer >= 1f)
+            return;
+        float length = body.currentClimbable.totalLength;
+        float along = grab.pathDistance;
+        if (along >= length)
+            along = length - 0.0001f;
+        else if (along < 0f)
+            along = 0f;
+        body.climbableProgress = along;
+        float follow = 1f - Mathf.Exp(-10f * Time.deltaTime);
+        body.climbVelocity = Mathf.Lerp(body.climbVelocity, velocityY, follow);
+    }
 }
 
 // remote player on the ground. stock FixedUpdate spins the head and crawls with a 6000 shove.
