@@ -646,6 +646,15 @@ namespace Together {
                 nb = plr.netBody;
                 return;
             }
+            //The body swap skipped the client, so the command never reached them - Wallydo
+            if (plr != null && plr.IsLocal) {
+                CharacterSpawn.ClientRebuildLocalBodyIfNeeded(plr, this, chr);
+                nb = plr.netBody;
+                if (nb != null) {
+                    nb.syncBody = this;
+                }
+                return;
+            }
             // clients: rebuild when synced species disagrees (DestroyNPC skips local - use rebuild helper path via CreateNew when remote).
             if (nb != null && nb.body != null && nb.body.charType != chr && !nb.IsBodyLocal()) {
                 Together.log.warn($"[CharSelect] client recreate body id={Id} was={nb.body.charType} now={chr}");
