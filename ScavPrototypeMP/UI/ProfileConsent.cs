@@ -269,6 +269,38 @@ public static class ProfileConsent {
         Save();
     }
 
+    internal static string SnapshotJson() {
+        Load();
+        return JsonConvert.SerializeObject(_data);
+    }
+
+    internal static void FillView(string json, Action<string, string> setLine) {
+        Data data;
+        try {
+            data = string.IsNullOrEmpty(json) ? Data.AllowAll() : JsonConvert.DeserializeObject<Data>(json);
+        } catch (Exception) {
+            data = Data.AllowAll();
+        }
+        void Row(string id, string titleKey, Choice choice) {
+            string text = Lang.Get(titleKey) + "\n"
+                + Lang.Get("mmct_profile_strangers") + " " + Lang.Get(LabelKey(choice.Strangers))
+                + "    "
+                + Lang.Get("mmct_profile_trusted") + " " + Lang.Get(LabelKey(choice.Trusted));
+            setLine(id, text);
+        }
+        Row("pickup", "mmct_profile_pickup", data.Pickup);
+        Row("feed", "mmct_profile_feed", data.FeedBlood);
+        Row("inject", "mmct_profile_inject", data.Inject);
+        Row("topical", "mmct_profile_topical", data.Topical);
+        Row("push", "mmct_profile_push", data.Push);
+        Row("throw", "mmct_profile_throw", data.Throw);
+        Row("dune", "mmct_profile_dunebite", data.DuneBite);
+        Row("hug", "mmct_profile_hug", data.Hug);
+        Row("pat", "mmct_profile_pat", data.Pat);
+        Row("amputate", "mmct_profile_amputate", data.Amputate);
+        setLine("sleep", Lang.Get("mmct_profile_sleep") + "\n" + Lang.Get(SleepKey(data.Sleep)));
+    }
+
     static string SleepKey(SleepChoice choice) {
         switch (choice) {
             case SleepChoice.Enabled: return "mmct_sleep_enabled";

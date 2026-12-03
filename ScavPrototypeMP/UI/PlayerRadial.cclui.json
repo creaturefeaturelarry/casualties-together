@@ -1,0 +1,553 @@
+{
+  "version": 2,
+  "name": "PlayerRadial",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5000,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "radial",
+      "name": "Radial",
+      "type": "group",
+      "size": [
+        520,
+        520
+      ],
+      "pos": [
+        0,
+        0
+      ],
+      "raycast": false,
+      "children": [
+        {
+          "id": "wounds",
+          "name": "Wounds",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": 0,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnWounds",
+          "tooltip": {
+            "title": "Wound view",
+            "desc": "Open their wounds."
+          }
+        },
+        {
+          "id": "inventory",
+          "name": "Inventory",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -36,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnInventory",
+          "tooltip": {
+            "title": "Inventory",
+            "desc": "Open their inventory, or give the held item."
+          }
+        },
+        {
+          "id": "feed",
+          "name": "Feed",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -72,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnFeed",
+          "tooltip": {
+            "title": "Feed on",
+            "desc": "Bite them."
+          }
+        },
+        {
+          "id": "hug",
+          "name": "Hug",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -108,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnHug",
+          "tooltip": {
+            "title": "Hug",
+            "desc": "Hug them."
+          }
+        },
+        {
+          "id": "carry",
+          "name": "Carry",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -144,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnCarry",
+          "tooltip": {
+            "title": "Carry",
+            "desc": "Pick them up."
+          }
+        },
+        {
+          "id": "piggyback",
+          "name": "Piggyback",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -180,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnPiggyback",
+          "tooltip": {
+            "title": "Piggyback",
+            "desc": "Climb onto their back."
+          }
+        },
+        {
+          "id": "push",
+          "name": "Push",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -216,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnPush",
+          "tooltip": {
+            "title": "Push",
+            "desc": "Shove them."
+          }
+        },
+        {
+          "id": "pat",
+          "name": "Pat",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -252,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnPat",
+          "tooltip": {
+            "title": "Pat",
+            "desc": "Pat their head."
+          }
+        },
+        {
+          "id": "profile",
+          "name": "Profile",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -288,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnProfile",
+          "tooltip": {
+            "title": "Profile",
+            "desc": "Their consent settings."
+          }
+        },
+        {
+          "id": "trust",
+          "name": "Trust",
+          "type": "button",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            420,
+            420
+          ],
+          "rotation": -324,
+          "sprite": "embed:radialWedge.png",
+          "hoverSprite": "embed:radialWedgeHover.png",
+          "tint": {
+            "normal": "#FFFFFFFF",
+            "highlighted": "#FFFFFFFF",
+            "pressed": "#C8C8C8FF",
+            "disabled": "#FFFFFF80"
+          },
+          "imageType": "simple",
+          "preserveAspect": true,
+          "text": "",
+          "onClick": "OnTrust",
+          "tooltip": {
+            "title": "Trust",
+            "desc": "Trust or untrust them."
+          }
+        },
+        {
+          "id": "hub",
+          "name": "Hub",
+          "type": "image",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            192,
+            192
+          ],
+          "sprite": "embed:radialHub.png",
+          "imageType": "simple",
+          "preserveAspect": true,
+          "raycast": false
+        },
+        {
+          "id": "name",
+          "name": "Name",
+          "type": "text",
+          "text": "Player",
+          "fontSize": 14,
+          "size": [
+            150,
+            24
+          ],
+          "pos": [
+            0.0,
+            7.5
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "idline",
+          "name": "Id",
+          "type": "text",
+          "text": "ID: 2",
+          "fontSize": 10,
+          "size": [
+            150,
+            18
+          ],
+          "pos": [
+            0.0,
+            -11.2
+          ],
+          "textColor": "#C8C8C8FF",
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "woundsLabel",
+          "name": "Wounds label",
+          "type": "text",
+          "text": "Wounds",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            0.0,
+            151.4
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "inventoryLabel",
+          "name": "Inventory label",
+          "type": "text",
+          "text": "Inventory",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            89.0,
+            122.5
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "feedLabel",
+          "name": "Feed label",
+          "type": "text",
+          "text": "Feed",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            144.0,
+            46.8
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "hugLabel",
+          "name": "Hug label",
+          "type": "text",
+          "text": "Hug",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            144.0,
+            -46.8
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "carryLabel",
+          "name": "Carry label",
+          "type": "text",
+          "text": "Carry",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            89.0,
+            -122.5
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "piggybackLabel",
+          "name": "Piggyback label",
+          "type": "text",
+          "text": "Piggyback",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            0.0,
+            -151.4
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "pushLabel",
+          "name": "Push label",
+          "type": "text",
+          "text": "Push",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            -89.0,
+            -122.5
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "patLabel",
+          "name": "Pat label",
+          "type": "text",
+          "text": "Pat",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            -144.0,
+            -46.8
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "profileLabel",
+          "name": "Profile label",
+          "type": "text",
+          "text": "Profile",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            -144.0,
+            46.8
+          ],
+          "raycast": false,
+          "align": "Center"
+        },
+        {
+          "id": "trustLabel",
+          "name": "Trust label",
+          "type": "text",
+          "text": "Trust",
+          "fontSize": 11,
+          "size": [
+            108,
+            20
+          ],
+          "pos": [
+            -89.0,
+            122.5
+          ],
+          "raycast": false,
+          "align": "Center"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "version": 2,
+  "name": "PlayerProfile",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5000,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "window",
+      "name": "Window",
+      "type": "panel",
+      "sprite": "uiBlock",
+      "size": [720, 820],
+      "children": [
+        {
+          "id": "close",
+          "name": "Close",
+          "type": "button",
+          "anchorMin": [1, 1],
+          "anchorMax": [1, 1],
+          "pivot": [1, 1],
+          "pos": [-12, -12],
+          "size": [48, 48],
+          "sprite": "uiBlockSmall",
+          "text": "X",
+          "textColor": "#FFFFFFFF",
+          "onClick": "",
+          "action": "close"
+        },
+        {
+          "id": "title",
+          "name": "Title",
+          "type": "text",
+          "pos": [0, 360],
+          "size": [640, 48],
+          "text": "Profile",
+          "fontSize": 28,
+          "expose": true
+        },
+        {
+          "id": "waiting",
+          "name": "Waiting",
+          "type": "text",
+          "pos": [0, 310],
+          "size": [640, 32],
+          "text": "",
+          "fontSize": 18,
+          "expose": true
+        },
+        { "id": "pickup", "name": "Pickup", "type": "text", "pos": [0, 250], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "feed", "name": "Feed", "type": "text", "pos": [0, 198], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "inject", "name": "Inject", "type": "text", "pos": [0, 146], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "topical", "name": "Topical", "type": "text", "pos": [0, 94], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "push", "name": "Push", "type": "text", "pos": [0, 42], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "throw", "name": "Throw", "type": "text", "pos": [0, -10], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "dune", "name": "Dune", "type": "text", "pos": [0, -62], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "hug", "name": "Hug", "type": "text", "pos": [0, -114], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "pat", "name": "Pat", "type": "text", "pos": [0, -166], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "amputate", "name": "Amputate", "type": "text", "pos": [0, -218], "size": [640, 48], "text": "", "fontSize": 16, "expose": true },
+        { "id": "sleep", "name": "Sleep", "type": "text", "pos": [0, -270], "size": [640, 48], "text": "", "fontSize": 16, "expose": true }
+      ]
+    }
+  ]
+}
