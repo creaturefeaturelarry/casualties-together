@@ -353,6 +353,7 @@ public static class UIMainMenu {
 
     static Vector2 scrollbullshit = Vector2.zero;
     public static void _GUI_DrawSideMenuWithPlayerList() {
+        if (ProfileConsent.DialogOpen) return;
         if (!Net.IsRunning) return;
         if (!UIBullshit.IsAnyMenuOpen()) return;
         var ingame = Util.IsInWorld();
@@ -540,6 +541,10 @@ public static class UIMainMenu {
 
     internal static void _GUI_DrawMPMainMenu() {
         if (!mainmenu_open) return;
+        if (ProfileConsent.DialogOpen) {
+            ProfileConsent.HoldMenuInput();
+            return;
+        }
         if (Util.IsInWorld()) {
             if (PlayerCamera.main != null) { // TEMP? FOR MOVABLE WINDOWS ALLOW TS?
                 PlayerCamera.main.radialOpen = false;
@@ -788,6 +793,7 @@ public static class UIMainMenu {
                 _COLOR_ERRORS = null;
             }
         }
+
     }
 
     public static MenuTab menutab_directconnect = new MenuTab {
@@ -1439,7 +1445,8 @@ public static class UIMainMenu {
 
     static string[] _CONNECTIONSECONDPANEL_TOOLBAR_STRS = new string[] {
         "AAAAAAAAA",
-        "BBBBBBBBB"
+        "BBBBBBBBB",
+        "CCCCCCCCC"
     };
     static int _CONNECTIONSECONDPANEL_TOOLBAR = 1;
     static void _GUI__ConnectionSecondPanel(Rect r2) {
@@ -1452,6 +1459,7 @@ public static class UIMainMenu {
 
             _CONNECTIONSECONDPANEL_TOOLBAR_STRS[0] = Lang.Get("mmct_plrs");
             _CONNECTIONSECONDPANEL_TOOLBAR_STRS[1] = Lang.Get("mmct_rules");
+            _CONNECTIONSECONDPANEL_TOOLBAR_STRS[2] = Lang.Get("mmct_profile");
 
             _CONNECTIONSECONDPANEL_TOOLBAR = GUILayout.Toolbar(_CONNECTIONSECONDPANEL_TOOLBAR, _CONNECTIONSECONDPANEL_TOOLBAR_STRS);
 
@@ -1912,6 +1920,8 @@ public static class UIMainMenu {
             _GUI___ConnectionSecondPanel_ContentRender_RenderRulesList(r2);
 
 
+        } else if (_CONNECTIONSECONDPANEL_TOOLBAR == 2) {
+            ProfileConsent.Draw(r2);
         }
         GUI.skin.label.alignment = TextAnchor.UpperLeft;
         GUI.skin.label.fontSize = ogfontsize;
@@ -1951,6 +1961,9 @@ public static class UIMainMenu {
 
             GUILayout.FlexibleSpace();
 
+            if (!plr.IsLocal && GUILayout.Button(Lang.Get("mmct_plr_trust")))
+                ProfileConsent.BeginTrust(plr);
+
             // kick buttons
 
             if (!plr.IsLocal && Con.CanExecuteAdminCommands()) {
@@ -1969,15 +1982,11 @@ public static class UIMainMenu {
                 // ban buttons 
                 {
                     if (GUILayout.Button(Lang.Get("mmct_plr_ban"))) {
-                        Util.DelayCallLambda(0.001f, () => {
-                            Con.ExecuteCommandAdminNoLog("ban id:" + plr.playerId.ToString());
-                        });
+                        ProfileConsent.BeginBan(plr, false);
                     }
                     if (____GUI___ConnectionSecondPanel_ContentRender_RenderDetailedPlayerList_showLitenetLibBanButton) {
                         if (GUILayout.Button(Lang.Get("mmct_plr_ipban"))) {
-                            Util.DelayCallLambda(0.001f, () => {
-                                Con.ExecuteCommandAdminNoLog("ipban id:" + plr.playerId.ToString());
-                            });
+                            ProfileConsent.BeginBan(plr, true);
                         }
                     }
                 }
