@@ -1339,7 +1339,6 @@ namespace Together {
             Profiler.BeginSample("Together.Update/Chunks");
             try {
                 using (FindTheBugInator.Time(FindTheBugInator.Chunks)) {
-                    ChunkSleep.Tick();
                     BagSleep.Tick();
                     ClientSpiderBite.Tick();
                 }
@@ -1477,7 +1476,6 @@ namespace Together {
         private void LateUpdate() {
             using (FindTheBugInator.Time(FindTheBugInator.Late)) {
                 OptimizerMain.LateTick();
-                ChunkSleep.LateFly();
             }
         }
         [ClientReceiver((byte)NetmsgId.CLIENT_SetWindowPos)]

@@ -1378,7 +1378,7 @@ namespace Together {
                     instantiatedObject.SetActive(true);
                 }
                 heart.gameObject.SetActive(true);
-                // the 3x3 cull turns far buildings off. the drill pod is left alone; the heart is too.
+                // far buildings get deactivated. the drill pod is left alone; the heart is too.
                 ChunkSleep.Ignore(instantiatedObject);
                 ChunkSleep.Ignore(heart.gameObject);
                 FindTheBugReports.Say("pulse", "spawn res=" + resourceId

@@ -417,7 +417,7 @@ public static class Item_Update_MultiplayerPatch {
 
 }
 
-// one WorldInSimRange per chunk per frame, and a still item keeps that answer until the sim window moves.
+// a still item keeps the last WorldInSimRange answer until it moves a unit or the sim window moves.
 static class ItemSimRange {
     sealed class Slot {
         internal Item Item;
@@ -431,8 +431,6 @@ static class ItemSimRange {
     }
 
     static readonly Dictionary<int, Slot> ByItem = new Dictionary<int, Slot>();
-    static readonly Dictionary<long, bool> ByChunk = new Dictionary<long, bool>();
-    static int _frame = -1;
 
     internal static bool Query(Item item) {
         if (item == null)
@@ -440,26 +438,13 @@ static class ItemSimRange {
         Vector2 pos = item.transform.position;
         Vector2Int chunk = ChunkStamp.ChunkOf(pos);
         int gen = BuildingEntity_Update_MultiplayerPatch.WindowGeneration;
-        bool cpu = CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value;
-        int qx = cpu ? (int)Mathf.Floor(pos.x) : 0;
-        int qy = cpu ? (int)Mathf.Floor(pos.y) : 0;
+        int qx = (int)Mathf.Floor(pos.x);
+        int qy = (int)Mathf.Floor(pos.y);
         int id = item.GetInstanceID();
-        if (ByItem.TryGetValue(id, out Slot slot) && slot.Have && slot.Item == item && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == gen && (!cpu || (slot.Qx == qx && slot.Qy == qy)))
+        if (ByItem.TryGetValue(id, out Slot slot) && slot.Have && slot.Item == item && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == gen && slot.Qx == qx && slot.Qy == qy)
             return slot.In;
 
-        int frame = Time.frameCount;
-        if (_frame != frame) {
-            _frame = frame;
-            ByChunk.Clear();
-        }
-        long key = ChunkStamp.Pack(chunk);
-        bool inRange;
-        if (!cpu && ByChunk.TryGetValue(key, out inRange)) {
-        } else {
-            inRange = SharedMain.WorldInSimRange(pos);
-            if (!cpu)
-                ByChunk[key] = inRange;
-        }
+        bool inRange = SharedMain.WorldInSimRange(pos);
         if (slot == null || slot.Item != item) {
             slot = new Slot();
             ByItem[id] = slot;
