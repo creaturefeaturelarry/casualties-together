@@ -676,6 +676,7 @@ public class Con : CasualtiesTogetherSingleton {
         var con = ConsoleScript.instance;
         try {
             TpDoors.Register();
+            PlayerProfile.Register();
         } catch (Exception e) {
             log.error("tpdoor register\n" + e);
         }

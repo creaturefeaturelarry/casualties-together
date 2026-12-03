@@ -74,6 +74,21 @@
 		<EmbeddedResource Include="UI\BanReasonDialog.cclui.json">
 			<LogicalName>BanReasonDialog.cclui.json</LogicalName>
 		</EmbeddedResource>
+		<EmbeddedResource Include="UI\PlayerProfile.cclui.json">
+			<LogicalName>PlayerProfile.cclui.json</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="UI\PlayerRadial.cclui.json">
+			<LogicalName>PlayerRadial.cclui.json</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="UI\radialWedge.png">
+			<LogicalName>radialWedge.png</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="UI\radialWedgeHover.png">
+			<LogicalName>radialWedgeHover.png</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="UI\radialHub.png">
+			<LogicalName>radialHub.png</LogicalName>
+		</EmbeddedResource>
 		<EmbeddedResource Include="UI\MpGamemodes.cclui.json">
 			<LogicalName>MpGamemodes.cclui.json</LogicalName>
 		</EmbeddedResource>

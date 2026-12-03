@@ -87,11 +87,10 @@ public static class MpGamemodesMenu {
 
         Button column = UnityEngine.Object.Instantiate(next, nextRt.parent);
         column.name = "MpGamemodes";
-        column.interactable = true;
+        column.interactable = false;
         for (int i = 0; i < column.onClick.GetPersistentEventCount(); i++)
             column.onClick.SetPersistentListenerState(i, UnityEventCallState.Off);
         column.onClick.RemoveAllListeners();
-        column.onClick.AddListener(OpenIfHost);
         Relabel(column);
 
         LayoutThree(nextRt, resumeRt, column.GetComponent<RectTransform>());
