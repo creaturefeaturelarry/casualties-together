@@ -887,25 +887,7 @@ namespace Together {
                         }
                     }
 
-                    // fix the randomass jitter when on a rope
-                    if (body.currentClimbable != null && !body.grounded) {
-                        ClimbableGrabInfo grabInfo = body.currentClimbable.GetGrabInfo(body.transform.position);
-                        if (grabInfo.distanceToPlayer < 1) {
-                            float predictedProgress = body.climbableProgress + (_velocity.Value.y * 0.1f);
-                            // idk why im doing this, i thought i could maybe make the rope jitter less noticable but idk if everything here is necessary 
-                            if (predictedProgress >= body.currentClimbable.totalLength) {
-                                body.climbableProgress = body.currentClimbable.totalLength - 0.0001f;
-                                body.climbVelocity = 0f;
-                            } else if (predictedProgress <= 0f) {
-                                body.climbVelocity = 0f;
-                            } else {
-                                body.climbVelocity = _velocity.Value.y;
-                                body.climbableProgress = Mathf.Clamp01(grabInfo.pathDistance);
-                            }
-                        } else if (grabInfo.distanceToPlayer > 2) {
-                            body.StopClimbing();
-                        }
-                    }
+                    ClimbPose.MatchRemote(body, _velocity.Value.y);
 
                 } else {
                     Vector2 raw = _position.Value;
@@ -2936,11 +2918,18 @@ namespace Together {
 
             {
                 if (item.TryGetComponent(out GunScript gun)) {
+                    RoundInChamber prevChamber = gun.roundInChamber;
                     gun.racked = gun_racked;
                     gun.safe = gun_safe;
                     gun.hasMag = gun_hasMag;
                     gun.roundInChamber = gun_roundInChamber ? (gun_roundInChamber_is_casing ? RoundInChamber.Casing : RoundInChamber.Round) : RoundInChamber.None;
                     gun.roundsInMag = rounds;
+                    // the bolt edge already ran on the server. replaying it here spends another shell.
+                    gun.lastRacked = gun.racked;
+                    gun.gasTime = -100f;
+                    Body holder = gun.GetComponentInParent<Body>();
+                    if ((holder == null || !holder.IsBodyLocal()) && prevChamber != RoundInChamber.None && gun.roundInChamber == RoundInChamber.None)
+                        GunScript_Fire_MultiplayerPatch.SpawnEjectedRound(gun, prevChamber);
                 } else if (item.TryGetComponent(out AmmoScript ammo)) {
                     ammo.rounds = rounds;
                 }

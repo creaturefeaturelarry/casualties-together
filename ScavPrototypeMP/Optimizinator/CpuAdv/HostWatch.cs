@@ -38,6 +38,13 @@ internal static class HostWatch
 			if (local != null && plr.body == local)
 				continue;
 			SyncStep.HalfExtents((byte)plr.playerId.id, false, out float halfW, out float halfH);
+			// Dedicated has no camera. The wake is the view circle already used for sends:
+			// the client's reported window, or the stock size until that arrives.
+			if (IsDedicated()) {
+				float radius = SyncStep.ViewRadius((byte)plr.playerId.id);
+				halfW = radius;
+				halfH = radius;
+			}
 			into.Add(new Watch
 			{
 				Id = plr.playerId.id,

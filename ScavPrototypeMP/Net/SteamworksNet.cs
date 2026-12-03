@@ -2307,6 +2307,8 @@ namespace Together {
             if (!is_steamserver) {
                 BrowserSteamPing.EnsureHostListen();
             }
+            if (Net.IsDedicatedServer)
+                OwnerPipe.Listen();
 
             log.l("[steam] listen role=host socket=" + listenSocket.m_HSteamListenSocket
                 + " ok=" + (listenSocket != HSteamListenSocket.Invalid ? 1 : 0)
@@ -2585,6 +2587,7 @@ namespace Together {
 
             // callbacks are run by the singleton
 
+            OwnerPipe.Poll(this);
             EnsureIo();
             LogSendFails();
             UpdateTheIDDicts();
@@ -2753,7 +2756,10 @@ namespace Together {
             foreach (KeyValuePair<knetid, ScavPlayer> item in ScavPlayer.ClientIdToPlayerDict) {
                 SteamIDToNetPlayerDict[item.Value.SteamId] = item.Value;
                 SteamIDToClientIDDict[item.Value.SteamId] = item.Value.playerId;
-                item.Value.IsHost = item.Value.SteamId == KSteam.CURRENT_LOBBY.ownerID.m_SteamID;
+                // the owner pipe carries this SteamID, but that player is a real client of this process.
+                // marking them host drops ready-count and world-start packets (those skip the host).
+                item.Value.IsHost = !OwnerPipe.IsBound(item.Value.playerId)
+                    && item.Value.SteamId == KSteam.CURRENT_LOBBY.ownerID.m_SteamID;
             }
         }
         void _Update_PollMessages() {
@@ -3025,8 +3031,56 @@ namespace Together {
             }
             BrowserSteamPing.CloseHostListen();
         }
+        internal bool TryAcceptOwner(byte[] data) {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            NetDataReader reader = new NetDataReader(data);
+            if (!Net.ValidateNewClientHandshake(reader, true, false, out Multiplayer.IntroductionPlayerInfo userInfo, out string reject)) {
+                log.l("[owner] pipe rejected: " + reject);
+                return false;
+            }
+            string joined = userInfo.userName;
+            if (string.IsNullOrEmpty(joined) || joined == "EMPTY_STRING")
+                joined = steamId.ToString();
+            // player creation sends the ready-up screen. the pipe has to accept that before BindPlayer runs.
+            OwnerPipe.ArmNextSend();
+            BasePlayer playerEntity = BasePlayer.ServerCreatePlayer(joined, steamId, userInfo.color, false);
+            if (playerEntity == null || playerEntity.player == null) {
+                log.l("[owner] pipe player was not created");
+                return false;
+            }
+            SteamIDToNetPlayerDict[steamId] = playerEntity.player;
+            SteamIDToClientIDDict[steamId] = playerEntity.player.playerId;
+            OwnerPipe.BindPlayer(playerEntity.player.playerId);
+            playerEntity.player.IsHost = false;
+            CharacterSelectWait.SendGateTo(playerEntity.player);
+            log.l("[owner] local player is " + playerEntity.player);
+            return true;
+        }
+
+        internal void DeliverOwner(byte[] data) {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            if (!SteamIDToClientIDDict.TryGet(steamId, out knetid clientId))
+                return;
+            Net.InvokeServerMessage(clientId, new NetDataReader(data));
+        }
+
+        internal void DropOwnerPlayer() {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            if (SteamIDToNetPlayerDict.TryGetValue(steamId, out ScavPlayer player) && player != null) {
+                try {
+                    UnityEngine.Object.DestroyImmediate(player.gameObject);
+                } catch (Exception e) {
+                    log.error(e);
+                }
+            }
+            SteamIDToNetPlayerDict.Remove(steamId);
+            SteamIDToClientIDDict.Remove(steamId);
+            log.l("[owner] local player left the pipe");
+        }
+
         internal void Shutdown(bool reset_net) {
 
+            OwnerPipe.Stop();
             CloseListenSocket();
 
             CloseP2PSessions();
@@ -3378,6 +3432,8 @@ namespace Together {
 
 
         public void Server_SendTo(in int steam_sendFlags, in NetDataWriter writer, in knetid clientid) {
+            if (OwnerPipe.TrySend(clientid, writer.AsReadOnlySpan()))
+                return;
             if (SteamIDToClientIDDict.TryGet(clientid, out ulong user_steamid)) {
                 SendThroughSteamSocket(user_steamid, writer.AsReadOnlySpan(), steam_sendFlags);
             } else {
@@ -3398,6 +3454,8 @@ namespace Together {
 
 
         public void Server_SendTo(in DeliveryMethod delivery, in ReadOnlySpan<byte> data, in knetid clientid) {
+            if (OwnerPipe.TrySend(clientid, data))
+                return;
             if (SteamIDToClientIDDict.TryGet(clientid, out ulong user_steamid)) {
                 SendThroughSteamSocket(user_steamid, data, delivery);
             } else {

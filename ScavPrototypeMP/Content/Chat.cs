@@ -676,7 +676,8 @@ public class Chat : CasualtiesTogetherSingleton {
     }
     public static void LogMessage(string plrname, string msg, in bool richtext = false) {
         var msgContainer = new ChatMsgContainer(plrname, null, msg, richtext);
-        CHAT_LOG.Enqueue(msgContainer); 
+        CHAT_LOG.Enqueue(msgContainer);
+        DedicatedConsole.Chat(plrname, msg);
         OnLogMessage();
     }
 

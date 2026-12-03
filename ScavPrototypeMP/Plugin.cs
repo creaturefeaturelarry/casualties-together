@@ -208,6 +208,8 @@ namespace Together {
                 log.LogError("PlayerPrefs: FORCE_DISABLE_MP_MOD: LOADING: " + e.ToString());
             }
             CheckCommandlineArgsForThisMod();
+            DedicatedSettings.EnsureFiles();
+            DedicatedConsole.Open();
 
             try {
                 PlayerPrefsExtended.SetBool(FORCEDISABLE_PLAYERPREF_KEY, FORCE_DISABLE_MP_MOD);
@@ -388,6 +390,12 @@ namespace Together {
                 log.LogError("TeammateList init: " + e);
             }
 
+            try {
+                AudioMute.Sync();
+            } catch (Exception e) {
+                log.LogError("audio mute: " + e);
+            }
+
             base.StartCoroutine(DelayedDelayedTestGameStartImmidiate());
         }
 
@@ -507,6 +515,7 @@ namespace Together {
         public static string cmd_start__steam_lobby_type = "public";
         public static bool cmd_start__is_client = false;
         public static bool cmd_start__is_dedicated_server = false;
+        public static bool cmd_joinself = false;
         public static bool cmd_autobrowser = false;
         public static float cmd_autobrowser_delay = 5f;
         // after browser refresh, join first joinable lobby whose name contains this substring
@@ -649,6 +658,22 @@ namespace Together {
                     plrname_override = true;
                     log.LogInfo($"CMD: set name to: {UIMainMenu.USERINPUT_NAME}");
                 }
+                if (arg == "--mp-verifyhash") {
+                    i++; if (i == args.Length) {
+                        break;
+                    }
+                    arg = args[i];
+                    Multiplayer.SERVER_TOGGLE_CHECK_GAME_HASH = arg == "1" || arg == "true";
+                    AnyCmdArgsPassed = true;
+                }
+                if (arg == "--mp-enforcemods") {
+                    i++; if (i == args.Length) {
+                        break;
+                    }
+                    arg = args[i];
+                    Multiplayer.SERVER_TOGGLE_ENFORCE_MODLIST = arg == "1" || arg == "true";
+                    AnyCmdArgsPassed = true;
+                }
                 if (arg == ("--mp-setpass")) {
                     i++; if (i == args.Length) {
                         break;
@@ -776,6 +801,12 @@ namespace Together {
 
 
 
+                if (arg == "--mp-joinself") {
+                    cmd_joinself = true;
+                    AnyCmdArgsPassed = true;
+                    Application.runInBackground = true;
+                    log.LogInfo("CMD: Will join the local dedicated owner pipe");
+                }
                 if (arg == "--mp-nosteam"
                     || gggg(arg, "nosteam")
                     || gggg(arg, "no-steam")
@@ -787,7 +818,7 @@ namespace Together {
             }
 
 
-            AnyCmdArgsPassed = AnyCmdArgsPassed || FORCE_NO_STEAM || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser;
+            AnyCmdArgsPassed = AnyCmdArgsPassed || FORCE_NO_STEAM || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser || cmd_joinself;
             if (start_network) {
                 Application.runInBackground = true;
                 log.LogInfo($"CMD: Will start network.");
@@ -948,6 +979,16 @@ namespace Together {
                     } else {
                         Together.log.error($"[LobbyBrowser] AUTO-JOIN failed — no joinable lobby containing \"{needle}\"");
                     }
+                }
+            }
+
+            if (cmd_joinself) {
+                Application.runInBackground = true;
+                while (!Net.IsConnected && Util.IsInMainMenu()) {
+                    OwnerPipe.BeginClient();
+                    yield return new WaitForSeconds(0.5f);
+                    if (Net.IsConnected || Util.IsInWorld())
+                        break;
                 }
             }
 
@@ -1307,6 +1348,9 @@ namespace Together {
         }
 
         private void Update() {
+            HeadlessLaunch.Tick();
+            DedicatedConsole.Tick();
+            AudioMute.Tick();
             long t = Stopwatch.GetTimestamp();
             Profiler.BeginSample("Together.Update/CatchUp");
             try {
@@ -1477,6 +1521,7 @@ namespace Together {
             using (FindTheBugInator.Time(FindTheBugInator.Late)) {
                 OptimizerMain.LateTick();
             }
+            DedicatedConsole.CapHeadless();
         }
         [ClientReceiver((byte)NetmsgId.CLIENT_SetWindowPos)]
         static void ClientReceiver__SetWindowPos(knetid _, LiteNetLib.Utils.NetDataReader reader) {

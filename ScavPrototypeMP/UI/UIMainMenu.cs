@@ -229,6 +229,8 @@ public static class UIMainMenu {
             ApplyMpMenuButton(false);
             return;
         }
+        if (open_or_nah && HeadlessLaunch.Busy)
+            return;
         if (open_or_nah != mainmenu_open) {
             if (open_or_nah) {
                 Application.runInBackground = true;
@@ -919,7 +921,10 @@ public static class UIMainMenu {
 
         GUILayout.FlexibleSpace();
         if (GUILayout.Button(Lang.Get("mmct_steam_createlobby"), GUILayout.Height(bigheight))) {
-
+            if (Multiplayer.SERVER_TOGGLE_HEADLESS) {
+                HeadlessLaunch.Begin();
+                Util.PlayUISound(PlayerCamera.UISoundType.MiniClick);
+            } else {
             var type = KSteam.NumToLobbyType(_STEAM_CHOSEN_LOBBYTYPE);
 
             var nettttt = Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED ? Net.NetType.DedicatedServer : Net.NetType.Host;
@@ -932,6 +937,7 @@ public static class UIMainMenu {
             );
 
             Util.PlayUISound(PlayerCamera.UISoundType.MiniClick);
+            }
         }
         GUILayout.FlexibleSpace();
         if (GUILayout.Button(Lang.Get("mmct_steam_openfriendlist"), GUILayout.Height(bigheight))) {
@@ -1078,6 +1084,8 @@ public static class UIMainMenu {
         }
         Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED = GUILayout.Toggle(Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED, Lang.Get("mmct_sconfig_dedicated"));
         DoTooltipOnLastGUIRect(GUI.enabled ? "mmct_sconfig_dedicated_tooltip" : "mmct_sconfig_dedicated_disabled");
+        Multiplayer.SERVER_TOGGLE_HEADLESS = GUILayout.Toggle(Multiplayer.SERVER_TOGGLE_HEADLESS, Lang.Get("mmct_sconfig_headless"));
+        DoTooltipOnLastGUIRect(GUI.enabled ? "mmct_sconfig_headless_tooltip" : "mmct_sconfig_dedicated_disabled");
 
         GUI.enabled = ogeneabled;
 
@@ -1338,7 +1346,13 @@ public static class UIMainMenu {
                     } else {
                         if (multiplayer_method_menu == 0) {
 
-                            if (Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED) {
+                            if (Multiplayer.SERVER_TOGGLE_HEADLESS) {
+                                if (GUILayout.Button(Lang.Get("mmct_startserver"), GUILayout.Height(bigheight))) {
+                                    Multiplayer.DoMultiplayerStatusMessageLog("Start headless server clicked!");
+                                    HeadlessLaunch.Begin();
+                                    Util.PlayUISound(PlayerCamera.UISoundType.MiniClick);
+                                }
+                            } else if (Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED) {
                                 if (GUILayout.Button(Lang.Get("mmct_startserver"), GUILayout.Height(bigheight))) {
                                     Multiplayer.DoMultiplayerStatusMessageLog("Start Server clicked!");
                                     TransportLiteNetLib.OnWantToConnect(USERINPUT_IPPORT, Net.NetType.DedicatedServer);

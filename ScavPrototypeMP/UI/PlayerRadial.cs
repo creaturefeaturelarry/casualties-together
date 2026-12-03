@@ -20,8 +20,10 @@ public class PlayerRadial {
     static readonly PlayerRadial Host = new PlayerRadial();
     static object _screen;
     static Type _ui;
+    internal const float PopSeconds = 0.12f;
     static Sprite _hover;
     static int _actedFrame = -1;
+    static bool _closing;
 
     public static bool PointerOver => !string.IsNullOrEmpty(WedgeSlice.Hovered);
 
@@ -29,7 +31,8 @@ public class PlayerRadial {
         NetBody target = UIInGame.interaction_menu_target_body;
         if (target == null || target.body == null || Net.IsDedicatedServer)
             return;
-        Close();
+        FinishClose();
+        _closing = false;
         Type ui = CoreUi();
         if (ui == null) {
             Plugin.log.LogError("CUCoreUI is not loaded. The player menu needs CUCoreLib.");
@@ -48,16 +51,49 @@ public class PlayerRadial {
             Arm(id);
         Place(target);
         Refresh();
+        GameObject radial = GetObject("radial");
+        if (radial == null)
+            return;
+        radial.transform.localScale = Vector3.zero;
+        if (radial.GetComponent<RadialPop>() == null)
+            radial.AddComponent<RadialPop>();
     }
 
     public static void Close() {
+        if (_screen == null || _closing)
+            return;
+        GameObject radial = GetObject("radial");
+        RadialPop pop = radial != null ? radial.GetComponent<RadialPop>() : null;
+        if (pop == null) {
+            FinishClose();
+            return;
+        }
+        _closing = true;
+        pop.Closing = true;
+        WedgeSlice.Hovered = null;
+        WedgeSlice.Queued = null;
+        CanvasGroup group = radial.GetComponent<CanvasGroup>();
+        if (group == null)
+            group = radial.AddComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        group.interactable = false;
+    }
+
+    internal static void FinishClose() {
         if (_screen == null)
             return;
         object screen = _screen;
         _screen = null;
+        _closing = false;
         WedgeSlice.Hovered = null;
         WedgeSlice.Queued = null;
         screen.GetType().GetMethod("Close")?.Invoke(screen, null);
+    }
+
+    internal static void ConsumeEscape() {
+        Type ui = CoreUi();
+        FieldInfo frame = ui?.GetField("lastEscapeFrame", BindingFlags.NonPublic | BindingFlags.Static);
+        frame?.SetValue(null, Time.frameCount);
     }
 
     public static void Tick() {
@@ -484,4 +520,23 @@ static class PlayerRadialTex {
     public const float Inner = 132f;
     public const float Outer = 214f;
     public const float HalfAngle = 15.6f;
+}
+
+[DefaultExecutionOrder(-10000)]
+sealed class RadialPop : MonoBehaviour {
+    public bool Closing;
+    float _t;
+
+    void Update() {
+        if (!Closing && Input.GetKeyDown(KeyCode.Escape)) {
+            PlayerRadial.ConsumeEscape();
+            UIInGame.StopPlayerInteractionMenu();
+        }
+        float goal = Closing ? 0f : 1f;
+        _t = Mathf.MoveTowards(_t, goal, Time.unscaledDeltaTime / PlayerRadial.PopSeconds);
+        float s = _t * _t * (3f - 2f * _t);
+        transform.localScale = new Vector3(s, s, 1f);
+        if (Closing && _t <= 0f)
+            PlayerRadial.FinishClose();
+    }
 }

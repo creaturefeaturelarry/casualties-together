@@ -50,6 +50,7 @@ internal static class Settings_DefaultSettings_Patch {
             }
 
         KeybindPersistence.RestoreSavedDefaults(__result);
+        AudioMute.Include(__result);
     }
 }
 [HarmonyPatch(typeof(SettingsMenu), nameof(SettingsMenu.Start))]
