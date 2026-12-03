@@ -10,7 +10,8 @@ using UnityEngine;
 
 namespace Together;
 
-// named surgery doors. two with the same name teleport into each other.
+// named teleport doors. two with the same name teleport into each other.
+// tpdoor is the surgery door. tpdoor2 is the door into the macro flesh rebuilder room.
 // after a jump you stay put until you walk out of that door and back in.
 static class TpDoors {
     const float Radius = 1.15f;
@@ -18,14 +19,18 @@ static class TpDoors {
     const string Msg = "together.tpdoor";
     const string AskMsg = "together.tpdoor.ask";
     const string Prefab = "surgerydoor";
+    const int KindSurgery = 0;
+    const int KindRebuilder = 1;
 
     sealed class SavedDoor {
         public string name;
         public float x, y, rz;
+        public int kind;
     }
 
     sealed class TpDoor : MonoBehaviour {
         public string Name;
+        public int kind;
         public bool authority;
     }
 
@@ -45,30 +50,11 @@ static class TpDoors {
         WorldMP.OnWorldgenFinish += OnWorldReady;
 
         Con.RegisterCommand(new Command("tpdoor", "MP dev - spawn a named surgery door. Two with the same name teleport.", (string[] args) => {
-            Con.ConFailIfCheatsDisabled();
-            Con.ConFailIfNetworkIsRunningAndIsClient();
-            Con.con.CheckForWorld();
-            Con.con.CheckArgumentCount(args, 1);
-            string name = args[1];
-            if (!ValidName(name)) {
-                Say("Door name must be 1-24 letters, numbers, _ or -.");
-                return;
-            }
-            if (Count(name) >= 2) {
-                Say("There are already two doors named " + name + ".");
-                return;
-            }
-            Vector2 pos = SpawnPos();
-            TpDoor door = Spawn(name, pos, 0f, true);
-            if (door == null) {
-                Say("Could not spawn surgerydoor.");
-                return;
-            }
-            BroadcastAdd(door);
-            int n = Count(name);
-            Say("Spawned door " + name + " (" + n + "/2) at " + Fmt(pos) + ".");
-            if (n == 2)
-                Say("Walking into either " + name + " door teleports to the other.");
+            SpawnCommand(args, KindSurgery);
+        }, null, ("name", "identifier, shared by a pair")));
+
+        Con.RegisterCommand(new Command("tpdoor2", "MP dev - spawn a named door into the macro flesh rebuilder room. Two with the same name teleport.", (string[] args) => {
+            SpawnCommand(args, KindRebuilder);
         }, null, ("name", "identifier, shared by a pair")));
 
         Con.RegisterCommand(new Command("tpdoorlist", "MP dev - list teleport doors", (string[] args) => {
@@ -84,7 +70,8 @@ static class TpDoors {
                     TpDoor door = list[i];
                     if (door == null)
                         continue;
-                    Say(door.Name + " (" + (i + 1) + ") at " + Fmt(door.transform.position));
+                    string tag = door.kind == KindRebuilder ? " rebuilder" : "";
+                    Say(door.Name + " (" + (i + 1) + ")" + tag + " at " + Fmt(door.transform.position));
                 }
             }
         }, null));
@@ -118,6 +105,7 @@ static class TpDoors {
                     x = p.x,
                     y = p.y,
                     rz = door.transform.eulerAngles.z,
+                    kind = door.kind,
                 });
             }
         }
@@ -152,7 +140,7 @@ static class TpDoors {
             DropDead();
             for (int i = 0; i < pending.Count; i++) {
                 SavedDoor door = pending[i];
-                Spawn(door.name, new Vector2(door.x, door.y), door.rz, true);
+                Spawn(door.name, new Vector2(door.x, door.y), door.rz, true, door.kind);
             }
             pending.Clear();
             if (Net.IsRunning && Net.IsServer)
@@ -195,24 +183,129 @@ static class TpDoors {
         }
     }
 
-    static TpDoor Spawn(string name, Vector2 pos, float rot, bool authority) {
+    static void SpawnCommand(string[] args, int kind) {
+        Con.ConFailIfCheatsDisabled();
+        Con.ConFailIfNetworkIsRunningAndIsClient();
+        Con.con.CheckForWorld();
+        Con.con.CheckArgumentCount(args, 1);
+        string name = args[1];
+        if (!ValidName(name)) {
+            Say("Door name must be 1-24 letters, numbers, _ or -.");
+            return;
+        }
+        if (Count(name) >= 2) {
+            Say("There are already two doors named " + name + ".");
+            return;
+        }
+        Vector2 pos = SpawnPos();
+        TpDoor door = Spawn(name, pos, 0f, true, kind);
+        if (door == null) {
+            Say(kind == KindRebuilder ? "Could not spawn the rebuilder door." : "Could not spawn surgerydoor.");
+            return;
+        }
+        BroadcastAdd(door);
+        int n = Count(name);
+        string label = kind == KindRebuilder ? "rebuilder door " : "door ";
+        Say("Spawned " + label + name + " (" + n + "/2) at " + Fmt(pos) + ".");
+        if (n == 2)
+            Say("Walking into either " + name + " door teleports to the other.");
+    }
+
+    static GameObject surgeryPrefab;
+    static GameObject entranceFrame;
+    static GameObject entranceMain;
+
+    static GameObject LoadSurgeryPrefab() {
+        if (surgeryPrefab != null)
+            return surgeryPrefab;
+        GameObject direct = Resources.Load<GameObject>(Prefab);
+        if (direct == null)
+            direct = Resources.Load<GameObject>("Special/" + Prefab);
+        if (direct != null) {
+            surgeryPrefab = direct;
+            return direct;
+        }
+        GameObject lab = Resources.Load<GameObject>("Special/EndLab");
+        if (lab == null)
+            lab = Resources.Load<GameObject>("EndLab");
+        if (lab == null) {
+            Plugin.log.LogError("tpdoor: Resources has no surgerydoor or Special/EndLab.");
+            return null;
+        }
+        Transform[] all = lab.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++) {
+            if (string.Equals(all[i].name, Prefab, StringComparison.OrdinalIgnoreCase)) {
+                surgeryPrefab = all[i].gameObject;
+                return surgeryPrefab;
+            }
+        }
+        EndLabScript script = lab.GetComponentInChildren<EndLabScript>(true);
+        if (script != null && script.surgeryDoor != null) {
+            surgeryPrefab = script.surgeryDoor.gameObject;
+            return surgeryPrefab;
+        }
+        Plugin.log.LogError("tpdoor: EndLab has no surgery door.");
+        return null;
+    }
+
+    // the entrance at (250, 234) is two sprites: tutorialDoorFrame and tutorialDoorMain.
+    // other tutorialDoorMain copies sit on guard spawners at the origin, so those are skipped.
+    static bool LoadEntrancePieces() {
+        if (entranceFrame != null && entranceMain != null)
+            return true;
+        GameObject lab = Resources.Load<GameObject>("Special/EndLab");
+        if (lab == null)
+            lab = Resources.Load<GameObject>("EndLab");
+        if (lab == null) {
+            Plugin.log.LogError("tpdoor2: Resources has no Special/EndLab.");
+            return false;
+        }
+        Transform[] all = lab.GetComponentsInChildren<Transform>(true);
+        for (int i = 0; i < all.Length; i++) {
+            Transform t = all[i];
+            if (t.localPosition.y < 200f)
+                continue;
+            if (entranceFrame == null && string.Equals(t.name, "tutorialDoorFrame", StringComparison.Ordinal))
+                entranceFrame = t.gameObject;
+            else if (entranceMain == null && string.Equals(t.name, "tutorialDoorMain", StringComparison.Ordinal))
+                entranceMain = t.gameObject;
+        }
+        if (entranceFrame == null || entranceMain == null) {
+            Plugin.log.LogError("tpdoor2: EndLab has no rebuilder entrance door.");
+            return false;
+        }
+        return true;
+    }
+
+    static TpDoor Spawn(string name, Vector2 pos, float rot, bool authority, int kind) {
+        if (kind != KindRebuilder)
+            kind = KindSurgery;
         if (!authority && Net.IsRunning && Net.IsServer)
             return null;
         GameObject go;
         try {
-            go = Utils.Create(Prefab, pos, rot);
+            if (kind == KindRebuilder)
+                go = InstantiateEntrance(pos, rot);
+            else {
+                GameObject prefab = LoadSurgeryPrefab();
+                if (prefab == null)
+                    return null;
+                go = UnityEngine.Object.Instantiate(prefab, pos, Quaternion.Euler(0f, 0f, rot));
+            }
         } catch (Exception e) {
             Plugin.log.LogError("tpdoor spawn: " + e);
             return null;
         }
         if (go == null)
             return null;
-        go.name = "tpdoor_" + name;
-        Collider2D col = go.GetComponent<Collider2D>();
-        if (col != null)
-            col.enabled = false;
+        go.SetActive(true);
+        go.name = (kind == KindRebuilder ? "tpdoor2_" : "tpdoor_") + name;
+        Collider2D[] cols = go.GetComponentsInChildren<Collider2D>(true);
+        for (int i = 0; i < cols.Length; i++)
+            cols[i].enabled = false;
         TpDoor door = go.AddComponent<TpDoor>();
         door.Name = name;
+        door.kind = kind;
         door.authority = authority;
         if (!doors.TryGetValue(name, out List<TpDoor> list)) {
             list = new List<TpDoor>();
@@ -220,6 +313,23 @@ static class TpDoors {
         }
         list.Add(door);
         return door;
+    }
+
+    static GameObject InstantiateEntrance(Vector2 pos, float rot) {
+        if (!LoadEntrancePieces())
+            return null;
+        GameObject root = new GameObject("tpdoor2");
+        root.transform.position = pos;
+        root.transform.rotation = Quaternion.Euler(0f, 0f, rot);
+        GameObject frame = UnityEngine.Object.Instantiate(entranceFrame, root.transform);
+        frame.transform.localPosition = Vector3.zero;
+        frame.transform.localRotation = Quaternion.identity;
+        frame.SetActive(true);
+        GameObject slab = UnityEngine.Object.Instantiate(entranceMain, root.transform);
+        slab.transform.localPosition = new Vector3(0.4f, 0f, 0f);
+        slab.transform.localRotation = Quaternion.identity;
+        slab.SetActive(true);
+        return root;
     }
 
     static int Delete(string name) {
@@ -394,6 +504,7 @@ static class TpDoors {
         writer.Put(p.x);
         writer.Put(p.y);
         writer.Put(door.transform.eulerAngles.z);
+        writer.Put((byte)door.kind);
     }
 
     static void OnClient(NetDataReader reader) {
@@ -412,8 +523,9 @@ static class TpDoors {
             float x = reader.GetFloat();
             float y = reader.GetFloat();
             float rz = reader.GetFloat();
+            int doorKind = reader.GetByte();
             if (ValidName(name))
-                Spawn(name, new Vector2(x, y), rz, false);
+                Spawn(name, new Vector2(x, y), rz, false, doorKind);
         }
     }
 

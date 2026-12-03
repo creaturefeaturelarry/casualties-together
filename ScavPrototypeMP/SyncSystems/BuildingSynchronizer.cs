@@ -1251,7 +1251,7 @@ internal static class TrapSupport {
 public static class BuildingEntity_Update_MultiplayerPatch {
 
     static bool Prefix(BuildingEntity __instance) {
-        // body mode is applied once when ChunkSleep or CullWorld turns the object on.
+        // body mode is applied once when CullWorld turns the object on.
         if (Net.IsRunning && Net.IsClient && __instance != null && __instance.GetHealth() < 0.5f)
             PlayDeathOnce(__instance);
         return false;
@@ -1293,22 +1293,18 @@ public static class BuildingEntity_Update_MultiplayerPatch {
             return;
         if (!go.activeInHierarchy) {
             CullWorld.ForgetBody(go);
-            ChunkSleep.ForgetBody(go);
             return;
         }
         if (ApplyBodyMode(go)) {
             CullWorld.NoteBody(go);
-            ChunkSleep.NoteBody(go);
             return;
         }
         CullWorld.ForgetBody(go);
-        ChunkSleep.ForgetBody(go);
     }
 
     // the hold flag stays, so the cull stops asking.
     internal static void KeepBodyExempt(GameObject go) {
         CullWorld.NoteBody(go);
-        ChunkSleep.NoteBody(go);
     }
 
     // one shot. health stays under 0.5 until the destroy packet, and Update would fire every frame.

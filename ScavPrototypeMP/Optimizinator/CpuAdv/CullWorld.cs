@@ -11,7 +11,7 @@ internal static class CullWorld
 	private const float ViewPad = 10f;
 	private const float OffGrace = 1f;
 	// After a layer finishes, everything is awake. Spend the turn-off allowance faster
-	// until only the 3x3 around the player is still drawn, and never longer than this.
+	// until renderers outside the player's chunk neighborhood are off, and never longer than this.
 	private const float CatchUpSeconds = 20f;
 	private const int CatchUpScale = 10;
 	// HandleCameraPosition shifts the camera toward the cursor by up to 2 units, or 10 while zoomTime > 0.
@@ -89,8 +89,7 @@ internal static class CullWorld
 
 	private static bool Watching(WorldGeneration world)
 	{
-		return CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value
-			&& world != null && !world.generatingWorld && world.worldExists
+		return world != null && !world.generatingWorld && world.worldExists
 			&& world.biomeDepth != LabsDepth;
 	}
 
@@ -100,9 +99,6 @@ internal static class CullWorld
 
 	internal static void Tick()
 	{
-		if (CpuAdvConfig.Enabled == null || !CpuAdvConfig.Enabled.Value)
-			return;
-
 		WorldGeneration world = WorldGeneration.world;
 		if (world == null)
 		{
@@ -944,7 +940,7 @@ internal static class CullWorld
 					kept++;
 					continue;
 				}
-				if (ChunkSleep.IsAsleep(entry.Go) || !ChunkSleep.KeepsAwake(entry.Go))
+				if (BagSleep.LeaveAsleep(entry.Go))
 				{
 					kept++;
 					continue;
@@ -1103,8 +1099,6 @@ internal static class CullWorld
 
 	internal static bool Covers(Vector2 pos, bool enemy)
 	{
-		if (CpuAdvConfig.Enabled == null || !CpuAdvConfig.Enabled.Value)
-			return false;
 		EnsureCovers();
 		int cell = Together.OffMain.Cell(pos.x, pos.y);
 		if (Together.OffMain.TryCover(cell, enemy, out bool hit))
@@ -1121,7 +1115,7 @@ internal static class CullWorld
 		return false;
 	}
 
-	// Built once a frame. ChunkSleep asks this dozens of times, and each ask used to walk every player.
+	// Built once a frame. Callers ask this often, and each ask used to walk every player.
 	private static void EnsureCovers()
 	{
 		int frame = Time.frameCount;
@@ -1279,23 +1273,15 @@ internal static class CullWorld
 		Entries[index].BodyReady = true;
 	}
 
-	internal static bool HoldsOff(GameObject go)
-	{
-		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
-			return false;
-		if (index < 0 || index >= Entries.Count)
-			return false;
-		Entry entry = Entries[index];
-		return entry != null && entry.Parked;
-	}
-
 	private static bool Flip(Entry entry, bool wantOn, ref int budget)
 	{
 		if (entry.Go == null)
 			return false;
-		if (!ChunkSleep.KeepsAwake(entry.Go))
+		if (ChunkSleep.OptOut(entry.Go))
+			wantOn = true;
+		else if (!wantOn && LeaveRunning(entry))
 			return false;
-		if (wantOn && ChunkSleep.IsAsleep(entry.Go))
+		if (wantOn && BagSleep.LeaveAsleep(entry.Go))
 			return false;
 		bool on = entry.Go.activeSelf;
 		if (wantOn)
@@ -1337,5 +1323,13 @@ internal static class CullWorld
 		entry.OffAt = -1f;
 		budget--;
 		return true;
+	}
+
+	// a thrown object and a heater someone is using stay active past the camera.
+	private static bool LeaveRunning(Entry entry)
+	{
+		if (HeaterMultiplayerRewrite.Occupied(entry.Go))
+			return true;
+		return Net.IsServer && SimKeep.Covers(entry.Go.transform.position);
 	}
 }
