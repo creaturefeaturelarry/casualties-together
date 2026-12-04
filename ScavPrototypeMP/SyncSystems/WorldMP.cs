@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Tilemaps;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -659,9 +660,6 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
     static internal IEnumerator Patched_GenerateWorld(WorldGeneration world) {
         world.loadingObject.SetActive(value: true);
-#if FULLGAME
-        BlueHeartMp.ClearAnchor();
-#endif
         world.generatingWorld = true;
         SharedMain.LocalWorldIsGenerating = true;
         WorldGeneration_ApplyLayerModifiers_MultiplayerPatch.sent_to_clients = false;
@@ -826,8 +824,49 @@ public class WorldMP : CasualtiesTogetherSingleton {
             }
         }
 
+        // Dedicated has no local body. Stock placement reads PlayerCamera.main.body and never records a spawn.
+        if (Net.IsDedicatedServer) {
+            DedicatedRecordSpawn(world);
+            if (PlayerCamera.main == null || PlayerCamera.main.body == null) {
+                log.l("WorldGeneration.WorldPlacePlayer");
+                yield break;
+            }
+        }
+
         yield return WorldGeneration_WorldPlacePlayer_MultiplayerPatch.WorldPlacePlayer(world);
         log.l("WorldGeneration.WorldPlacePlayer");
+    }
+
+    internal static void DedicatedRecordSpawn(WorldGeneration world) {
+        if (world == null || Body_PlaceBody_MultiplayerPatch.has_spawn_location)
+            return;
+        Vector2 pos = Util.PlaceBody_FindSpawnLocation(0f, null);
+        Body_PlaceBody_MultiplayerPatch.SpawnLocation = pos;
+        Body_PlaceBody_MultiplayerPatch.has_spawn_location = true;
+        log.l("SERVER: dedicated spawn point " + pos);
+        if (world.biomeOverride != WorldGeneration.OverrideSceneType.None || world.biomeDepth != 0)
+            return;
+        world.GenerateBlockCircle(pos, 30, 3, 0.8f, 0f, true);
+        world.GenerateBlockCircle(pos, 36, 4, 0.3f, 0f, true);
+        world.GenerateBlockCircle(pos, 30, 0, 0.15f, 0f, true);
+        Vector3 pod = (Vector3)pos + Vector3.up * 4f;
+        GameObject start = Resources.Load<GameObject>("LifepodStart");
+        if (start != null) {
+            world.GenerateObjectAtPos(world.WorldToBlockPos(pod), start.transform.GetChild(0).GetComponent<Tilemap>(), 0.97f);
+            UnityEngine.Object.Instantiate(start.transform.GetChild(0).GetChild(0).gameObject, pod, Quaternion.identity);
+        }
+        GameObject life = Resources.Load<GameObject>("Lifepod");
+        if (life != null)
+            world.GenerateEntityAtPos(world.BlockToWorldPos(world.WorldToBlockPos(pod)), life);
+        if (FluidManager.main == null)
+            return;
+        Vector2Int cell = world.WorldToBlockPos(pos);
+        for (int i = cell.x - 16; i <= cell.x + 16; i++) {
+            for (int j = cell.y - 16; j <= cell.y + 16; j++) {
+                if (j > 0 && j < world.height - 1)
+                    FluidManager.main.SetLiquid(i, j, 0);
+            }
+        }
     }
 
     static float WORLDCLEAR_MAX_HALT_TIME = 0.04f;
@@ -1108,6 +1147,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 #if FULLGAME
             BlueHeartMp.CargoUnlocked = false;
             BlueHeartMp.ClientCutsceneFromHost = false;
+            BlueHeartMp.CutsceneSpent = false;
             BlueHeartMp.ResetCargoEnsureState();
 #endif
             if (PlayerCamera.main != null) {

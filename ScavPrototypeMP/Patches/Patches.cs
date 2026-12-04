@@ -658,14 +658,20 @@ static class Body_HandleGroundedState_ClientRemote {
 
 [HarmonyPatch(typeof(Body), nameof(Body.Update))]
 public static class Body_Update_MultiplayerPatch {
-    static void Prefix(Body __instance) {
-        if (!Net.IsRunning) return;
+    static bool Prefix(Body __instance) {
+        // a remote body outside this client's view is parked. the health packet writes the fields.
+        if (FarBody.Parked(__instance))
+            return false;
+        if (!Net.IsRunning) return true;
         SpeechCharContext.scope++;
         __instance.GetCoUtilsInstance().SelectForMPOverride();
+        return true;
     }
 
     static float lastgunangle = 0.0f;
     static void Postfix(Body __instance) {
+        if (FarBody.Parked(__instance))
+            return;
         if (Net.IsRunning && SpeechCharContext.scope > 0) {
             SpeechCharContext.scope--;
         }

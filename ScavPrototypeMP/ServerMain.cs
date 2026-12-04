@@ -564,6 +564,9 @@ public class ServerMain : MonoBehaviour {
 
         while (!ScavPlayer.TryGetPlayerAndNetBodyFromClientId(clientId, out plr, out pb) || !Util.IsWorldGenerated() || !Body_PlaceBody_MultiplayerPatch.has_spawn_location) { // wait until the world is generated
 
+            if (Net.IsDedicatedServer && Util.IsWorldGenerated())
+                WorldMP.DedicatedRecordSpawn(WorldGeneration.world);
+
             if (ScavPlayer.TryGetPlayerFromClientId(clientId, out plr) && plr != null) {
                 plr.ResetEntropy();
                 // regen and a late join can reach this with no character. the client
@@ -1058,7 +1061,7 @@ public class ServerMain : MonoBehaviour {
         }
 
         if (Util.IsWorldGenerated()) {
-            if (Net.IsDedicatedServer) {
+            if (Net.IsDedicatedServer && !DedicatedConsole.IsOpen) {
 
                 //  timer that switches the player every couple seconds
                 // but also go to main menu if theres no one on the server long enough

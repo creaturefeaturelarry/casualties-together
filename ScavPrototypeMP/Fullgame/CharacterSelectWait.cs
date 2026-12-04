@@ -567,9 +567,21 @@ public static class CharacterSelectWait {
         ForceCharSelectReadyVisual(PreRunScript.instance);
     }
 
+    public static void SendGateTo(ScavPlayer plr) {
+        if (!Net.IsServer || !Waiting || plr == null || plr.IsHost)
+            return;
+        SendWaitBeginTo(plr);
+        BroadcastProgress();
+    }
+
     static void SendOrRecordReady(bool ready, byte ch) {
         if (Net.IsServer) {
             ScavPlayer host = ScavPlayer.LocalPlayer;
+            if (host == null || !ScavPlayer.ClientIdToPlayerDict.ContainsKey(host.playerId)) {
+                // dedicated host has no body. the owner pipe is the player sitting at this lobby.
+                if (!OwnerPipe.TryGetPlayer(out host))
+                    host = null;
+            }
             if (host == null || !ScavPlayer.ClientIdToPlayerDict.ContainsKey(host.playerId)) {
                 Together.log.warn($"[CharSelect] host ready failed: local={(host != null)} id={(host != null ? host.playerId.ToString() : "null")} lobby={ScavPlayer.ClientIdToPlayerDict.Count}");
                 return;
@@ -1340,6 +1352,8 @@ public static class CharacterSelectWait {
             reader.Get(out speciesLocked);
         }
         Client_EnterWait(ready, max, suggested, speciesLocked);
+        if (Plugin.cmd_joinself)
+            Together.log.l("[owner] char select open");
     }
 
     [ClientReceiver((byte)NetmsgId.CLIENT_CharSelectProgress)]

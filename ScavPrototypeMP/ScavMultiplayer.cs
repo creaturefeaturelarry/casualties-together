@@ -52,6 +52,7 @@ public class MultiplayerRuleByteAttribute : Attribute {
         postfix = unit;
     }
     public MultiplayerRuleByteAttribute(byte min, byte max, string unit = "") {
+        this.min = min;
         limit = max;
         postfix = unit;
     }
@@ -455,6 +456,7 @@ public class Multiplayer : MonoBehaviour {
     public static bool SERVER_TOGGLE_CHECK_GAME_HASH = true;
     public static bool SERVER_TOGGLE_ENFORCE_MODLIST = false;
     public static bool SERVER_TOGGLE_SHOULD_HOST_DEDICATED = false;
+    public static bool SERVER_TOGGLE_HEADLESS = false;
 
     public static MultiplayerGameRules rules = new MultiplayerGameRules();
     public static readonly JsonPresetsSaver<MultiplayerGameRules> RulesSaver = new("mp_rule_presets.json");
@@ -1961,7 +1963,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
 
 
             if (Net.IsDedicatedServer) {
-                UIInGame.StartSpectatorMode();
+                if (!Application.isBatchMode && PlayerCamera.main != null)
+                    UIInGame.StartSpectatorMode();
             } else {
                 // and add the player body tracker to local body!
                 var pb = PlayerCamera.main.body.GetOrAddComponent<NetBody>();

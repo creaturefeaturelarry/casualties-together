@@ -1250,38 +1250,61 @@ internal static class TrapSupport {
 [HarmonyPatch(typeof(BuildingEntity), nameof(BuildingEntity.Update))]
 public static class BuildingEntity_Update_MultiplayerPatch {
 
-    static bool Prefix(BuildingEntity __instance, ref Vector3 __state) {
-        __state = default;
-        if (__instance == null)
-            return true;
-        Rigidbody2D rb = null;
-        if (!__instance.ignoreBodyOptimize) {
-            rb = BuildingRb(__instance);
-            if (rb != null && StaticCached(rb))
-                return false;
-        }
-        // the server sends the destruction and loot; clients must not roll their own drops.
-        // the skip used to drop the break particle, the dust, and AnimalDeath with them.
-        if (Net.IsRunning && Net.IsClient && __instance.GetHealth() < 0.5f) {
+    static bool Prefix(BuildingEntity __instance) {
+        // body mode is applied once when CullWorld turns the object on.
+        if (Net.IsRunning && Net.IsClient && __instance != null && __instance.GetHealth() < 0.5f)
             PlayDeathOnce(__instance);
+        return false;
+    }
+
+    // true when the mode is settled. false when the hold flag is set, so the next wake tries again.
+    internal static bool ApplyBodyMode(GameObject go) {
+        if (go == null)
+            return true;
+        BuildingEntity building = go.GetComponent<BuildingEntity>();
+        if (building == null)
+            return true;
+        if (building.ignoreBodyOptimize)
             return false;
+        Rigidbody2D rb = BuildingRb(building);
+        if (rb == null)
+            return true;
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || !world.worldExists || Time.timeScale > 5f) {
+            if (rb.bodyType != RigidbodyType2D.Static)
+                rb.bodyType = RigidbodyType2D.Static;
+            return world != null && world.worldExists;
         }
-        // a loose fan used to stay on the stock path, which forces Static whenever
-        // the host chunk renderer is off and wipes the fall on the next step.
-        if (Net.IsRunning && LooseFan(__instance, rb))
-            __instance.ignoreBodyOptimize = false;
-        // stock sets Static when the host chunk renderer is off. putting Dynamic
-        // back in the same update zeros velocity, so a fall far from the host
-        // never gets past one physics step.
-        if (!__instance.ignoreBodyOptimize) {
-            if (rb == null)
-                rb = BuildingRb(__instance);
-            if (rb != null) {
-                BuildingOptimization(rb);
-                return false;
-            }
+        if (SharedMain.WorldInSimRange(rb.position)) {
+            if (rb.bodyType != RigidbodyType2D.Dynamic)
+                rb.bodyType = RigidbodyType2D.Dynamic;
+            if (!rb.simulated)
+                rb.simulated = true;
+            return true;
         }
+        if (rb.bodyType != RigidbodyType2D.Static)
+            rb.bodyType = RigidbodyType2D.Static;
         return true;
+    }
+
+    // the throw has landed. an awake building takes its mode now. a parked one takes it on the next wake.
+    internal static void ReleaseThrown(GameObject go) {
+        if (go == null)
+            return;
+        if (!go.activeInHierarchy) {
+            CullWorld.ForgetBody(go);
+            return;
+        }
+        if (ApplyBodyMode(go)) {
+            CullWorld.NoteBody(go);
+            return;
+        }
+        CullWorld.ForgetBody(go);
+    }
+
+    // the hold flag stays, so the cull stops asking.
+    internal static void KeepBodyExempt(GameObject go) {
+        CullWorld.NoteBody(go);
     }
 
     // one shot. health stays under 0.5 until the destroy packet, and Update would fire every frame.
@@ -1325,17 +1348,6 @@ public static class BuildingEntity_Update_MultiplayerPatch {
             Object.Instantiate(Resources.Load("BloodExplosion"), pos, Quaternion.identity);
         }
     }
-    sealed class SimSlot {
-        internal int Cx;
-        internal int Cy = int.MinValue;
-        internal int Gen = int.MinValue;
-        internal bool Dynamic;
-        internal bool Have;
-        internal bool FanKnown;
-        internal bool IsFan;
-    }
-
-    static readonly Dictionary<int, SimSlot> _sim = new Dictionary<int, SimSlot>();
     static int _windowGen;
     static AccessTools.FieldRef<BuildingEntity, Rigidbody2D> _buildingRb;
 
@@ -1351,68 +1363,6 @@ public static class BuildingEntity_Update_MultiplayerPatch {
         _windowGen++;
     }
 
-    static bool StaticCached(Rigidbody2D rb) {
-        if (WorldGeneration.world == null || !WorldGeneration.world.worldExists || Time.timeScale > 5f)
-            return false;
-        if (!_sim.TryGetValue(rb.GetInstanceID(), out SimSlot slot) || !slot.Have || slot.Dynamic || !slot.FanKnown || slot.IsFan)
-            return false;
-        // a static building does not move. the chunk stored with this window is still its chunk.
-        return slot.Gen == _windowGen;
-    }
-
-    static bool LooseFan(BuildingEntity building, Rigidbody2D rb) {
-        if (rb != null && _sim.TryGetValue(rb.GetInstanceID(), out SimSlot slot) && slot.FanKnown && !slot.IsFan)
-            return false;
-        return TrapSupport.FanIsLoose(building);
-    }
-
-    static void LearnFan(SimSlot slot, Rigidbody2D rb) {
-        if (slot.FanKnown)
-            return;
-        slot.FanKnown = true;
-        slot.IsFan = rb.TryGetComponent<FanTrap>(out _);
-    }
-
-    static void BuildingOptimization(Rigidbody2D rb) {
-
-        //OG: BuildingEntity.Update V6.0-pre5 , that one liner but extended and just upgraded for multiplayer
-
-        if (!WorldGeneration.world.worldExists || !(Time.timeScale <= 5f)) {
-            if (rb.bodyType != RigidbodyType2D.Static)
-                rb.bodyType = RigidbodyType2D.Static;
-            return;
-        }
-
-        int id = rb.GetInstanceID();
-        Vector2Int chunk = ChunkStamp.ChunkOf(rb.position);
-        if (!_sim.TryGetValue(id, out SimSlot slot)) {
-            slot = new SimSlot();
-            _sim[id] = slot;
-        }
-        LearnFan(slot, rb);
-        if (slot.Have && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == _windowGen) {
-            if (!slot.Dynamic)
-                return;
-            if (rb.bodyType != RigidbodyType2D.Dynamic)
-                rb.bodyType = RigidbodyType2D.Dynamic;
-            if (!rb.simulated)
-                rb.simulated = true;
-            return;
-        }
-        bool inSimRange = SharedMain.WorldInSimRange(rb.position);
-        slot.Have = true;
-        slot.Cx = chunk.x;
-        slot.Cy = chunk.y;
-        slot.Gen = _windowGen;
-        slot.Dynamic = inSimRange;
-        RigidbodyType2D want = inSimRange ? RigidbodyType2D.Dynamic : RigidbodyType2D.Static;
-        if (rb.bodyType != want)
-            rb.bodyType = want;
-        // a static frame used to leave simulated off, and the next dynamic frame never got a real fall.
-        if (inSimRange && !rb.simulated)
-            rb.simulated = true;
-
-    }
 
     // fullgame moved death/loot out of Update into CheckDamage. this rewrite no-ops when the
     // footstep marker is missing (Update), and force-enables FreshItemDrop distance on CheckDamage.
@@ -1651,6 +1601,11 @@ static class ClientSpiderBite {
             if (spider == null || spider is SpiderHandlerTBE || spider.GetComponent<ElderThornbackBehaviour>() != null) {
                 continue;
             }
+            // stock only bites once biteCooldown has run out. this probe used to send every half second
+            // while the client spider Update was skipped, so the cooldown never moved.
+            if (spider.biteCooldown > 0f || spider.stunTime > 0f) {
+                continue;
+            }
             int id = spider.GetInstanceID();
             if (Sent.TryGetValue(id, out float at) && now < at) {
                 continue;
@@ -1662,7 +1617,11 @@ static class ClientSpiderBite {
             if (limb == null) {
                 continue;
             }
-            Sent[id] = now + 0.5f;
+            float cool = spider.biteCoolToSet;
+            if (cool <= 0f)
+                cool = 5f;
+            spider.biteCooldown = cool;
+            Sent[id] = now + cool;
             Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_SpiderJustBitMeFuck, tracker.syncId, Util.GetLimbIndex(limb), false);
         }
     }
@@ -1698,6 +1657,10 @@ static class SpiderHandler_Update_ClientOff {
         if (__instance is SpiderHandlerTBE || __instance.GetComponent<ElderThornbackBehaviour>() != null) {
             return true;
         }
+        // the rest of Update is the legs and the aggro. the cooldown still has to run
+        // or OnCollisionStay and the overlap bite both fire on every touch.
+        __instance.biteCooldown -= Time.deltaTime;
+        __instance.stunTime = Mathf.Max(__instance.stunTime - Time.deltaTime, 0f);
         return false;
     }
 }
@@ -1754,16 +1717,21 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
     public static void Spider_BiteDamage(SpiderHandler spider, Limb limb) {
         var spoodertracker = spider.GetOrAddComponent<TrackerSpiderHandler>();
 
-        if (limb.TryGetNetBody(out var nb)) {
+        // the overlap probe and the collision each send a message. the second one in the same
+        // touch used to apply another full venom dose because this never read the cooldown.
+        if (spider.biteCooldown > 0f)
+            return;
+
+        NetBody nb = null;
+        if (limb.TryGetNetBody(out nb)) {
             nb.RollDamageRandom();
             nb.OnDamageEvent(new BodyDamageEvent(spider.bld, nb, spider.biteMuscleDamage));
         }
 
-        if (spider is SpiderHandlerTBE) {
-            spider.biteCooldown = 5; // cuz biteCoolToSet is set to 0 on elders brah
-        } else {
-            spider.biteCooldown = spider.biteCoolToSet;
-        }
+        float cool = spider.biteCoolToSet;
+        if (spider is SpiderHandlerTBE || cool <= 0f)
+            cool = 5f; // elders ship with biteCoolToSet at 0
+        spider.biteCooldown = cool;
 
         limb.body.happiness -= spider.happinessLoss;
         spider.target = (spider.transform.position - limb.transform.position).normalized * 15f + spider.transform.position;
@@ -2003,8 +1971,12 @@ internal static class LayerBuildingStream {
         }
 
         BlueHeart[] hearts = UnityEngine.Object.FindObjectsOfType<BlueHeart>(true);
-        for (int i = 0; i < hearts.Length; i++)
+        for (int i = 0; i < hearts.Length; i++) {
+            // the placed heart, once. the drill pod appears the same way: worldgen, then this register.
+            // spawning a replacement after the cutscene destroy is what made the stab repeat.
+            WakePlaced(hearts[i]);
             Try(BuildingOf(hearts[i]), true);
+        }
     }
 
     internal static void NoteSpawned(BuildingEntity build) {
@@ -2027,8 +1999,10 @@ internal static class LayerBuildingStream {
             Try(build, false);
             return;
         }
-        if (build.GetComponent<BlueHeart>() != null || build.GetComponentInChildren<BlueHeart>(true) != null)
+        if (build.GetComponent<BlueHeart>() != null || build.GetComponentInChildren<BlueHeart>(true) != null) {
+            WakePlaced(build.GetComponentInChildren<BlueHeart>(true));
             Try(build, true);
+        }
     }
 
     // the lab gun is a slim mesh nested in the structure. its building id is empty.
@@ -2046,6 +2020,17 @@ internal static class LayerBuildingStream {
             build.id = "ceilingturretslim";
         else if (string.IsNullOrEmpty(build.id))
             build.id = "ceilingturret";
+    }
+
+    static void WakePlaced(BlueHeart heart) {
+        if (heart == null)
+            return;
+        Transform node = heart.transform;
+        while (node != null) {
+            if (!node.gameObject.activeSelf)
+                node.gameObject.SetActive(true);
+            node = node.parent;
+        }
     }
 
     static BuildingEntity BuildingOf(Component part) {

@@ -455,6 +455,20 @@ namespace Together {
         void __GUI__AllTheMenus() {
             try {
 
+                if (HeadlessLaunch.Busy) {
+                    GUIStyle waitStyle = new GUIStyle(GUI.skin.label);
+                    waitStyle.fontSize = 22;
+                    waitStyle.wordWrap = true;
+                    waitStyle.alignment = TextAnchor.MiddleCenter;
+                    waitStyle.normal.textColor = Color.white;
+                    GUIContent waitText = new GUIContent(HeadlessLaunch.Status);
+                    float width = Mathf.Min(Screen.width - 40f, Mathf.Max(860f, Screen.width * 0.62f));
+                    float height = Mathf.Max(72f, waitStyle.CalcHeight(waitText, width - 40f) + 36f);
+                    Rect wait = new Rect((Screen.width - width) * 0.5f, Screen.height * 0.5f - height * 0.5f, width, height);
+                    GUI.Box(wait, GUIContent.none);
+                    GUI.Label(new Rect(wait.x + 20f, wait.y + 12f, wait.width - 40f, wait.height - 24f), waitText, waitStyle);
+                }
+
                 if (
                     !Con.IsConsoleOpen() && !HostTransferUI.IsModalOpen
                 ) {
@@ -1379,6 +1393,18 @@ namespace Together {
                 return;
             }
 
+            // dedicated has no local body. the first player to spawn is who the camera should sit on.
+            if (Net.IsDedicatedServer && !Con._DEV_FREECAM && Spectator.GetCameraFollow() == null) {
+                foreach (ScavPlayer plr in ScavPlayer.AllPlayers) {
+                    if (plr == null || plr.body == null)
+                        continue;
+                    if (spectator_only_alive && !plr.body.alive)
+                        continue;
+                    Spectator_SetTarget(plr.netBody != null ? plr.netBody : plr.body);
+                    break;
+                }
+            }
+
             int dir = 0;
 
 
@@ -1739,312 +1765,15 @@ namespace Together {
 
 
         static void _GUI_PlayerInteractionGui() {
-            if (Net.IsDedicatedServer) { // this is ui shit
+            if (Net.IsDedicatedServer)
                 return;
-            }
-
-            float uisc = UIBullshit.uiScale;
-
-            float buttonxsize = 100 * uisc;
-            float buttonysize = 45 * uisc;
-
-            float menufullsizex = buttonxsize * 4;
-            float menufullsizey = buttonysize * 2.5f;
-
-
-            ScavPlayer me = ScavPlayer.LocalPlayer;
-
-
-            Vector2 corrected_mouse_pos = new Vector2(UnityEngine.Input.mousePosition.x, Screen.height - UnityEngine.Input.mousePosition.y);
-
-
-            Vector2 newworldpos = (Vector2)interaction_menu_target_body.body.transform.position;
-            newworldpos += Vector2.up * 6f;
-
-
-            Vector2 newscreenpospos = (Vector2)Camera.main.WorldToScreenPoint(newworldpos);
-            newscreenpospos = new Vector2(newscreenpospos.x, Screen.height - newscreenpospos.y);
-
-            if (interaction_menu_target_pos == Vector2.zero) {
-                interaction_menu_target_pos = newscreenpospos;
-            } else {
-                //interaction_menu_target_pos = Vector2.Lerp(interaction_menu_target_pos, newscreenpospos, Mathf.Min(0.03f, Time.unscaledDeltaTime) * 0.4f);
-            }
-            interaction_menu_target_pos = new Vector2(Mathf.Clamp(interaction_menu_target_pos.x, menufullsizex, Screen.width - menufullsizex), Mathf.Clamp(interaction_menu_target_pos.y, menufullsizey, Screen.height - menufullsizey));
-
-            Vector2 pos = interaction_menu_target_pos;
-
-
-
-            int ogfontsize = GUI.skin.button.fontSize;
-            {
-                float fontsize = (UIBullshit.DEFAULT_RETROGAME_FONTSIZE * 0.6f) * UIBullshit.uiScale * UIBullshit.CUSTOM_UI_SCALE_FOR_UIBULLSHIT;
-                GUI.skin.button.fontSize = Mathf.RoundToInt(fontsize);
-                GUI.skin.label.fontSize = GUI.skin.button.fontSize;
-            }
-
-
-            float curbuttonx = 0;
-            float curbuttony = 0;
-
-            bool focused = false;
-            string tooltip = null;
-
-            Rect GetNextRect() {
-                return new Rect(pos.x + buttonxsize * (-4 * 0.5f + curbuttonx), pos.y + (buttonysize * (-2 * 0.5f + curbuttony)), buttonxsize, buttonysize);
-            }
-
-            if (DoPlayerInteractionMenuButton(GetNextRect(), true, Lang.Get("plrint_woundview"), ref focused, true)) {
-
-                if (Util.QuickRaycastInteractionCheck(me.body.transform.position, interaction_menu_target_body.body.transform.position, true)) {
-                    PlayerCamera_ToggleWoundView_MultiplayerPatch.OpenSpecificBody(interaction_menu_target_body.body);
-                } else {
-                    PlayerCamera.main.DoAlert(Lang.Get("interact_obstructed"));
-                }
-                StopPlayerInteractionMenu();
-                return;
-            }
-            if (focused) {
-                tooltip = ("plrint_woundview_tooltip");
-            }
-            curbuttonx += 1;
-
-            Item dragitem = PlayerCamera.main.dragItem;
-
-            bool canGiveItem = dragitem != null;
-            bool can_access_inv = Multiplayer.rules.NoInventoryLock || !interaction_menu_target_body.body.conscious || canGiveItem;
-            if (
-                DoPlayerInteractionMenuButton(GetNextRect(), can_access_inv, canGiveItem ? Lang.Get("plrint_give") : Lang.Get("plrint_inventory"), ref focused, false, true
-            )) {
-                if (canGiveItem) {
-                    ClientMain._PLRINT_GiveItem(interaction_menu_target_body, dragitem);
-                    PlayerCamera.main.dragItem = null;
-                } else {
-                    ClientMain._PLRINT_Inventory(interaction_menu_target_body);
-                }
-
-                StopPlayerInteractionMenu();
-                return;
-            }
-            if (focused && !canGiveItem) {
-                tooltip = can_access_inv ? ("plrint_inv_allowed") : ("plrint_inv_no");
-            }
-            curbuttonx += 1;
-
-            // dune Feed on replaces Feed when nothing is dragged; dragging keeps normal item Feed/Use
-            bool localIsDune = me.body != null && me.body.charType == 2;
-            bool showDuneFeedOn = localIsDune && dragitem == null;
-            if (showDuneFeedOn) {
-                bool can_bite = interaction_menu_target_body.IsPlayer
-                    && interaction_menu_target_body.body != null
-                    && interaction_menu_target_body.body.alive
-                    && interaction_menu_target_body != me.netBody;
-                if (DoPlayerInteractionMenuButton(GetNextRect(), can_bite, Lang.Get("plrint_feed_on"), ref focused)) {
-                    me.netBody.Bite(interaction_menu_target_body);
-                    StopPlayerInteractionMenu();
-                    return;
-                }
-                if (focused) {
-                    tooltip = can_bite ? ("plrint_feed_on_tooltip") : ("plr_dead");
-                }
-                curbuttonx += 1;
-            } else {
-                // if have draggedItem and its whitelisted in items that can be used on other players (this excludes tools, allows autopump, also disallow overfeeding, maybe also do a check if the other player is too sad))
-
-                bool can_feed = dragitem != null && (dragitem.Stats.usable || dragitem.Stats.wearable) && ClientMain.ItemCanBeUsedOnThisBody(dragitem, interaction_menu_target_body.body) && interaction_menu_target_body.body.alive;
-                if (DoPlayerInteractionMenuButton(
-                    GetNextRect()
-                    , can_feed
-                    , (!can_feed) ? Lang.Get("plrint_useitem") :
-                        (dragitem.Stats.wearable ? Lang.Get("plrint_useitem_wearable") :
-                        (dragitem.IsEdible() ? Lang.Get("plrint_useitem_food") :
-                        (
-                            (dragitem.Stats.category == "water"// || dragitem.TryGetComponent(out WaterContainerItem _ )
-                        ) ? Lang.Get("plrint_useitem_water")
-                        : Lang.Get("plrint_useitem")))
-                    )
-                    , ref focused
-                    , false
-                    , true
-                )) {
-
-                    Body targetbody = interaction_menu_target_body.body;
-                    if (
-                        !MedicalSync.IsRefusingHelp(targetbody)// || dragitem.Stats.ignoreDepression // maybe nah?
-                    ) {
-                        if (ItemSync.TryGetSyncInfo(dragitem, out SyncInfo si)) {
-                            si.SetIgnoreTimeForRoundTrip();
-
-                            Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_RequestUseItem, si.syncId, interaction_menu_target_body.netId, true);
-                        }
-                        if (Multiplayer.rules.ConsentForFeeding && targetbody.conscious) {
-                            PlayerCamera.main.DoAlert(String.Format(Lang.Get("plrint_feeditem_offered"), interaction_menu_target_body.bodyName, PlayerCamera.ItemHoverDescription(dragitem).Item1));
-                        } else {
-                            if (Net.IsClient) {
-                                ItemSync.BetterUseItem(targetbody, dragitem);
-                            }
-                        }
-                    } else {
-                        PlayerCamera.main.DoAlert(Lang.Get("deny_refuse"));
-                    }
-
-                    PlayerCamera.main.dragItem = null;
-
-                    StopPlayerInteractionMenu();
-                    return;
-                }
-                if (focused) {
-                    tooltip = !interaction_menu_target_body.body.alive ?
-                        ("plr_dead") :
-                        (can_feed ?
-                            ("plrint_feed_item") :
-                            ("plrint_drag_item_here")
-                        );
-                }
-                curbuttonx += 1;
-            }
-
-            bool the_guy_is_piggybacking_or_carrying_me = interaction_menu_target_body.piggybacking_on == me.netBody || interaction_menu_target_body.carrying_person == me.netBody;
-
-            {
-                bool canHug = !the_guy_is_piggybacking_or_carrying_me
-                    && interaction_menu_target_body.IsPlayer
-                    && interaction_menu_target_body.body != null
-                    && interaction_menu_target_body.body.alive
-                    && interaction_menu_target_body.body.conscious;
-                if (DoPlayerInteractionMenuButton(GetNextRect(), canHug, Lang.Get("plrint_hug"), ref focused)) {
-                    me.netBody.Hug(interaction_menu_target_body);
-                    StopPlayerInteractionMenu();
-                    return;
-                }
-                if (focused) {
-                    tooltip = ("plrint_hug_tooltip");
-                }
-                curbuttonx += 1;
-            }
-
-            curbuttonx = 0;
-            curbuttony += 1;
-
-            if (Multiplayer.rules.AllowPiggyback) {
-
-                {
-                    var can_carry = interaction_menu_target_body.CanBeCarriedBySomeone()
-                        && !the_guy_is_piggybacking_or_carrying_me
-                        && (me.netBody == null || !MacroFleshRebuilderMp.BlocksCarry(me.netBody));
-                    if (DoPlayerInteractionMenuButton(GetNextRect(), can_carry, Lang.Get("plrint_carry"), ref focused)) {
-
-                        ClientMain._PLRINT_Carry(interaction_menu_target_body);
-
-                        StopPlayerInteractionMenu();
-                        return;
-                    }
-                    if (focused) {
-                        tooltip = can_carry ?
-                            ("plrint_carry_allow") :
-                            ("plrint_carry_no")
-                        ;
-                    }
-                    curbuttonx += 1;
-                }
-
-
-                {
-                    bool can_piggyback = interaction_menu_target_body.IsPiggybackable() && interaction_menu_target_body.body.overEncumberance < 0.5 && !the_guy_is_piggybacking_or_carrying_me;
-                    if (DoPlayerInteractionMenuButton(GetNextRect(), can_piggyback, Lang.Get("plrint_piggyback"), ref focused)) {
-                        ClientMain._PLRINT_Piggyback(interaction_menu_target_body);
-
-                        StopPlayerInteractionMenu();
-                        return;
-                    }
-                    if (focused) {
-                        tooltip = can_piggyback ?
-                            ("plrint_piggyback_allow") :
-                            ("plrint_piggyback_no")
-                        ;
-                    }
-                    curbuttonx += 1;
-                }
-            }
-
-
-            if (Multiplayer.rules.AllowPush) {
-                bool can_push = !the_guy_is_piggybacking_or_carrying_me;
-                if (DoPlayerInteractionMenuButton(GetNextRect(), can_push, Lang.Get("plrint_push"), ref focused)) {
-
-                    me.netBody.Push(interaction_menu_target_body);
-
-                    StopPlayerInteractionMenu();
-                    return;
-                }
-                if (focused) {
-                    tooltip = ("plrint_push_tooltip");
-                }
-                curbuttonx += 1;
-            }
-
-            {
-                bool canPat = !the_guy_is_piggybacking_or_carrying_me
-                    && interaction_menu_target_body.IsPlayer
-                    && interaction_menu_target_body.body != null
-                    && interaction_menu_target_body.body.alive
-                    && interaction_menu_target_body.body.conscious;
-                if (DoPlayerInteractionMenuButton(GetNextRect(), canPat, Lang.Get("plrint_pat"), ref focused)) {
-                    me.netBody.Pat(interaction_menu_target_body);
-                    StopPlayerInteractionMenu();
-                    return;
-                }
-                if (focused) {
-                    tooltip = ("plrint_pat_tooltip");
-                }
-                curbuttonx += 1;
-            }
-
-            GUI.enabled = true;
-
-            // players name
-
-            Rect nametagrect = new Rect(pos.x - buttonxsize * 2f, pos.y - buttonysize * 1.5f, buttonxsize * 4, buttonysize * 0.5f);
-            UIBullshit._GUI_9SlicePanel(nametagrect, 1, 0.8f, true, UIBullshit.unscaled_uiBlockNano);
-
-            Color ogcolr = GUI.skin.label.normal.textColor;
-            TextAnchor ogalign = GUI.skin.label.alignment;
-            GUI.skin.label.alignment = TextAnchor.MiddleCenter;
-            {
-                string nnn;
-                if (interaction_menu_target_body.IsPlayer) {
-                    ScavPlayer int_plr = interaction_menu_target_body.plr;
-                    GUI.skin.label.normal.textColor = int_plr.playerColor;
-                    nnn = (interaction_menu_target_body.playerName + "  ID:" + int_plr.playerId.ToString());
-                } else {
-                    nnn = interaction_menu_target_body.bodyName + "  ID:" + interaction_menu_target_body.netId.ToString();
-                    if (log.verbose) {
-                        nnn += " (NPC)";
-                    }
-                }
-                GUI.Label(nametagrect, nnn);
-            }
-            GUI.skin.label.normal.textColor = ogcolr;
-            GUI.skin.label.alignment = ogalign;
-
-
-            if (tooltip != null) {
-
-                UIBullshit._GUI_SetTooltip(Lang.Get(tooltip), null);
-
-            }
-
-            GUI.skin.button.fontSize = ogfontsize;
-            GUI.skin.label.fontSize = ogfontsize;
-
+            PlayerRadial.Tick();
         }
 
 
-
-        // single-purpose: called only from OnGUI only when net system is running and is in game 
         static void _GUI_DoMPUserInterface() {
-
-
+            if (Application.isBatchMode)
+                return;
 
             if (
                 Multiplayer.rules.ShowPlayerDirections
@@ -2469,6 +2198,7 @@ namespace Together {
                 PlayerCamera.main.PlayUISound(PlayerCamera.UISoundType.Click);
 
                 interaction_menu_target_body = target;
+                PlayerRadial.Open();
             }
         }
         public static void StopPlayerInteractionMenu() {
@@ -2478,6 +2208,7 @@ namespace Together {
                 PlayerCamera.main.PlayUISound(PlayerCamera.UISoundType.Close);
             }
             interaction_menu_focused = false;
+            PlayerRadial.Close();
         }
 
 

@@ -88,8 +88,6 @@ public static class OptimizerMain {
 
     static void InstallCpuAdv() {
         CpuAdvConfig.Bind();
-        if (CpuAdvConfig.Enabled == null || !CpuAdvConfig.Enabled.Value)
-            return;
         SpawnHook.Apply(_harmony);
         Try(typeof(GenWatchCreate));
         Try(typeof(GenWatchPods));
