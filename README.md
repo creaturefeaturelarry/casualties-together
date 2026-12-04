@@ -1,4 +1,4 @@
-![Casualties: Together](https://github.com/creaturefeaturelarry/casualties-together/raw/refs/heads/main/.github/ct6.png)
+![Casualties: Together](https://github.com/creaturefeaturelarry/casualties-together/raw/refs/heads/main/.github/ct-banner-snow.gif)
 
 
 
