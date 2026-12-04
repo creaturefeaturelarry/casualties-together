@@ -2913,7 +2913,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                 reader.Get(out knetid who1);
                 reader.Get(out CharacterHealthPainkillerStateSyncPacket health1);
 
-                if (NetBody.TryGetNetBodyFromId(who, out var nb1)) {
+                if (NetBody.TryGetNetBodyFromId(who1, out var nb1)) {
                     health1.Apply(nb1.body);
                 }
             } else {
@@ -3054,12 +3054,14 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                 bool removingProsthetic = limb.HasProsthetic() && Item_DoAmputate_MultiplayerPatch.IsAmputateTool(isi.item);
 
                 void FinishApply() {
-                    // tell everyone to use this item (so that visuals and sounds apply)
+                    // Observers only need the limb visual. The host applies the treatment below.
                     var writer = Net.CreateWriter(NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay);
 
                     writer.Put(clientId);
                     writer.Put(targetlimb);
                     writer.Put(item_syncid);
+                    // The item may be consumed or despawned before an observer receives the relay.
+                    writer.Put(WoundItemVisualId(isi.item));
 
                     if (log.verbose) log.l($"Server receives: PlayerCamera.ApplyWoundItem {healer.playerName} -> {targetlimb} si:{isi}  ");
 
@@ -3118,28 +3120,45 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
     }
 
-    [ClientReceiver((byte)NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay)]
-    static void ClientReceiver__ApplyWoundItem_Relay(knetid _, LiteNetLib.Utils.NetDataReader reader) {
+    static string WoundItemVisualId(Item item) {
+        // Vanilla bulbskin only creates its wrap when there is a use left.
+        return item.id == "bulbskin" && item.condition <= 0f ? string.Empty : item.id;
+    }
 
+    [ClientReceiver((byte)NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay)]
+    static void ClientReceiver__ApplyWoundItem_Relay(knetid serverId, LiteNetLib.Utils.NetDataReader reader) {
         reader.Get(out knetid who_clientId);
         reader.Get(out LimbNetId targetlimb);
         reader.Get(out knetid item_syncid);
 
-        if (
-            targetlimb.TryGetNetBodyAndLimb(out var target_nb, out var target_limb) &&
-            ScavPlayer.TryGetPlayerAndBodyFromClientId(who_clientId, out var healer, out var healer_body) &&
-            healer.IsLocal && // check if its not me, cuz on my screen ive already done it visually, even if im host it was still done server side
-            NetObjectRegistry.TryGetSyncInfo(item_syncid, out var si)
-        ) {
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = true;
-            PlayerCamera_ApplyWoundItem_MultiplayerPatch.ForceApplyWoundItem(healer_body, target_limb, si.item);
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = false;
+        if (ScavPlayer.LocalPlayer != null && ScavPlayer.LocalPlayer.playerId == who_clientId)
+            return;
 
-#if !RELEASE
-            Plugin.log.LogInfo($"RECEIVED PlayerCamera.ApplyWoundItem_Relay {targetlimb} ");
-#endif
+        string itemId;
+        if (reader.AvailableBytes > 0)
+            itemId = reader.GetString();
+        else if (ItemSync.TryGetItemSyncInfo(item_syncid, out var si))
+            itemId = WoundItemVisualId(si.item); // Older hosts send only the sync ID.
+        else
+            return;
+
+        // Vanilla Item.SetupItems uses these limb sprites and tints when treatment starts.
+        (string path, Color tint, bool scaleLimb) wrap = itemId switch {
+            "bandage" or "rippeddressing" => ("Special/bandageWrap", Color.white, true),
+            "bruisekit" => ("Special/bandageWrap", Color.green, true),
+            "rag" => ("Special/bandageWrap", new Color32(143, 126, 139, 255), true),
+            "sterilizedbandage" => ("Special/bandageWrap", new Color32(128, 128, 128, 255), true),
+            "plasticbandage" => ("Special/bandageWrap", new Color32(97, 150, 204, 255), true),
+            "analgesicgauze" => ("Special/alginateWrap", new Color32(158, 167, 194, 255), true),
+            "alginate" => ("Special/alginateWrap", Color.white, true),
+            "musharm" => ("Special/musharmwrap", Color.white, true),
+            "bulbskin" => ("Special/musharmwrap", Color.yellow, true),
+            "adhesivebandage" => ("Special/ashSprite", Color.white, false),
+            _ => (null, Color.white, false)
+        };
+        if (wrap.path != null && targetlimb.TryGetNetBodyAndLimbSafe(out _, out var limb) && limb != null) {
+            limb.CreateTemporarySprite(Resources.Load<Sprite>(wrap.path), 0f, wrap.tint, scaleLimb: wrap.scaleLimb);
         }
-
     }
 
 

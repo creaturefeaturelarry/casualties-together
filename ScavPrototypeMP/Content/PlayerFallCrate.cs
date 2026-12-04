@@ -201,6 +201,28 @@ namespace Together {
             return 1f;
         }
 
+        // A limb loses its per-collider ignores when amputated. Restore the normal
+        // player pairs on reactivation, keeping intentional impact contacts active.
+        internal static void RestoreLimbContacts(Limb limb) {
+            Body body = limb.body;
+            if (!Net.IsRunning || !body.TryGetNetBody(out NetBody nb) || !nb.IsPlayer ||
+                !limb.TryGetComponent(out Collider2D collider)) {
+                return;
+            }
+            foreach (ScavPlayer player in ScavPlayer.AllPlayers) {
+                Body other = player.body;
+                if (other == null || other == body || armed.Contains(body) || armed.Contains(other) ||
+                    PlayerCrush.UsesContacts(body) || PlayerCrush.UsesContacts(other)) {
+                    continue;
+                }
+                foreach (Collider2D target in other.GetComponentsInChildren<Collider2D>()) {
+                    if (!target.isTrigger) {
+                        Physics2D.IgnoreCollision(collider, target, true);
+                    }
+                }
+            }
+        }
+
         static void IgnoreBetween(Body a, Body b, bool ignore) {
             Collider2D[] ac = a.GetComponentsInChildren<Collider2D>(true);
             Collider2D[] bc = b.GetComponentsInChildren<Collider2D>(true);

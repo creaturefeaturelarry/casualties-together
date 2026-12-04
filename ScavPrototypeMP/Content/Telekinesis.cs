@@ -862,6 +862,8 @@ static class PlayerCrush {
     static int lastId;
     static float nextTime;
 
+    internal static bool UsesContacts(Body body) => live == body;
+
     internal static void Sync(Body victim) {
         if (victim != null) {
             if (live != null && live != victim)

@@ -277,8 +277,7 @@ public static class PlayerCamera_Update_MultiplayerPatch {
                     }
                 }
 
-                // dune: K attempts bite on hovered player (consent skipped if they are unconscious)
-                if (Input.GetKeyDown(KeyCode.K)) {
+                if (Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.dunebite))) {
                     NetBody.TryDuneKeybindBite();
                 }
 
