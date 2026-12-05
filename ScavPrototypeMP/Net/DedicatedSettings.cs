@@ -15,6 +15,91 @@ namespace Together {
         const string KeyType = "type";
         const string KeyRules = "rules";
 
+        // Used when Dedicated/settings.json is missing. Matches the headless preset we ship with.
+        const string DefaultSettingsJson = @"{
+  ""name"": ""Headless Server Test"",
+  ""description"": """",
+  ""type"": ""public"",
+  ""rules"": {
+    ""sv_cheats"": true,
+    ""AllowClientCheatCommands"": false,
+    ""PLAYER_COUNT_LIMIT"": 50,
+    ""ShowPlayerDirections"": true,
+    ""EnableNametags"": true,
+    ""EnableStatusIcons"": true,
+    ""UnchippedHideNametags"": true,
+    ""EnableChatbox"": true,
+    ""OnlyProximityChat"": false,
+    ""UnchippedProximityChat"": true,
+    ""UnchippedIsIndividual"": true,
+    ""ConsentForFeeding"": true,
+    ""ScatterMinGroupSize"": 0,
+    ""ScatterPunishDistance"": 0.0,
+    ""LayerFinishPlrPercent"": 25,
+    ""LayerFinishKeepXOffset"": true,
+    ""StragglerRadlinePercent"": 100,
+    ""RadlineExtraDamage"": true,
+    ""NoInventoryLock"": false,
+    ""EnableSleep"": true,
+    ""EnableTimeManipulation"": false,
+    ""SpeechImpairedChat"": true,
+    ""HearingLossChat"": true,
+    ""SpeechImpairedVC"": true,
+    ""HearingLossVC"": true,
+    ""MindwipeDisablesChat"": false,
+    ""DeadTextchat"": true,
+    ""DeadVoicechat"": true,
+    ""SleepingMute"": false,
+    ""TrackPlayerDeaths"": true,
+    ""Permadeath"": false,
+    ""ReviveOnNextLevel"": true,
+    ""ReviveFromTrader"": true,
+    ""TraderReviveAsSpecies"": false,
+    ""RespawnKeepInventory"": true,
+    ""RespawnKeepSkills"": false,
+    ""AllowSpectatorFreecam"": true,
+    ""AllowPush"": true,
+    ""ThrowFriends"": true,
+    ""AlwaysAllowCarry"": true,
+    ""RagdollImpact"": true,
+    ""PiggybackMaxStack"": 50,
+    ""PiggybackWeightMultiplier"": 0.0,
+    ""MinigameMaxPlayers"": 50,
+    ""SpectateWhileUnconscious"": false,
+    ""EnableMP3Sync"": true,
+    ""VoicechatQuality"": 4,
+    ""VoicechatEnabled"": true,
+    ""ProximityHearDistance"": 55.0,
+    ""CharacterYapPublic"": true,
+    ""Teams"": false,
+    ""PVP"": false,
+    ""PVPCombatDismember"": true,
+    ""PVPMoodDebuff"": 0.5,
+    ""PVPDamageMultiplier"": 1.0,
+    ""LateJoinAllowed"": true,
+    ""LobbyTimeoutSeconds"": 10.0,
+    ""LateJoinSpectate"": false,
+    ""SpawnOnPlayer"": true,
+    ""AmputateHealthyPlayers"": true,
+    ""AllowGloballyBannedPlayers"": false,
+    ""AdditionalBrainRegen"": 2.0,
+    ""AdditionalHealthRegen"": 1.0,
+    ""AdditionalHealthDecay"": 1.0,
+    ""LastStandAllowed"": true,
+    ""TeammateListUsesRange"": true,
+    ""TeammateListDisabled"": false,
+    ""SelfharmWitnessMoodDebuff"": 3.0,
+    ""SavePlayerState"": true,
+    ""SavePlayerInventory"": true,
+    ""SavePlayerPosition"": true,
+    ""DebugWorldSaveSystem"": false,
+    ""AutoContinue"": true,
+    ""AutoMinPlrsToStart"": 2,
+    ""AutoExitWhenAllDied"": true,
+    ""AutoExitWhenAllLeft"": true
+  }
+}";
+
         static string _path;
         static DateTime _seen;
         static bool _ready;
@@ -27,19 +112,38 @@ namespace Together {
                 Directory.CreateDirectory(Folder);
                 string settings = Path.Combine(Folder, "settings.json");
                 if (!File.Exists(settings))
-                    File.WriteAllText(settings, Dump());
+                    File.WriteAllText(settings, DefaultSettingsJson);
             } catch (Exception e) {
                 Plugin.log?.LogWarning("Dedicated folder was not prepared: " + e.Message);
             }
         }
 
+        // Headless child reads this file. Keep existing rules; only sync listing fields from the launcher UI.
         public static void WriteLaunchFile() {
             EnsureFiles();
             _path = Path.Combine(Folder, "settings.json");
             Directory.CreateDirectory(Path.GetDirectoryName(_path));
             int typeNum = UIMainMenu._STEAM_CHOSEN_LOBBYTYPE;
             Plugin.cmd_start__steam_lobby_type = typeNum == 0 ? "private" : typeNum == 1 ? "friendsonly" : "public";
-            File.WriteAllText(_path, Dump());
+            try {
+                string text = File.Exists(_path) ? File.ReadAllText(_path) : DefaultSettingsJson;
+                if (!TryRead(text, out string name, out string description, out string type, out MultiplayerGameRules rules)) {
+                    text = DefaultSettingsJson;
+                    if (!TryRead(text, out name, out description, out type, out rules))
+                        throw new InvalidDataException("Default dedicated settings are invalid.");
+                }
+                string launchName = Net.MyServerInfo.name;
+                if (!string.IsNullOrEmpty(launchName) && ValidName(launchName))
+                    name = launchName;
+                string launchDesc = Net.MyServerInfo.description ?? "";
+                if (ValidDescription(launchDesc))
+                    description = launchDesc;
+                type = Plugin.cmd_start__steam_lobby_type;
+                File.WriteAllText(_path, Dump(name, description, type, rules));
+            } catch (Exception e) {
+                Plugin.log?.LogWarning("Dedicated launch settings were not written: " + e.Message);
+                File.WriteAllText(_path, DefaultSettingsJson);
+            }
         }
 
         public static void Open(Action<string> write) {
@@ -48,7 +152,7 @@ namespace Together {
             try {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path));
                 if (!File.Exists(_path)) {
-                    File.WriteAllText(_path, Dump());
+                    File.WriteAllText(_path, DefaultSettingsJson);
                 } else if (!TryApply(File.ReadAllText(_path), write, false)) {
                     write("New settings invalid! Save rejected.");
                 }
@@ -83,6 +187,15 @@ namespace Together {
                 write("New settings invalid! Save rejected.");
         }
 
+        // Dedicated/headless always starts a fresh expedition, never Resume Expedition.
+        public static void ForceFreshRun() {
+            if (!Plugin.cmd_start__is_dedicated_server && !Net.IsDedicatedServer)
+                return;
+            SavesystemPatch.PendingLoadMpSave = false;
+            SaveSystem.loadedRun = false;
+            SavesystemPatch.DeleteMPSave();
+        }
+
         static bool TryApply(string text, Action<string> write, bool announce) {
             if (!TryRead(text, out string name, out string description, out string type, out MultiplayerGameRules rules))
                 return false;
@@ -106,18 +219,16 @@ namespace Together {
             return true;
         }
 
-        static string Dump() {
-            string type = Plugin.cmd_start__steam_lobby_type;
+        static string Dump(string name, string description, string type, MultiplayerGameRules rules) {
             if (type != "public" && type != "friendsonly" && type != "private")
                 type = "public";
-            string name = Net.MyServerInfo.name;
             if (string.IsNullOrEmpty(name))
                 name = "Dedicated";
             var obj = new JObject {
                 [KeyName] = name,
-                [KeyDescription] = Net.MyServerInfo.description ?? "",
+                [KeyDescription] = description ?? "",
                 [KeyType] = type,
-                [KeyRules] = RulesObject(Multiplayer.rules),
+                [KeyRules] = RulesObject(rules),
             };
             return obj.ToString(Formatting.Indented);
         }
@@ -135,14 +246,14 @@ namespace Together {
             name = null;
             description = null;
             type = null;
-            rules = Multiplayer.rules;
+            rules = new MultiplayerGameRules();
             JObject obj;
             try {
                 obj = JObject.Parse(text);
             } catch (Exception) {
                 return false;
             }
-            if (obj.Count != 4 || !obj.TryGetValue(KeyName, out JToken nameToken) || nameToken.Type != JTokenType.String
+            if (!obj.TryGetValue(KeyName, out JToken nameToken) || nameToken.Type != JTokenType.String
                 || !obj.TryGetValue(KeyDescription, out JToken descToken) || descToken.Type != JTokenType.String
                 || !obj.TryGetValue(KeyType, out JToken typeToken) || typeToken.Type != JTokenType.String
                 || !obj.TryGetValue(KeyRules, out JToken rulesToken) || rulesToken.Type != JTokenType.Object)
@@ -189,15 +300,14 @@ namespace Together {
             return false;
         }
 
+        // Missing keys keep MultiplayerGameRules defaults so older settings.json files still load.
         static bool TryRules(JObject obj, out MultiplayerGameRules rules) {
-            rules = Multiplayer.rules;
+            rules = new MultiplayerGameRules();
             FieldInfo[] fields = Fields();
-            if (obj.Count != fields.Length)
-                return false;
             object box = rules;
             foreach (FieldInfo field in fields) {
                 if (!obj.TryGetValue(field.Name, out JToken token))
-                    return false;
+                    continue;
                 if (!TryConvert(field, token, out object value))
                     return false;
                 try {
