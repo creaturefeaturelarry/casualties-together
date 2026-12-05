@@ -17,7 +17,7 @@ namespace Together
         internal const int MaxExpanded = 128 * 1024 * 1024;
         internal const int MaxSaveJson = 16 * 1024 * 1024;
         internal const string FreshHostKey = "TRANSFER_FRESH_HOST";
-        private static readonly string[] WorldFiles = { "world_tiles.bin", "world_fluid.bin", "world_objects.bin", "qol_worldgen_state.txt" };
+        private static readonly string[] WorldFiles = { "world_tiles.bin", "world_fluid.bin", "world_objects.bin" };
         private static bool PlayerDirectory(string name) => name.StartsWith("STEAM_", StringComparison.Ordinal)
             && ulong.TryParse(name.Substring(6), NumberStyles.None, CultureInfo.InvariantCulture, out ulong steam)
             && steam != 0 && name == "STEAM_" + steam;
