@@ -344,6 +344,8 @@
   "casualtiestogether_rule_desc_PVPDamageMultiplier": "调整玩家间战斗伤害的倍率，1 为默认强度。",
   "casualtiestogether_rule_desc_LateJoinAllowed": "允许其他玩家在本局开始后加入服务器。",
   "casualtiestogether_rule_desc_AmputateHealthyPlayers": "允许对其他玩家仍然健康的肢体实施截肢。",
+  "casualtiestogether_rule_name_AllowGloballyBannedPlayers": "Allow Globally Banned Players",
+  "casualtiestogether_rule_desc_AllowGloballyBannedPlayers": "Allow players on the global ban list to join this Public lobby. Off by default.",
   "casualtiestogether_rule_desc_AdditionalHealthRegen": "多人模式提供的额外身体恢复强度，影响肢体愈合、听力、血量等恢复。\n0 表示不提供此项额外恢复，并非关闭所有自然恢复。",
   "casualtiestogether_rule_desc_AdditionalHealthDecay": "角色进入濒死（红圈）且缺少附近救助时，加速失血、缺氧脑损伤等恶化；也影响夹板耐久消耗。\n0 表示取消此项额外加速。",
   "casualtiestogether_rule_desc_SelfharmWitnessMoodDebuff": "附近玩家目睹同伴自残时承受的心情惩罚强度；不同自残行为的范围和惩罚程度有所不同。",

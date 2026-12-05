@@ -325,6 +325,8 @@
   "casualtiestogether_rule_desc_PVPDamageMultiplier": "Множитель урона в бою между игроками. 1 — по умолчанию.",
   "casualtiestogether_rule_desc_LateJoinAllowed": "Разрешить присоединение после старта игры.",
   "casualtiestogether_rule_desc_AmputateHealthyPlayers": "Разрешить ампутацию здоровых конечностей другим игрокам.",
+  "casualtiestogether_rule_name_AllowGloballyBannedPlayers": "Allow Globally Banned Players",
+  "casualtiestogether_rule_desc_AllowGloballyBannedPlayers": "Allow players on the global ban list to join this Public lobby. Off by default.",
   "casualtiestogether_rule_desc_AdditionalHealthRegen": "Сила дополнительного восстановления в мультиплеере (конечности, слух, кровь и т.д.).\n0 убирает доп. восстановление, не отключая естественное.",
   "casualtiestogether_rule_desc_AdditionalHealthDecay": "Ускорять кровопотерю, повреждение мозга от гипоксии и т.д., когда персонаж умирает (красный круг) без помощи рядом. Также влияет на прочность шин.\n0 убирает ускорение.",
   "casualtiestogether_rule_desc_SelfharmWitnessMoodDebuff": "Сила штрафа настроения за наблюдение самоповреждения рядом. Зависит от действия.",
