@@ -998,6 +998,7 @@ public static class PlayerCamera_HandleInput_MultiplayerPatch {
 
         return
             !Chat.CHAT_textbox_input_focused
+            && !ItemChat.LinkClickThisFrame // We don't use the item when ctrl-clicking it :)
             //&& !Con._DEV_FREECAM_CONTROL 
             ;
     }

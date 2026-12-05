@@ -16,7 +16,7 @@ namespace Together;
 
 
 
-
+// ^ Evil lack of linter </3
 public class Chat : CasualtiesTogetherSingleton {
 
     public static event Action<ScavPlayer,string> OnPlayerChatMessage;
@@ -79,6 +79,11 @@ public class Chat : CasualtiesTogetherSingleton {
         if (UnityEngine.Input.GetKeyUp(KeyCode.Mouse0)) {
             scrollbar_is_being_interacted = false;
         }
+
+        // Ctrl/click refocuses chat
+        if (_refocusFrames > 0) _refocusFrames--;
+        // Allow input when chat is opened
+        if (!CHAT_textbox_input_focused && ItemChat.LinkClickThisFrame) LinkHovered();
 
         if (Con.IsConsoleOpen()) {
             CHATforceinputfocus = false;
@@ -168,6 +173,9 @@ public class Chat : CasualtiesTogetherSingleton {
     static double focustime = 0;
 
     static bool _chatinput_changed = false;
+    static int _refocusFrames = 0;
+    static bool _caretToEnd = false;
+    static string _pendingLink = null;
     static float _chatinput_timer = 0;
     static string _preview_distorted_message = "";
 
@@ -242,11 +250,24 @@ public class Chat : CasualtiesTogetherSingleton {
 
         GUI.skin.label.richText = textinfo.rich;
         GUI.skin.label.wordWrap = true;
-        GUI.Label(new Rect(real_pos_X + chathistory_area_width * 0.1f, this_y, chathistory_area_width * 0.91f, texthiehgt + textinfo.namesize.y*2), textinfo.msg2);
+        var msgrect = new Rect(real_pos_X + chathistory_area_width * 0.1f, this_y, chathistory_area_width * 0.91f, texthiehgt + textinfo.namesize.y*2);
+        GUI.Label(msgrect, textinfo.msg2);
+        ItemChat.DrawLinks(GUI.skin.label, msgrect, FixGuiContent.Content(textinfo.msg2, 10), textinfo.msg2.Length - textinfo.msg.Length, textinfo.links);
     }
     static Vector2 _GUI_SizeOfSpace = Vector2.one;
     public static int _GUI_RealChatFontsize => Mathf.RoundToInt(UIBullshit.GetCurFontSize() * 0.82f * SETTING_scale);
     // true when the box, history, or input will paint. does not touch GUI.skin.
+    static bool LinkHovered() {
+        if (Con.IsConsoleOpen() || !ItemChat.TryTakeHovered(MAX_MESSAGE_LENGTH - CHAT_current_input.Length - (_pendingLink?.Length ?? 0), out var placeholder))
+            return false;
+        _pendingLink += placeholder;
+        CHATforceinputfocus = true;
+        _refocusFrames = 2; 
+        _caretToEnd = true;
+        focustime = Time.realtimeSinceStartupAsDouble;
+        return true;
+    }
+
     internal static bool WantsGui()
     {
         bool forceSettings = !Net.IsRunning && UIMainMenu.IsInSettings() && UIMainMenu.cur_settings_tab == UIMainMenu._chat_setting_tab;
@@ -287,6 +308,12 @@ public class Chat : CasualtiesTogetherSingleton {
             CHATforceinputfocus = false;
             CHAT_textbox_input_focused = false;
             return; 
+        }
+
+        var guiEv = Event.current;
+        ItemChat.TrackGuiCtrl(guiEv);
+        if (CHAT_textbox_input_focused && guiEv.type == EventType.MouseDown && guiEv.button == 0 && guiEv.control) {
+            if (LinkHovered()) guiEv.Use();
         }
 
         // hidden chat used to rewrite label and text-field styles on every repaint.
@@ -343,7 +370,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
             if (should_show_it_all || CHATforceinputfocus || CHAT_textbox_input_focused || mouse_is_in_chat_area || UIBullshit.IsCursorInGUIRect(chatinputrectfocustest)) {
 
-                if (CHATforceinputfocus) {
+                if (CHATforceinputfocus || _refocusFrames > 0) {
                     GUI.FocusControl(CHAT_TEXTFIELD_CONTROLNAME);
                     CHAT_textbox_input_focused = true;
                     CHATforceinputfocus = false;
@@ -384,6 +411,31 @@ public class Chat : CasualtiesTogetherSingleton {
                         }
                     }
 
+                    // Item links!
+                    var ev = Event.current;
+                    if (_pendingLink != null) {
+                        CHAT_current_input += _pendingLink;
+                        _pendingLink = null;
+                        var te = (TextEditor)GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl);
+                        te.text = CHAT_current_input;
+                        te.MoveTextEnd();
+                        _chatinput_changed = true;
+                    }
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && ev.control) {
+                        ev.Use();
+                    } else if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Backspace) {
+                        // Delete entire [ItemName (xx%)] when deleted w/a single backspace 
+                        var te = (TextEditor)GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl);
+                        var text = CHAT_current_input;
+                        int caret = Mathf.Clamp(te.cursorIndex, 0, text.Length);
+                        if (te.cursorIndex == te.selectIndex && ItemChat.TryDeleteLinkBefore(ref text, ref caret)) {
+                            CHAT_current_input = te.text = text;
+                            te.cursorIndex = te.selectIndex = caret;
+                            _chatinput_changed = true;
+                            ev.Use();
+                        }
+                    }
+
                     GUI.SetNextControlName(CHAT_TEXTFIELD_CONTROLNAME);
                     var old = CHAT_current_input;
                     CHAT_current_input = GUI.TextField(chatinputrect, CHAT_current_input);
@@ -391,6 +443,14 @@ public class Chat : CasualtiesTogetherSingleton {
                         _chatinput_changed = true;
                         CHATforceinputfocus = true;
                     }
+                    var fieldEditor = GUI.GetNameOfFocusedControl() == CHAT_TEXTFIELD_CONTROLNAME
+                        ? (TextEditor)GUIUtility.GetStateObject(typeof(TextEditor), GUIUtility.keyboardControl) : null;
+                    if (fieldEditor != null && _caretToEnd && ev.type == EventType.Repaint) {
+                        fieldEditor.text = CHAT_current_input;
+                        fieldEditor.MoveTextEnd();
+                        _caretToEnd = false;
+                    }
+                    ItemChat.DrawInputIcons(GUI.skin.textField, chatinputrect, CHAT_current_input, fieldEditor != null ? fieldEditor.scrollOffset : Vector2.zero);
                     GUI.SetNextControlName("NONE");
                 } else {
 
@@ -405,6 +465,8 @@ public class Chat : CasualtiesTogetherSingleton {
                     GUI.Label(smoler,
                         String.IsNullOrEmpty(CHAT_current_input) ? String.Format(Lang.Get("chat_keybind"), KeyBinds.GetBindName(CoopKeybinds.chat)) : CHAT_current_input
                     );
+                    if (!String.IsNullOrEmpty(CHAT_current_input))
+                        ItemChat.DrawInputIcons(GUI.skin.label, smoler, CHAT_current_input, Vector2.zero);
 
                     GUI.skin.label.alignment = TextAnchor.UpperLeft;
 
@@ -600,6 +662,9 @@ public class Chat : CasualtiesTogetherSingleton {
 
 
 
+            ItemChat.DrawTooltip(); // Force Tooltip above chat
+            // TODO: Maybe needs to have extra padding or be above the cursor due to mild overlap
+            if (Event.current.type == EventType.Repaint) ItemChat.ApplyLinkCursor();
         } catch (Exception e) {
             log.error("CHAT RENDER ERROR:\n"+ e.ToString());
         }
@@ -625,6 +690,7 @@ public class Chat : CasualtiesTogetherSingleton {
         //public string result_sanitized;
         public Vector2 namesize;
         public float height;
+        internal List<ItemChat.Link> links;
         public ChatMsgContainer(in ScavPlayer plr, in string tag, string s, in bool rich = false) {
             this.plr = plr;
 
@@ -645,6 +711,10 @@ public class Chat : CasualtiesTogetherSingleton {
             Compile();
         }
         public void Compile() {
+            if (msg != null && msg.IndexOf('') >= 0) {
+                links = new();
+                msg = ItemChat.Render(msg, links);
+            }
             string nnnnnn = "";
             if (plr != null) {
                 nnnnnn = TagName($"<color=#{ColorUtility.ToHtmlStringRGB(plr.playerColor)}>{name}</color>", tag, true);
@@ -784,12 +854,13 @@ public class Chat : CasualtiesTogetherSingleton {
 
 
     const ushort MAX_MESSAGE_LENGTH = 150;
+    const ushort MAX_WIRE_LENGTH = 2000; // For item links
 
     public static bool ValidateChatMessage(in string msg) {
         if (msg.Contains('\r')) {
             return false;
         }
-        if (msg.Length > MAX_MESSAGE_LENGTH) {
+        if (ItemChat.VisibleLength(msg) > MAX_MESSAGE_LENGTH || msg.Length > MAX_WIRE_LENGTH) {
             return false;
         }
         return true;
@@ -851,7 +922,7 @@ public class Chat : CasualtiesTogetherSingleton {
                     plrname = plr.playerName;
 
                     if (plr.IsAlive()) {
-                        Talker_Talk_MultiplayerPatch.ForceNoSpeechImpairment(plr.body.talker, msg, true);
+                        Talker_Talk_MultiplayerPatch.ForceNoSpeechImpairment(plr.body.talker, ItemChat.Render(msg), true);
                     }
                 }
 
@@ -983,12 +1054,12 @@ public class Chat : CasualtiesTogetherSingleton {
 
             // make speech impairment effect on the message
             if (yapper.IsAlive() && Multiplayer.rules.SpeechImpairedChat) {
-                message = yapper.body.talker.DistortString(message);
+                message = ItemChat.DistortAround(message, t => yapper.body.talker.DistortString(t));
             }
 
             // still visualise the message for myself
             if (forceseelocally) {
-                yapper.body?.talker?.ForceNoSpeechImpairment(message, true);
+                yapper.body?.talker?.ForceNoSpeechImpairment(ItemChat.Render(message), true);
             }
 
             var targetlisteners = ScavPlayer.AllPlayers.ToList();
@@ -1030,7 +1101,9 @@ public class Chat : CasualtiesTogetherSingleton {
 
                         // distort the message even more
                         if (plr.IsAlive()) {
+                            var undistorted = individualmessage;
                             plr.netBody.HearinglossDistortMessage(yapper.netBody, ref individualmessage, ref individualtag);
+                            individualmessage = ItemChat.Restore(undistorted, individualmessage);
                         }
 
                         if (String.IsNullOrWhiteSpace(individualmessage)) {
@@ -1094,7 +1167,7 @@ public class Chat : CasualtiesTogetherSingleton {
         writer.Put(team);
         writer.Put(whisper);
         writer.Put(whisperTargetPlrId);
-        writer.Put(message);
+        writer.Put(ItemChat.Expand(message));
 
         Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
 
