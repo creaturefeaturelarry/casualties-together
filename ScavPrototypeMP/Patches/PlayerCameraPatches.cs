@@ -177,6 +177,24 @@ static class GlobalDark_Update_DontEatClicks {
     }
 }
 
+// fullgame forceDisable also gates on body.alive, which kills every tooltip while dead
+// (spectator moodles, settings, etc.). keep minigame/cutscene suppression only.
+[HarmonyPatch(typeof(GlobalDark), "get_forceDisable")]
+static class GlobalDarkDeceasedTooltipPatch {
+    static bool Prefix(ref bool __result) {
+        if (MinigameBase.main != null && MinigameBase.main.currentMinigame != null) {
+            __result = true;
+            return false;
+        }
+        if (WorldGeneration.world != null && WorldGeneration.world.cutsceneActive) {
+            __result = true;
+            return false;
+        }
+        __result = false;
+        return false;
+    }
+}
+
 #endregion // tOOLTIP_OVERRIDES
 
 
