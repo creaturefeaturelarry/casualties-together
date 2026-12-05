@@ -1299,7 +1299,10 @@ public static class Body_Attack_MultiplayerPatch {
             Plugin.log.LogWarning($"COPYING atkinfo {LastAttackInfo?.damage} ");
 #endif
             var atkinfo = LastAttackInfo.CloneViaSerialization();
-
+            // host replay skips vanilla Body.Attack's run-setting multiply (Paradise 29 vs Relax 19, etc.)
+            float attackDamageMultiplier = WorldGeneration.GetRunSettingFloat("attackdamage");
+            atkinfo.damage *= attackDamageMultiplier;
+            atkinfo.structuralDamage *= attackDamageMultiplier;
 
             var atkdir = KM.NormalTo(limb1pos, targetlookpos);
             var attackpower = CalculateAttackPower(pb.body, atkinfo);

@@ -493,10 +493,12 @@ public class BaseSpecialStaticEntityTracker : UnityEngine.MonoBehaviour {
     }
 
     public static T GetAtPos<T>(Vector2 pos) where T : BaseSpecialStaticEntityTracker {
+        // networked transforms are not bit-identical; exact Vector2 match misses vines/ropes
+        const float tolSqr = 0.1f * 0.1f;
         if (typeof(T) == typeof(TrackerStaticCaveTicks)) {
             for (int i = 0; i < TrackerStaticCaveTicks.Alive.Count; i++) {
                 TrackerStaticCaveTicks item = TrackerStaticCaveTicks.Alive[i];
-                if (item != null && (Vector2)item.transform.position == pos) {
+                if (item != null && KM.DistanceCheck_PreSqr(item.transform.position, pos, tolSqr)) {
                     return item as T;
                 }
             }
@@ -504,7 +506,7 @@ public class BaseSpecialStaticEntityTracker : UnityEngine.MonoBehaviour {
         }
         for (int i = 0; i < TrackerClimbableEntity.Alive.Count; i++) {
             TrackerClimbableEntity item = TrackerClimbableEntity.Alive[i];
-            if (item is T match && (Vector2)item.transform.position == pos) {
+            if (item is T match && KM.DistanceCheck_PreSqr(item.transform.position, pos, tolSqr)) {
                 return match;
             }
         }
