@@ -12,6 +12,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Unity.VisualScripting;
@@ -42,18 +43,36 @@ namespace Together {
         public static bool IS_IN_LOBBY { get; private set; }
         public static bool IS_IN_STEAMOVERLAY { get; private set; }
 
-        public static readonly string Filename_steam_appid_txt = "steam_appid.txt";
+        public static string steam_appid_path => System.IO.Path.Combine(BepInEx.Paths.GameRootPath, "steam_appid.txt");
 
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO = 4576510;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST = 4584420;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL = 4576490;
 
-
-
-        public static bool APP_IS_PIRATE { get; private set; }//    480
-        public static bool APP_IS_DEMO { get; private set; }//      4576510
-        public static bool APP_IS_PLAYTEST { get; private set; }//  4584420
-        public static bool APP_IS_FULL { get; private set; }//      4576490
+        public static bool APP_IS_PIRATE {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return Util.GameIsFull() && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
+            }
+        }// 480
+        public static bool APP_IS_DEMO {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO;
+            }
+        }// 4576510
+        public static bool APP_IS_PLAYTEST {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST;
+            }
+        }// 4584420
+        public static bool APP_IS_FULL {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
+            }
+        }// 4576490
 
 
 
@@ -403,17 +422,15 @@ namespace Together {
     static void InitSteam() {
 
             try {
-                string path = System.IO.Path.Combine(BepInEx.Paths.GameRootPath, Filename_steam_appid_txt);
-
-                if (!File.Exists(path)) {
-                    File.WriteAllText(path, (Util.GameIsFull() ?
+                if (!File.Exists(steam_appid_path)) {
+                    File.WriteAllText(steam_appid_path, (Util.GameIsFull() ?
                         CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL // kinda useless?
                         : CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO // demo doesn't have steam_appid.txt bundled
                         ).ToString());
                 }
             } catch (Exception e) {
 #if TESTING
-                Together.log.error($"Failed to get or create {Filename_steam_appid_txt} {e}");
+                Together.log.error($"Failed to get or create {steam_appid_path} {e}");
 #endif
                 //don't return yet, let Init crash and say what's wrong
             }
@@ -449,16 +466,17 @@ namespace Together {
                 Together.log.error($"Fatally failed to initialize Steam: {e}");
                 return;
             }
+            log.LogInfo($"Steam loaded! Appid: {SteamUtils.GetAppID().m_AppId}");
             STEAM_APPID = SteamUtils.GetAppID().m_AppId;
 
-
-
-            APP_IS_DEMO = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO;
-            APP_IS_PLAYTEST = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST;
-            APP_IS_FULL = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
-            APP_IS_PIRATE = Util.GameIsFull() && !(APP_IS_PLAYTEST || APP_IS_FULL);
-
-
+            if (Util.GameIsFull() && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL) {
+                SteamAPI.Shutdown();
+                PlayerPrefsExtended.SetBool(Plugin.FORCEDISABLE_PLAYERPREF_KEY, true);
+                PlayerPrefs.Save();
+                File.Delete(steam_appid_path);
+                Plugin.RestartGame();
+                return;
+            }
 
             Loaded = true;
             try {
@@ -1361,7 +1379,7 @@ namespace Together {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, "<key:steam_banned>");
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
                         } else if (tsteam.i_am_owner_of_this_lobby && GlobalBanList.ShouldKickBannedJoiner()
-                            && GlobalBanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
+                            && KnownPersons.IsSteamUserBanned(pCallback.m_ulSteamIDUserChanged)) {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, GlobalBanList.KickReasonKey);
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
                         } else {
@@ -2518,10 +2536,7 @@ namespace Together {
             }
 
             if (lobbyType == ELobbyType.k_ELobbyTypePublic) {
-                // ensure list is present before Public create (fail-closed if never loaded)
-                try {
-                    GlobalBanList.RefreshAsync().GetAwaiter().GetResult();
-                } catch (Exception) { }
+                
                 if (!GlobalBanList.MayHostPublic(out string denyKey)) {
                     Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get(denyKey));
                     Util.PlayUISound(PlayerCamera.UISoundType.Deny);
@@ -2831,7 +2846,7 @@ namespace Together {
                 } else if (BanList.IsBanned(steamID)) {
                     validated = false;
                     reject_reason = "Banned";
-                } else if (GlobalBanList.ShouldKickBannedJoiner() && GlobalBanList.IsBanned(steamID)) {
+                } else if (GlobalBanList.ShouldKickBannedJoiner() && KnownPersons.IsSteamUserBanned(steamID)) {
                     validated = false;
                     reject_reason = GlobalBanList.KickReasonKey;
                 }
