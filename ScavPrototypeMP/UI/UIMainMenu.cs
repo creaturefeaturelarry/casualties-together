@@ -129,6 +129,10 @@ public static class GeneralSettings {
     [SettingDeclarerThingyBool("setting_general_suppress_achievements")]
     public static bool SuppressAchievements = false;
 #endif
+
+    [SettingDeclarerThingyBool("setting_general_banlist")]
+    public static bool EnableGlobalBanlist = true;
+    
 }
 
 
@@ -881,7 +885,7 @@ public static class UIMainMenu {
             UIBullshit._GUI_SetButtonSkinTexture(GUI.skin.button, false);
 
             GUI.skin.label.alignment = TextAnchor.UpperLeft;
-            bool blockPublic = GlobalBanList.IsLocalBanned() || !GlobalBanList.HasList;
+            bool blockPublic = GlobalBanList.IsLocalBanned();
             var aaaaaaaaaaaaaaaaa = blockPublic
                 ? new string[] {
                     Lang.Get("mmct_steam_lobbytype_private"),
@@ -910,9 +914,7 @@ public static class UIMainMenu {
 #endif
                         bool allowTypeChange = true;
                         if (newww == ELobbyType.k_ELobbyTypePublic) {
-                            try {
-                                GlobalBanList.RefreshAsync().GetAwaiter().GetResult();
-                            } catch (Exception) { }
+                            
                             if (!GlobalBanList.MayHostPublic(out string denyKey)) {
                                 allowTypeChange = false;
                                 _STEAM_CHOSEN_LOBBYTYPE = oldlobbytype;

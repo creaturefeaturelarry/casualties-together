@@ -35,6 +35,7 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
 
     static readonly HashSet<ulong> STARS = new();
     static readonly HashSet<ulong> PLAYTESTERS = new();
+    static readonly HashSet<ulong> BANNED = new();
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -54,6 +55,11 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
             || user == 0x1100001106ef134
             ;
     }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsSteamUserBanned(ulong user) {
+        return GeneralSettings.EnableGlobalBanlist && BANNED != null && user != 0 && BANNED.Contains(user);
+    }
+
 
     public static void LoadTagsFor(ScavPlayer plr) {
 #if DEBUG
@@ -141,6 +147,7 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
         }
         public List<ulong> steam_ids = new(); // Supporters
         public List<Playtester> playtesters = new();
+        public List<ulong> bans = new();
     }
 
     static CreditsDataParsed CreditsData = null;
@@ -167,6 +174,12 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
                             log.l($"Adding stars: [{String.Join(", ", CreditsData.steam_ids.Except(STARS))}]");
 #endif
                             STARS.AddRange(CreditsData.steam_ids);
+                        }
+                        if (CreditsData.bans != null) {
+#if TESTING
+                            log.l($"Adding bans: [{String.Join(", ", CreditsData.bans.Except(BANNED))}]");
+#endif
+                            BANNED.AddRange(CreditsData.bans);
                         }
                         if (CreditsData.playtesters != null) {
                             var steamIds = CreditsData.playtesters.Select(x => x.steamid);
