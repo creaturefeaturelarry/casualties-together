@@ -903,12 +903,12 @@ public static class Item_SetupItems_Listener {
             Recipe recipe = Recipes.recipes[recipeindex];
             if (Net.IsRunning) {
                 if (Net.IsServer) {
-                    recipe.INT = 0;
+                    PlayerCheckpoint.NoteBlueprint(recipeindex);
                     string other = Locale.GetOther("learnedrecipe");
                     other = other.Replace("r1", Locale.GetItem(recipe.simpleName));
                     PlayerCamera.main.DoAlert(other);
 
-                    Multiplayer.Server_SendRelayMessageToClients((byte)NetmsgId.CLIENT_BlueprintThing, (knetid)recipeindex, true, false);
+                    PlayerCheckpoint.SendBlueprints(ServerMain.AllClientIdsExceptHost, true, recipeindex);
                 }
             } else {
                 recipe.INT = 0;
@@ -1022,10 +1022,20 @@ public static class Item_SetupItems_Listener {
     [ClientReceiver((byte)NetmsgId.CLIENT_BlueprintThing)]
     static void ClientReceiver_BlueprintThing(knetid _, LiteNetLib.Utils.NetDataReader reader) {
 
-        reader.Get(out knetid recipeindex);
-
-        Recipe recipe = Recipes.recipes[(int)recipeindex];
-        recipe.INT = 0;
+        reader.Get(out ushort count);
+        for (int i = 0; i < count; i++) {
+            reader.Get(out ushort index);
+            PlayerCheckpoint.NoteBlueprint(index);
+        }
+        bool alert = !reader.EndOfData && reader.GetBool();
+        ushort alertIndex = 0;
+        if (alert && !reader.EndOfData)
+            reader.Get(out alertIndex);
+        if (!alert || Recipes.recipes == null || alertIndex >= Recipes.recipes.Count)
+            return;
+        Recipe recipe = Recipes.recipes[alertIndex];
+        if (recipe == null || PlayerCamera.main == null)
+            return;
         string other = Locale.GetOther("learnedrecipe");
         other = other.Replace("r1", Locale.GetItem(recipe.simpleName));
         PlayerCamera.main.DoAlert(other);
@@ -2281,9 +2291,13 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 #endif
         }
 
+        if (!item.TryGetComponent<Wearable>(out _)) {
+            ItemSkins.Apply(body, item);
+        }
     }
 
     public static void Container_ForceLoadItem(Item item, Container container) {
+        ItemSkins.Release(item);
         //OG: Container.LoadItem V6.1
         if (BrokenContainer(container))
             ParentTestChest("chest FAIL load", item, container != null ? container.gameObject : null);
@@ -2379,6 +2393,20 @@ internal class ItemSync : CasualtiesTogetherSingleton {
     // the draw already happened. publish the new blood and the donor's volume.
     [HarmonyPatch(typeof(Item), nameof(Item.DrawBlood))]
     static class Item_DrawBlood_MultiplayerPatch {
+        static bool Prefix(Limb limb) {
+            if (!Net.IsRunning || limb == null || limb.body == null)
+                return true;
+            Body donor = limb.body;
+            Body drawer = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+            if (drawer == null || drawer == donor)
+                return true;
+            if (!drawer.TryGetNetBody(out NetBody drawerNb) || !donor.TryGetNetBody(out NetBody donorNb))
+                return true;
+            if (drawerNb.plr == null || donorNb.plr == null || drawerNb.plr == donorNb.plr)
+                return true;
+            return ProfileConsent.May(drawerNb.plr, donorNb.plr, d => d.FeedBlood);
+        }
+
         static void Postfix(WaterContainerItem wat, Limb limb) {
             if (!Net.IsServer || wat == null) {
                 return;
@@ -3360,6 +3388,42 @@ internal class ItemSync : CasualtiesTogetherSingleton {
     }
 
 
+    // stock ThrowItem only reads the active hand. point that hand at the named item, then throw.
+    // a tool that already left the slot is dropped from the body and given the same shove.
+    static void ThrowNamedItem(Body body, Item item, float force) {
+        if (body == null || item == null)
+            return;
+        if (body.slots != null) {
+            int n = body.slots.Length < 2 ? body.slots.Length : 2;
+            for (int i = 0; i < n; i++) {
+                if (body.GetItem(i) != item)
+                    continue;
+                body.handSlot = i;
+                body.ThrowItem(force);
+                return;
+            }
+        }
+        if (item.transform.parent != null) {
+            Limb limb = item.transform.parent.GetComponentInParent<Limb>();
+            if (limb != null && limb.body == body) {
+                if (item.GetComponent<Wearable>() != null)
+                    body.DropWearable(item);
+                else
+                    body.DropItem(item);
+            }
+        }
+        if (item.rb == null || item.transform.parent != null)
+            return;
+        Vector2 dir = (Vector2)body.targetLookPos - (Vector2)body.transform.position;
+        if (dir.sqrMagnitude < 0.0001f)
+            dir = body.isRight ? Vector2.right : Vector2.left;
+        else
+            dir.Normalize();
+        item.rb.simulated = true;
+        item.rb.velocity = dir * Mathf.Lerp(5f, 15f, force) + (body.rb != null ? body.rb.velocity * 0.5f : Vector2.zero);
+        SimKeep.Arm(item.gameObject);
+    }
+
     [ServerReceiver((byte)NetmsgId.SERVER_ThrowItem)]
     static void ServerReceiver__ThrowItem(knetid clientId, LiteNetLib.Utils.NetDataReader reader) {
 
@@ -3378,22 +3442,17 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 
                 var person_is_host = Util.IsBodyLocal(body);
 
-                // assuming Throw will always be from handSlot
-                if (person_is_host || body.GetItem(body.handSlot) == isi.item) {
-                    force = Mathf.Clamp01(force);
+                force = Mathf.Clamp01(force);
+                // the hand slot can already have moved by the time this arrives. the thrown item is the one they named.
+                if (!person_is_host)
+                    ThrowNamedItem(body, isi.item, force);
+                isi.SetIgnoreTimeForRoundTrip(1);
 
-                    // in the hand is enough. a blank container note is byte 0, which also means not ready,
-                    // and that used to skip the drop while the thrower already let go locally.
-                    if (!person_is_host)
-                        body.ThrowItem(force);
+                if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(body.transform.position, $"S: ThrowItem {clientId} {isi} {force} ");
 
+                NetObjectRegistry.SafeNewGO(isi.go);
 
-                    if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(body.transform.position, $"S: ThrowItem {clientId} {isi} {force} ");
-
-                    NetObjectRegistry.SafeNewGO(isi.go);
-
-                    return;
-                }
+                return;
             }
             if (verbose) Plugin.log.LogWarning($"Server declines ThrowItem: {syncid} {isi}  {force} ");
         }

@@ -31,6 +31,8 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
     public Vector2_4byte_200 velocity;
 
+    public bool isRight;
+
 
     public void WritePiggyback(NetBody b) {
         is_piggyback = b.piggybacking_on != null;
@@ -61,6 +63,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         offHand = body.handSlot != 0;
 
         velocity = body.GetVelocity();
+        isRight = body.isRight;
 
         if (body.IsBodyLocal()) {
             if (Util.IsInWoundView() && !WoundView.view.body.IsBodyLocal()) {
@@ -102,7 +105,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
 
         if (Net.IsClient) {
-            if (is_piggyback) {
+            if (is_piggyback && !FriendThrow.StaleCarry(nb)) {
                 if (NetBody.TryGetNetBodyFromId(piggyback, out var target_nb) && target_nb != nb) {
                     nb.StartPiggyback(target_nb, false, true);
                 }
@@ -113,17 +116,15 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
                 nb.StopPiggyback();
             }
         } else {
-            if ((nb.piggybacking_on != null) != is_piggyback) {
-                if (nb.piggybacking_on != null) {
-                    // the carried client keeps reporting the ground spot until the pickup arrives.
-                    // interact range is 9 and the server accepts up to 1.75x that, so 5 was inside a normal pickup.
-                    bool fresh = Time.unscaledTime - nb.piggybackStartedUnscaled < 2f;
-                    if (!is_piggyback && !fresh && !KM.DistanceCheck(this.pos, nb.piggybacking_on.pos, 18f)) {
-                        if (log.verbose) log.warn($"{nb} is piggybacking but pos is too far, missed unpiggyback request?");// it does happen
-                        nb.StopPiggyback();
-                    }
-                }
+            if (nb.piggybacking_on != null && !is_piggyback) {
+                // a pickup's ground packet still says they are off. after that, being on the back is not a reason to stay.
+                bool fresh = Time.unscaledTime - nb.piggybackStartedUnscaled < 2f;
+                if (!fresh)
+                    nb.StopPiggyback();
             }
+            // the carrier's own packet says they are down. a stack used to ignore that and keep the next person glued.
+            if (!standing && !is_piggyback && nb.carrying_person != null)
+                nb.carrying_person.StopPiggyback();
             WritePiggyback(nb);
         }
 
@@ -140,6 +141,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         }
 
         body.targetLookPos = this.targetLookPos;
+        body.ApplyReplicatedFacing(isRight);
         body.crouching = this.crouching;
         // same tick or older than the hand toggle. that packet was built on the main hand.
         if (!nb.handSwitched || LiteEntitySystem.Utils.SequenceDiff(Tick, nb.handSwitchTick) > 0)

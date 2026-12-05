@@ -76,6 +76,9 @@ namespace Together {
             if (_open || self == null || other == null || self == other || self.plr == null || other.plr == null) {
                 return;
             }
+            if (!ProfileConsent.May(self.plr, other.plr, d => d.Pat)) {
+                return;
+            }
             if (!Pattable(self.body) || !Pattable(other.body) || Tied(self, other)) {
                 return;
             }

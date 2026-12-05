@@ -19,49 +19,15 @@ namespace Together {
         static DateTime _seen;
         static bool _ready;
 
-        const string LauncherBat =
-            "@echo off\r\n"
-            + "setlocal EnableExtensions\r\n"
-            + "cd /d \"%~dp0\"\r\n"
-            + "REM This folder is BepInEx\\plugins\\Together\\Dedicated. The game is four levels up.\r\n"
-            + "set \"ROOT=%~dp0..\\..\\..\\..\"\r\n"
-            + "set \"EXE=%ROOT%\\CasualtiesUnknown.exe\"\r\n"
-            + "set \"BOOT=%ROOT%\\CasualtiesUnknown_Data\\boot.config\"\r\n"
-            + "if exist \"%EXE%\" goto exe_ok\r\n"
-            + "echo Full game exe not found:\r\n"
-            + "echo %EXE%\r\n"
-            + "pause\r\n"
-            + "exit /b 1\r\n"
-            + "\r\n"
-            + ":exe_ok\r\n"
-            + "REM Drop the single-instance lock so the normal game can stay open beside this server.\r\n"
-            + "if not exist \"%BOOT%\" goto launch\r\n"
-            + "findstr /v /b /c:\"single-instance=\" \"%BOOT%\" > \"%BOOT%.tmp\"\r\n"
-            + "if exist \"%BOOT%.tmp\" move /y \"%BOOT%.tmp\" \"%BOOT%\" >nul\r\n"
-            + "\r\n"
-            + ":launch\r\n"
-            + "echo Starting the dedicated server.\r\n"
-            + "echo.\r\n"
-            + "echo Do not use the Steam shortcut. It only focuses this server.\r\n"
-            + "echo Start the game from this file instead:\r\n"
-            + "echo %EXE%\r\n"
-            + "echo.\r\n"
-            + "start \"CU Dedicated\" /D \"%ROOT%\" \"%EXE%\" -batchmode -logFile \"%~dp0dedicated.log\" --mp-startserver --mp-hoststeam public --mp-immidiate-start\r\n"
-            + "echo The server console will say what to type in the IP/port box.\r\n"
-            + "pause\r\n";
-
         public static string Folder => Path.Combine(BepInEx.Paths.PluginPath, "Together", "Dedicated");
 
-        // settings.json and the desktop launcher. Existing files are left alone.
+        // settings.json. An existing file is left alone.
         public static void EnsureFiles() {
             try {
                 Directory.CreateDirectory(Folder);
                 string settings = Path.Combine(Folder, "settings.json");
                 if (!File.Exists(settings))
                     File.WriteAllText(settings, Dump());
-                string bat = Path.Combine(Folder, "Start Dedicated.bat");
-                if (!File.Exists(bat))
-                    File.WriteAllText(bat, LauncherBat);
             } catch (Exception e) {
                 Plugin.log?.LogWarning("Dedicated folder was not prepared: " + e.Message);
             }

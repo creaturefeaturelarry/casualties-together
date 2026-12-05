@@ -21,6 +21,89 @@ namespace Together;
 
 
 
+// the bandage graphic is a local child of the limb. health packets only carry the slowdown.
+static class BandageWrap {
+    const string Mark = "BandageWrap";
+
+    internal static void Sync(Limb limb) {
+        if (limb == null)
+            return;
+        // stock leaves the wrap up for its own timer. a health packet from before the
+        // bandage often arrives after it, with a slowdown of 0, and used to delete the sprite.
+        if (limb.bandageSlowAmount <= 0.5f)
+            return;
+        Ensure(limb, null);
+    }
+
+    internal static void Show(Limb limb, string itemId) {
+        if (limb == null)
+            return;
+        Ensure(limb, string.IsNullOrEmpty(itemId) ? "bandage" : itemId);
+    }
+
+    static void Ensure(Limb limb, string itemId) {
+        Transform existing = Find(limb);
+        if (existing == null) {
+            (string path, Color tint, bool scaleLimb) wrap = Look(itemId);
+            Sprite sprite = Resources.Load<Sprite>(wrap.path);
+            if (sprite == null)
+                return;
+            limb.CreateTemporarySprite(sprite, 0f, wrap.tint, scaleLimb: wrap.scaleLimb);
+            existing = Find(limb);
+            if (existing != null)
+                existing.name = Mark;
+            return;
+        }
+        existing.name = Mark;
+        if (string.IsNullOrEmpty(itemId))
+            return;
+        SpriteRenderer renderer = existing.GetComponent<SpriteRenderer>();
+        if (renderer == null)
+            return;
+        (string path, Color tint, bool scaleLimb) known = Look(itemId);
+        Sprite replacement = Resources.Load<Sprite>(known.path);
+        if (replacement != null)
+            renderer.sprite = replacement;
+        renderer.color = known.tint;
+    }
+
+    static Transform Find(Limb limb) {
+        Transform root = limb.transform;
+        for (int i = 0; i < root.childCount; i++) {
+            Transform child = root.GetChild(i);
+            if (child.name == Mark || IsWrap(child))
+                return child;
+        }
+        return null;
+    }
+
+    static bool IsWrap(Transform child) {
+        if (child.name != "TempSprite")
+            return false;
+        SpriteRenderer renderer = child.GetComponent<SpriteRenderer>();
+        Sprite sprite = renderer != null ? renderer.sprite : null;
+        if (sprite == null)
+            return false;
+        string name = sprite.name;
+        return name == "bandageWrap" || name == "alginateWrap" || name == "musharmwrap" || name == "ashSprite";
+    }
+
+    static (string path, Color tint, bool scaleLimb) Look(string itemId) {
+        return itemId switch {
+            "bruisekit" => ("Special/bandageWrap", Color.green, true),
+            "rag" => ("Special/bandageWrap", new Color32(143, 126, 139, 255), true),
+            "sterilizedbandage" => ("Special/bandageWrap", new Color32(128, 128, 128, 255), true),
+            "plasticbandage" => ("Special/bandageWrap", new Color32(97, 150, 204, 255), true),
+            "analgesicgauze" => ("Special/alginateWrap", new Color32(158, 167, 194, 255), true),
+            "alginate" => ("Special/alginateWrap", Color.white, true),
+            "musharm" => ("Special/musharmwrap", Color.white, true),
+            "bulbskin" => ("Special/musharmwrap", Color.yellow, true),
+            "adhesivebandage" => ("Special/ashSprite", Color.white, false),
+            _ => ("Special/bandageWrap", Color.white, true),
+        };
+    }
+}
+
 public struct CharacterLimbHealthState : INetSerializeByMemcpy {
     Bitset8 pb1;
 
@@ -283,6 +366,7 @@ public struct CharacterLimbHealthState : INetSerializeByMemcpy {
         limb.pain = pain;
         limb.disinfectionTime = disinfectionTime;
         limb.bandageSlowAmount = bandageSlowAmount;
+        BandageWrap.Sync(limb);
     }
 
     static bool ProsthesisBendInProgress(Limb limb) {
@@ -2007,6 +2091,17 @@ public static class PlayerCamera_ApplyWoundItem_MultiplayerPatch {
                 //    return false;
                 //}
 
+                if (healer.TryGetNetBody(out NetBody healerNb) && otherbody.TryGetNetBody(out NetBody patientNb)
+                    && healerNb.plr != null && patientNb.plr != null && healerNb.plr != patientNb.plr) {
+                    ProfileConsent.ChoicePick pick = d => d.Topical;
+                    if (Item_DoAmputate_MultiplayerPatch.IsAmputateTool(item))
+                        pick = d => d.Amputate;
+                    else if (ProfileConsent.IsInjectItem(item))
+                        pick = d => d.Inject;
+                    if (!ProfileConsent.May(healerNb.plr, patientNb.plr, pick, alert: healer_is_me))
+                        return false;
+                }
+
                 if (MedicalSync.IsRefusingHelp(otherbody) && !item.Stats.ignoreDepression) {
                     if (healer_is_me) {
                         pc.DoAlert(Lang.Get("deny_refuse"));
@@ -3089,7 +3184,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                 reader.Get(out knetid who1);
                 reader.Get(out CharacterHealthPainkillerStateSyncPacket health1);
 
-                if (NetBody.TryGetNetBodyFromId(who, out var nb1)) {
+                if (NetBody.TryGetNetBodyFromId(who1, out var nb1)) {
                     health1.Apply(nb1.body);
                 }
             } else {
@@ -3236,6 +3331,8 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                     writer.Put(clientId);
                     writer.Put(targetlimb);
                     writer.Put(item_syncid);
+                    // the item can be spent before an observer reads the relay.
+                    writer.Put(WoundItemVisualId(isi.item));
 
                     if (log.verbose) log.l($"Server receives: PlayerCamera.ApplyWoundItem {healer.playerName} -> {targetlimb} si:{isi}  ");
 
@@ -3294,6 +3391,11 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
     }
 
+    static string WoundItemVisualId(Item item) {
+        // bulbskin only wraps while a use is left.
+        return item != null && item.id == "bulbskin" && item.condition <= 0f ? string.Empty : item != null ? item.id : string.Empty;
+    }
+
     [ClientReceiver((byte)NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay)]
     static void ClientReceiver__ApplyWoundItem_Relay(knetid _, LiteNetLib.Utils.NetDataReader reader) {
 
@@ -3301,21 +3403,18 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         reader.Get(out LimbNetId targetlimb);
         reader.Get(out knetid item_syncid);
 
-        if (
-            targetlimb.TryGetNetBodyAndLimb(out var target_nb, out var target_limb) &&
-            ScavPlayer.TryGetPlayerAndBodyFromClientId(who_clientId, out var healer, out var healer_body) &&
-            healer.IsLocal && // check if its not me, cuz on my screen ive already done it visually, even if im host it was still done server side
-            NetObjectRegistry.TryGetSyncInfo(item_syncid, out var si)
-        ) {
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = true;
-            PlayerCamera_ApplyWoundItem_MultiplayerPatch.ForceApplyWoundItem(healer_body, target_limb, si.item);
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = false;
+        // the healer and the host already ran the treatment. observers only need the wrap.
+        if (ScavPlayer.LocalPlayer != null && ScavPlayer.LocalPlayer.playerId == who_clientId)
+            return;
 
-#if !RELEASE
-            Plugin.log.LogInfo($"RECEIVED PlayerCamera.ApplyWoundItem_Relay {targetlimb} ");
-#endif
-        }
+        string itemId = null;
+        if (!reader.EndOfData)
+            itemId = reader.GetString();
+        else if (ItemSync.TryGetItemSyncInfo(item_syncid, out var si) && si.item != null)
+            itemId = WoundItemVisualId(si.item);
 
+        if (targetlimb.TryGetNetBodyAndLimbSafe(out NetBody wrapBody, out Limb limb) && limb != null)
+            BandageWrap.Show(limb, itemId);
     }
 
 

@@ -129,34 +129,37 @@ public static class UIServerBrowser {
         if (count <= 0) {
             return;
         }
-        if (_pingSampleIndex < count) {
-            _pingQuietSince = -1f;
-            _pingSampleAccum += Time.unscaledDeltaTime;
-            if (_pingSampleAccum < PingSampleInterval) {
-                return;
-            }
-            _pingSampleAccum = 0f;
 
-            // one new ConnectP2P probe per tick; walk the filtered list once
+        _pingSampleAccum += Time.unscaledDeltaTime;
+        if (_pingSampleAccum >= PingSampleInterval) {
+            _pingSampleAccum = 0f;
+            // keep walking / wrapping until a probe starts or nobody still needs one
             for (int attempt = 0; attempt < count; attempt++) {
-                if (_pingSampleIndex >= CurFilteredServerList.Count) {
-                    return;
-                }
+                if (_pingSampleIndex >= CurFilteredServerList.Count)
+                    _pingSampleIndex = 0;
                 NetPublicServerInfo info = CurFilteredServerList[_pingSampleIndex++];
+                if (!BrowserSteamPing.NeedsPing(info))
+                    continue;
                 if (BrowserSteamPing.TryBeginProbe(info)) {
-                    return;
+                    _pingQuietSince = -1f;
+                    break;
                 }
-                if (BrowserSteamPing.InFlightCount >= BrowserSteamPing.MaxConcurrent) {
-                    _pingSampleIndex = Math.Max(0, _pingSampleIndex - 1);
-                    return;
-                }
+                if (BrowserSteamPing.InFlightCount >= BrowserSteamPing.MaxConcurrent)
+                    break;
             }
-            return;
         }
 
         if (BrowserSteamPing.InFlightCount > 0) {
             _pingQuietSince = -1f;
             return;
+        }
+
+        // still waiting on lobbies inside the 10s retry budget
+        for (int i = 0; i < count; i++) {
+            if (BrowserSteamPing.NeedsPing(CurFilteredServerList[i])) {
+                _pingQuietSince = -1f;
+                return;
+            }
         }
 
         // lobby metadata often arrives a moment after the match list. probe those too, then stop.

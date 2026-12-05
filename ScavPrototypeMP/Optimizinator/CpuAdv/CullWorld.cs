@@ -31,6 +31,7 @@ internal static class CullWorld
 		internal bool InGrid;
 		internal long Cell;
 		internal bool BodyReady;
+		internal int BodyGen;
 	}
 
 	private static readonly List<Entry> Entries = new List<Entry>(512);
@@ -61,6 +62,8 @@ internal static class CullWorld
 	private static int _persistentSkipped;
 	private static float _catchUpUntil;
 	private static int _stamp;
+	private static int _unparkCursor;
+	private static float _unparkAt;
 	private static bool _hosting;
 	private static float _prop;
 	private static float _enemy;
@@ -229,10 +232,15 @@ internal static class CullWorld
 
 		Guards.Clear();
 		Rect2 cameraView = default;
+		Rect2 cameraProps = default;
 		if (camOk)
 		{
 			cameraView = ViewOf(cam, anchor);
-			Guards.Add(cameraView);
+			// The host wakes this player's props from the body and the reported camera size.
+			// Look-ahead and padding stay on the enemy window. Props used them too, so a client
+			// kept simulating a ring the host had already switched off.
+			cameraProps = _hosting ? cameraView : PropView(cam, anchor);
+			Guards.Add(cameraProps);
 		}
 		for (int i = 0; i < Others.Count; i++)
 		{
@@ -297,7 +305,8 @@ internal static class CullWorld
 		}
 
 		RefreshActiveInView(view);
-		ApplyObjects(view, nearBudget);
+		Rect2 propView = camOk && stamp == 0 ? cameraProps : view;
+		ApplyObjects(view, propView, nearBudget);
 		float reach = _enemy > _prop ? _enemy : _prop;
 		int turnedOff = SweepFar(view.Expand(reach), farBudget);
 		if (turnedOff == 0)
@@ -583,7 +592,7 @@ internal static class CullWorld
 		}
 	}
 
-	private static int ApplyObjects(Rect2 view, int budget)
+	private static int ApplyObjects(Rect2 view, Rect2 propView, int budget)
 	{
 		float reach = _enemy > _prop ? _enemy : _prop;
 		Collect(view.Expand(reach));
@@ -600,7 +609,7 @@ internal static class CullWorld
 			if (entry == null || entry.Go == null)
 				continue;
 			float wake = entry.Enemy ? _enemy : _prop;
-			bool want = Distance(entry, view) <= wake;
+			bool want = Distance(entry, entry.Enemy ? view : propView) <= wake;
 			if (!Flip(entry, want, ref budget))
 				continue;
 			if (want)
@@ -1098,6 +1107,35 @@ internal static class CullWorld
 		return cam.transform.position;
 	}
 
+	// the cull spends a small budget, so an object can stay inactive after it is back in the window.
+	internal static void UnparkInView()
+	{
+		if (!Net.IsRunning || Entries.Count == 0)
+			return;
+		float now = Time.unscaledTime;
+		if (now < _unparkAt)
+			return;
+		_unparkAt = now + 0.5f;
+		int budget = 8;
+		int n = Entries.Count;
+		for (int i = 0; i < n && budget > 0; i++)
+		{
+			if (_unparkCursor >= n)
+				_unparkCursor = 0;
+			Entry entry = Entries[_unparkCursor++];
+			if (entry == null || entry.Go == null || entry.Go.activeSelf)
+				continue;
+			if (!Covers(entry.Go.transform.position, entry.Enemy))
+				continue;
+			entry.Go.SetActive(true);
+			entry.Parked = false;
+			entry.OffAt = -1f;
+			entry.BodyReady = false;
+			BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
+			budget--;
+		}
+	}
+
 	internal static bool Covers(Vector2 pos, bool enemy)
 	{
 		EnsureCovers();
@@ -1138,8 +1176,10 @@ internal static class CullWorld
 		Camera cam = ViewCamera();
 		if (!HostWatch.IsDedicated() && cam != null && cam.orthographic)
 		{
-			Rect2 view = ViewOf(cam, Anchor(cam));
-			_coverProp.Add(view.Expand(prop));
+			Vector2 center = Anchor(cam);
+			Rect2 view = ViewOf(cam, center);
+			Rect2 props = HostWatch.IsHost() ? view : PropView(cam, center);
+			_coverProp.Add(props.Expand(prop));
 			_coverEnemy.Add(view.Expand(enemy));
 		}
 		for (int i = 0; i < Others.Count; i++)
@@ -1185,6 +1225,20 @@ internal static class CullWorld
 		float hx = half * Mathf.Max(0.01f, cam.aspect) + LookAhead;
 		float hy = half + LookAhead;
 		return new Rect2(center.x - hx, center.y - hy, center.x + hx, center.y + hy).Expand(ViewPad);
+	}
+
+	// Same rect the host builds for this player: body-centred camera half-extents.
+	// Floors match SyncStep.HalfExtents, which is what the host stores from the client's report.
+	private static Rect2 PropView(Camera cam, Vector2 center)
+	{
+		float half = cam.orthographicSize;
+		if (half < 1f)
+			half = 40f;
+		float aspect = cam.aspect;
+		if (aspect < 0.5f)
+			aspect = 21f / 9f;
+		float hx = half * aspect;
+		return new Rect2(center.x - hx, center.y - half, center.x + hx, center.y + half);
 	}
 
 	private static bool TryCamera(out Rect2 view)
@@ -1297,8 +1351,17 @@ internal static class CullWorld
 				budget--;
 				flipped = true;
 			}
+			// the window moved. a body that went static outside it has to be asked again,
+			// or a shade crawler stays a platform after the player walks onto it.
+			int gen = BuildingEntity_Update_MultiplayerPatch.WindowGeneration;
+			if (entry.BodyGen != gen)
+				entry.BodyReady = false;
 			if (!entry.BodyReady)
+			{
 				entry.BodyReady = BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
+				if (entry.BodyReady)
+					entry.BodyGen = gen;
+			}
 			return flipped;
 		}
 		if (Held(entry))

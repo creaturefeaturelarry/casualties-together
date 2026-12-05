@@ -277,8 +277,8 @@ public static class PlayerCamera_Update_MultiplayerPatch {
                     }
                 }
 
-                // dune: K attempts bite on hovered player (consent skipped if they are unconscious)
-                if (Input.GetKeyDown(KeyCode.K)) {
+                // dune bite. consent is skipped when the target cannot answer.
+                if (Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.dunebite))) {
                     NetBody.TryDuneKeybindBite();
                 }
 
@@ -562,7 +562,8 @@ public static class PlayerCamera_SetTimeScale_MultiplayerPatch {
             }
 
             // together-sleep owns timescale; don't let DisableTimeManipulation snap it back to 1
-            bool lobbySleeping = ServerMain.CheckIfEveryoneIsSleeping() && !Multiplayer.rules.DisableSleep;
+            // CheckIfEveryoneIsSleeping already honors profile Sleep (Disabled sits out; Enabled opts in).
+            bool lobbySleeping = ServerMain.CheckIfEveryoneIsSleeping();
             if (lobbySleeping) {
                 num = ServerMain.SleepEnergySpeedMult;
             }

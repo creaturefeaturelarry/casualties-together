@@ -26,7 +26,10 @@ public static class MpGamemodesMenu {
     public static IEnumerator Install(PreRunScript menu) {
         if (_installed || menu == null)
             yield break;
-        for (int i = 0; i < 8; i++) {
+        // the two-instance launcher moves each window onto its monitor after startup.
+        // measuring before that move, or in desktop coordinates, throws the row off the second screen.
+        float until = Time.unscaledTime + 8f;
+        while (Time.unscaledTime < until) {
             yield return null;
             if (menu == null)
                 yield break;
@@ -84,6 +87,12 @@ public static class MpGamemodesMenu {
         RectTransform resumeRt = resume.GetComponent<RectTransform>();
         if (nextRt.parent != resumeRt.parent)
             return false;
+        if (nextRt.rect.width < 4f || resumeRt.rect.width < 4f || ((RectTransform)nextRt.parent).rect.width < 4f)
+            return false;
+        if (nextRt.parent.Find("MpGamemodes") != null) {
+            _installed = true;
+            return true;
+        }
 
         Button column = UnityEngine.Object.Instantiate(next, nextRt.parent);
         column.name = "MpGamemodes";
@@ -95,6 +104,7 @@ public static class MpGamemodesMenu {
 
         LayoutThree(nextRt, resumeRt, column.GetComponent<RectTransform>());
         _installed = true;
+        Plugin.log.LogInfo("MP Gamemodes column added.");
         return true;
     }
 
@@ -142,19 +152,12 @@ public static class MpGamemodesMenu {
     }
 
     static void Span(RectTransform rect, out float x0, out float x1, out float y0, out float y1) {
-        var corners = new Vector3[4];
-        rect.GetWorldCorners(corners);
-        x0 = float.PositiveInfinity;
-        x1 = float.NegativeInfinity;
-        y0 = float.PositiveInfinity;
-        y1 = float.NegativeInfinity;
-        for (int i = 0; i < 4; i++) {
-            Vector3 local = rect.parent.InverseTransformPoint(corners[i]);
-            x0 = Mathf.Min(x0, local.x);
-            x1 = Mathf.Max(x1, local.x);
-            y0 = Mathf.Min(y0, local.y);
-            y1 = Mathf.Max(y1, local.y);
-        }
+        Rect local = rect.rect;
+        Vector3 at = rect.localPosition;
+        x0 = at.x + local.xMin;
+        x1 = at.x + local.xMax;
+        y0 = at.y + local.yMin;
+        y1 = at.y + local.yMax;
     }
 
     static void Place(RectTransform rect, float x0, float y0, float x1, float y1) {
@@ -163,8 +166,8 @@ public static class MpGamemodesMenu {
         rect.anchorMax = new Vector2(0.5f, 0.5f);
         rect.pivot = new Vector2(0.5f, 0.5f);
         Vector2 center = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
-        rect.sizeDelta = new Vector2(x1 - x0, y1 - y0);
-        rect.anchoredPosition = center - parent.rect.center;
+        rect.sizeDelta = new Vector2(Mathf.Abs(x1 - x0), Mathf.Abs(y1 - y0));
+        rect.anchoredPosition = center + Vector2.Scale(parent.rect.size, parent.pivot - new Vector2(0.5f, 0.5f));
     }
 
     static void Choose(string name) {

@@ -872,6 +872,10 @@ public class ServerMain : MonoBehaviour {
             if (!item.Key.alive) {
                 continue;
             }
+            // profile Sleep=Disabled sits out of together-sleep.
+            if (item.Value != null && !ProfileConsent.SleepAllowed(item.Value)) {
+                continue;
+            }
             any = true;
             // KO drops consciousness without setting sleeping. only a real sleep counts.
             if (!item.Key.sleeping) {
@@ -1197,6 +1201,7 @@ public class ServerMain : MonoBehaviour {
             _real_AllPlayersExceptHost.Remove(plr);
         };
 
+        ProfileConsent.RegisterNet();
         Multiplayer.RegisterCustomServerReceiver("CustomCommand", RunClientCustomCommand);
         LayerExitWhenHostDead.Register();
 
@@ -1703,10 +1708,7 @@ public class ServerMain : MonoBehaviour {
 
         if (Util.IsWorldGenerated() && ScavPlayer.TryGetPlayerAndNetBodyFromClientId(clientId, out var plr, out var plrbody)) {
 
-            if (
-                plr.IsConscious() &&
-                plr.netBody.piggybacking_on != null
-            ) {
+            if (plr.netBody.piggybacking_on != null) {
 
                 if (DebugHelp._DEV_VISUALISE_NET_EVENTS)
                     DebugHelp.OnNetEvent(
@@ -1823,7 +1825,6 @@ public class ServerMain : MonoBehaviour {
         if (
             Util.IsWorldGenerated() &&
             ScavPlayer.TryGetPlayerAndBodyFromClientId(clientId, out var plr, out var body) &&
-            plr.IsConscious() &&
             plr.netBody.carrying_person != null
         ) {
             var sci2 = plr.netBody.carrying_person;

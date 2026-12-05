@@ -1474,6 +1474,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
         GoBackToMainMenuIfImClientAndInGame();
 
         WorldMP.RunUnchippedLock.Clear();
+        WorldMP.AbortClientWorldgenWait = false;
+        ClientMain.DropStartAfterHostMenuUntil = 0f;
         Net.ShutdownReset();
     }
 
@@ -1481,6 +1483,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
         UIInGame.StopSpectatorMode();
 
         WorldMP.RunUnchippedLock.Clear();
+        WorldMP.AbortClientWorldgenWait = false;
+        ClientMain.DropStartAfterHostMenuUntil = 0f;
         Net.ShutdownReset();
     }
 

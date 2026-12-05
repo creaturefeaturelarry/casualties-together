@@ -101,6 +101,7 @@ public class TrustList : CasualtiesTogetherSingleton {
         } catch (Exception e) {
             Debug.LogError("TrustList Save failed: " + e);
         }
+        ProfileConsent.PublishLocal();
     }
 
     private void Load() {

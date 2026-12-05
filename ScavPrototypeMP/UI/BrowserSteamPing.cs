@@ -8,10 +8,12 @@ namespace Together;
 // real RTT via short-lived SteamNetworkingSockets ConnectP2P on a dedicated virtual port.
 // hosts listen on VirtualPort and accept. the browser reads m_nPing, then closes.
 // closing on connect drops the measurement, so the host stays up until the browser is done.
+// each lobby keeps retrying until a real ping lands or OverallBudgetSeconds elapses.
 internal static class BrowserSteamPing {
     public const int VirtualPort = 13;
     public const int MaxConcurrent = 6;
-    const float ProbeTimeoutSeconds = 4f;
+    const float ProbeTimeoutSeconds = 3.5f;
+    public const float OverallBudgetSeconds = 10f;
 
     public static HSteamListenSocket HostListen = HSteamListenSocket.Invalid;
 
@@ -19,6 +21,8 @@ internal static class BrowserSteamPing {
     static readonly SteamNetworkingConfigValue_t[] EmptyOptions = Array.Empty<SteamNetworkingConfigValue_t>();
     static readonly Dictionary<HSteamNetConnection, Probe> Probes = new Dictionary<HSteamNetConnection, Probe>();
     static readonly HashSet<ulong> InFlightOwners = new HashSet<ulong>();
+    // first ConnectP2P attempt per lobby owner; used for the 10s retry budget
+    static readonly Dictionary<ulong, float> FirstAttemptAt = new Dictionary<ulong, float>();
 
     sealed class Probe {
         public NetPublicServerInfo Info;
@@ -95,8 +99,34 @@ internal static class BrowserSteamPing {
         return desc.IndexOf("vport " + VirtualPort, StringComparison.Ordinal) >= 0;
     }
 
+    public static bool NeedsPing(NetPublicServerInfo info) {
+        if (info == null || info.steam_lobby_info == null || info.HasPing)
+            return false;
+        CSteamID owner = info.steam_lobby_info.ownerID;
+        if (!owner.IsValid() || owner.GetEAccountType() != EAccountType.k_EAccountTypeIndividual)
+            return false;
+        ulong ownerId = owner.m_SteamID;
+        if (ownerId == 0)
+            return false;
+        if (KSteam.GetLocalUserSteamID().m_SteamID == ownerId) {
+            info.pingMs = 0;
+            return false;
+        }
+        return !IsExhausted(ownerId);
+    }
+
+    public static bool IsExhausted(ulong ownerId) {
+        if (ownerId == 0 || !FirstAttemptAt.TryGetValue(ownerId, out float started))
+            return false;
+        return Time.realtimeSinceStartup - started >= OverallBudgetSeconds;
+    }
+
+    // true only when a new ConnectP2P probe was started (not for already-done / exhausted).
     public static bool TryBeginProbe(NetPublicServerInfo info) {
         if (info == null || info.steam_lobby_info == null || !KSteam.Loaded) {
+            return false;
+        }
+        if (!NeedsPing(info)) {
             return false;
         }
         if (Probes.Count >= MaxConcurrent) {
@@ -104,19 +134,9 @@ internal static class BrowserSteamPing {
         }
 
         CSteamID owner = info.steam_lobby_info.ownerID;
-        if (!owner.IsValid() || owner.GetEAccountType() != EAccountType.k_EAccountTypeIndividual) {
-            return false;
-        }
         ulong ownerId = owner.m_SteamID;
-        if (ownerId == 0 || InFlightOwners.Contains(ownerId)) {
+        if (InFlightOwners.Contains(ownerId)) {
             return false;
-        }
-        if (KSteam.GetLocalUserSteamID().m_SteamID == ownerId) {
-            info.pingMs = 0;
-            return true;
-        }
-        if (info.HasPing) {
-            return true;
         }
 
         EnsureCallbacks();
@@ -129,11 +149,15 @@ internal static class BrowserSteamPing {
             return false;
         }
 
+        float now = Time.realtimeSinceStartup;
+        if (!FirstAttemptAt.ContainsKey(ownerId))
+            FirstAttemptAt[ownerId] = now;
+
         Probe probe = new Probe {
             Info = info,
             OwnerId = ownerId,
             Conn = conn,
-            StartedAt = Time.realtimeSinceStartup,
+            StartedAt = now,
         };
         Probes[conn] = probe;
         InFlightOwners.Add(ownerId);
@@ -178,6 +202,7 @@ internal static class BrowserSteamPing {
         for (int i = 0; i < keys.Count; i++) {
             FinishProbe(keys[i], keepPing: false);
         }
+        FirstAttemptAt.Clear();
     }
 
     static void TryReadPing(Probe probe) {

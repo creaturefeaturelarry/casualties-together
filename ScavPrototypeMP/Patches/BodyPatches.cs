@@ -10,6 +10,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Text;
 using Unity.VisualScripting;
 using UnityEngine;
@@ -1100,10 +1101,9 @@ namespace Together {
         public static bool force = false;
         public static void Postfix(Body __instance, ref bool __result) {
             if (Net.IsRunning && !force) {
-                if (Multiplayer.rules.DisableSleep) {
-                    __result = false;
-                }
                 if (Util.IsBodyLocal(__instance)) {
+                    if (!ProfileConsent.SleepAllowed(ScavPlayer.LocalPlayer))
+                        __result = false;
                 } else {
                     __result = true;
                 }
@@ -1538,12 +1538,19 @@ namespace Together {
     // median pull flips sign while unconscious so the lobby trends together.
     // solo sleep ramps to 3x over SoloSleepBonusRampSeconds.
     // together sleep is timescale, applied in ServerMain.HandleSleepUpdate.
-    // riding on someone is scored Okay in Body_HandleGroundedState_PiggySleep.
+    // riding on someone is scored Okay in PiggybackSleep, before HandleBody reads curSleep.
     [HarmonyPatch(typeof(Body), "HandleBody")]
     static class Body_HandleBody_MpSleepSpeed {
         static void Prefix(Body __instance, out float __state) {
             __state = __instance.sleepCycleSpeed;
-            if (!Net.IsRunning || __instance == null || !__instance.alive || !__instance.TryGetNetBody(out NetBody nb) || !nb.IsPlayer) {
+            if (!Net.IsRunning || __instance == null || !__instance.alive || !__instance.TryGetNetBody(out NetBody nb)) {
+                if (__instance != null)
+                    PiggybackSleep.RestoreSurface(__instance);
+                return;
+            }
+            // HandleBody reads curSleep before this frame's ground check.
+            PiggybackSleep.UpdateRider(nb);
+            if (!nb.IsPlayer) {
                 return;
             }
 
@@ -1556,7 +1563,7 @@ namespace Together {
                 mult *= Mathf.Clamp(1f + offset, 0.01f, 3f);
             }
 
-            if (!Multiplayer.rules.DisableSleep && __instance.sleeping && !__instance.conscious && !ServerMain.CheckIfEveryoneIsSleeping()) {
+            if (ProfileConsent.SleepAllowed(nb.plr) && __instance.sleeping && !__instance.conscious && !ServerMain.CheckIfEveryoneIsSleeping()) {
                 float ramp = 0f;
                 if (nb.soloSleepBonusStart >= 0f) {
                     ramp = Mathf.Clamp01((Time.realtimeSinceStartup - nb.soloSleepBonusStart) / ServerMain.SoloSleepBonusRampSeconds);
@@ -1576,16 +1583,73 @@ namespace Together {
         }
     }
 
-    // ragdoll ground check scores the floor under a rider. a piggyback is a fine place to sleep.
-    [HarmonyPatch(typeof(Body), "HandleGroundedState")]
-    static class Body_HandleGroundedState_PiggySleep {
-        static void Postfix(Body __instance) {
-            if (!Net.IsRunning || __instance == null || !__instance.alive) {
+    // a carried body sleeps at Okay. the floor under the carrier is remembered and put back on release,
+    // including a release in midair, where the ground check does not write a new score.
+    [HarmonyPatch]
+    static class PiggybackSleep {
+        sealed class Surface {
+            public Body.SleepQuality quality;
+        }
+        static readonly ConditionalWeakTable<Body, Surface> surfaces = new ConditionalWeakTable<Body, Surface>();
+
+        internal static void UpdateRider(NetBody nb) {
+            Body body = nb != null ? nb.body : null;
+            if (body == null)
+                return;
+            if (!nb.IsPiggybacking()) {
+                RestoreSurface(body);
                 return;
             }
-            if (__instance.TryGetNetBody(out NetBody nb) && nb.piggybacking_on != null) {
+            surfaces.GetValue(body, b => new Surface { quality = b.curSleep });
+            body.curSleep = Body.SleepQuality.Okay;
+        }
+
+        internal static void RestoreSurface(Body body) {
+            if (body != null && surfaces.TryGetValue(body, out Surface surface)) {
+                body.curSleep = surface.quality;
+                surfaces.Remove(body);
+            }
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(NetBody), nameof(NetBody.StartPiggyback))]
+        static void OnPickup(NetBody __instance, bool __result) {
+            if (__result && Net.IsRunning && __instance.body != null && __instance.body.alive)
+                UpdateRider(__instance);
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(NetBody), nameof(NetBody.StopPiggyback))]
+        static void OnRelease(NetBody __instance, bool __result) {
+            if (__result && __instance.body != null)
+                RestoreSurface(__instance.body);
+        }
+
+        [HarmonyPrefix]
+        [HarmonyPriority(Priority.First)]
+        [HarmonyPatch(typeof(Body), "HandleGroundedState")]
+        static void BeforeGround(Body __instance) {
+            if (surfaces.TryGetValue(__instance, out Surface surface))
+                __instance.curSleep = surface.quality;
+        }
+
+        [HarmonyPostfix]
+        [HarmonyPatch(typeof(Body), "HandleGroundedState")]
+        static void AfterGround(Body __instance) {
+            if (surfaces.TryGetValue(__instance, out Surface surface)) {
+                surface.quality = __instance.curSleep;
                 __instance.curSleep = Body.SleepQuality.Okay;
             }
+        }
+    }
+
+    // remote players take facing from the owner. stock turns them again from the cursor, which mirrors the torso.
+    [HarmonyPatch(typeof(Body), nameof(Body.SwitchDir))]
+    static class Body_SwitchDir_OwnerFacing {
+        static bool Prefix(Body __instance) {
+            if (Util.AllowSwitchDir || !Net.IsRunning || __instance.IsBodyLocal())
+                return true;
+            return !__instance.TryGetNetBody(out NetBody nb) || !nb.IsPlayer;
         }
     }
 

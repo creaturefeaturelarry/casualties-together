@@ -233,15 +233,63 @@ public static class CharacterSpawn {
         want = ClampChar(want);
         plr.selectedCharacter = (byte)want;
         PreRunScript.characterSelected = want;
-        if (plr.body != null && plr.body.charType == want) {
+        if (plr.body == null) {
+            return;
+        }
+        if (plr.body.charType == want) {
             ItemSync.RefreshWearableSpeciesSprites(plr.body);
             if (plr.body.talker != null) {
                 TalkerSpeciesFont.Apply(plr.body.talker);
             }
             return;
         }
-        RebuildBodyMesh(plr, want, dropInventory: true);
+        // the synced species never rebuilt this mesh, so charType stayed Experiment
+        // and the wound panel kept looking up Exp skins.
+        Body oldBody = plr.body;
+        bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
+        SyncBody live = plr.netBody != null ? plr.netBody.syncBody : sb;
+        Vector2 pos = oldBody.transform.position;
+        NetBody old = plr.netBody;
+        Together.log.warn($"[Species] rebuild \"{plr.playerName}\" {oldBody.charType}->{want}");
+        GameObject parked = ParkGear(oldBody);
+        plr.body = null;
+        if (old != null) {
+            NetBody.DetachForMeshRebuild(old);
+            DestroyMeshKeepPlayer(old);
+        }
+        NetBody.CreateNewPlayerCharacter(plr, live);
+        if (plr.netBody != null) {
+            plr.netBody.SetBodyPosition(pos);
+            if (plr.body != null) {
+                plr.body.charType = want;
+                RestoreGear(plr.body, parked);
+                ItemSync.RefreshWearableSpeciesSprites(plr.body);
+                if (plr.body.talker != null) {
+                    TalkerSpeciesFont.Apply(plr.body.talker);
+                }
+            } else if (parked != null) {
+                UnityEngine.Object.Destroy(parked);
+            }
+        } else if (parked != null) {
+            UnityEngine.Object.Destroy(parked);
+        }
         RebindLocalCamera(plr);
+        // folder follows the new charType. do this before the panel asks for dune head names.
+        MpBody.AdoptLocalBody();
+        SpriteReplacerPlugin.SyncSpeciesCache();
+        if (viewing && plr.body != null) {
+            PlayerCamera_ToggleWoundView_MultiplayerPatch.WoundView_SetTargetBody(plr.body);
+        }
+    }
+
+    static void DestroyMeshKeepPlayer(NetBody npc) {
+        if (npc == null) {
+            return;
+        }
+        GameObject root = npc.transform.parent != null
+            ? npc.transform.parent.gameObject
+            : npc.gameObject;
+        UnityEngine.Object.Destroy(root);
     }
 
     static void RebuildBodyMesh(ScavPlayer plr, int want, bool dropInventory) {
@@ -301,6 +349,8 @@ public static class CharacterSpawn {
         if (plr.body.charType == want) {
             return;
         }
+        Body oldBody = plr.body;
+        bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
         SyncBody sb = plr.netBody != null ? plr.netBody.syncBody : null;
         Vector2 pos = plr.body.transform.position;
         NetBody old = plr.netBody;
@@ -331,6 +381,14 @@ public static class CharacterSpawn {
             EnsureBodySpecies(plr.body);
         } else if (parked != null) {
             UnityEngine.Object.Destroy(parked);
+        }
+        if (plr.IsLocal) {
+            RebindLocalCamera(plr);
+            MpBody.AdoptLocalBody();
+            SpriteReplacerPlugin.SyncSpeciesCache();
+        }
+        if (viewing && plr.body != null) {
+            PlayerCamera_ToggleWoundView_MultiplayerPatch.WoundView_SetTargetBody(plr.body);
         }
     }
 

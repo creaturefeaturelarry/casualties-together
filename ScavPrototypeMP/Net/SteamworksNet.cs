@@ -757,6 +757,7 @@ namespace Together {
         public const string LOBBYDATAKEY_MODS = _LOBBYDATAKEYPREFIX + "MODS";
         public const string LOBBYDATAKEY_LANGUAGE = _LOBBYDATAKEYPREFIX + "LANGUAGE";
         public const string LOBBYDATAKEY_CONNECT_TIMEOUT = _LOBBYDATAKEYPREFIX + "CONNECTTIMEOUT";
+        public const string LOBBYDATAKEY_PUBLIC = GlobalBanList.LobbyDataKeyPublic;
         static string GetMyModListAsString() {
             return String.Join(":", Multiplayer.GetModGUIDs().Select(x => x.Replace(":", "")));
         }
@@ -764,7 +765,8 @@ namespace Together {
         public static void Server_UpdateLobbyData() {
             Net.MyServerInfo.SetValues();
             CURRENT_LOBBY.locked = Net.MyServerInfo.haspassword;
-            if (KSteam.NumToLobbyType(UIMainMenu._STEAM_CHOSEN_LOBBYTYPE) != ELobbyType.k_ELobbyTypePublic) {
+            bool isPublic = KSteam.NumToLobbyType(UIMainMenu._STEAM_CHOSEN_LOBBYTYPE) == ELobbyType.k_ELobbyTypePublic;
+            if (!isPublic) {
                 CURRENT_LOBBY.locked = true;
             }
 
@@ -790,6 +792,7 @@ namespace Together {
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_LANGUAGE, Locale.currentLangName);
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_CONNECT_TIMEOUT, TransportSteamworks.LobbyTimeoutMs().ToString());
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_MODS, GetMyModListAsString());
+            SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_PUBLIC, isPublic ? "1" : "0");
 
             SteamMatchmaking.SetLobbyData(LobbyId, "bucket", bucket.ToString());
 
@@ -1236,6 +1239,8 @@ namespace Together {
 
                 IS_IN_LOBBY = true;
 
+                if (Net.IsClient && GlobalBanList.TryLeaveIfBannedPublicHost())
+                    return;
 
 #if TESTING
                 Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("steam_onlobbyenter_id"), LobbyId));
@@ -1299,6 +1304,8 @@ namespace Together {
             UpdateLobbyInfo(lobbyId, ref CURRENT_LOBBY);
             CURRENT_LOBBY.ownerID = ooo;
 
+            if (Net.IsClient)
+                GlobalBanList.TryLeaveIfBannedPublicHost();
         }
 
 
@@ -1352,6 +1359,10 @@ namespace Together {
                     } else {
                         if (tsteam.i_am_owner_of_this_lobby && BanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, "<key:steam_banned>");
+                            tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
+                        } else if (tsteam.i_am_owner_of_this_lobby && GlobalBanList.IsHostPublicLobby()
+                            && GlobalBanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
+                            tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, GlobalBanList.KickReasonKey);
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
                         } else {
                             SteamFriends.RequestUserInformation((CSteamID)pCallback.m_ulSteamIDUserChanged, true);
@@ -2506,6 +2517,18 @@ namespace Together {
                 return false;
             }
 
+            if (lobbyType == ELobbyType.k_ELobbyTypePublic) {
+                // ensure list is present before Public create (fail-closed if never loaded)
+                try {
+                    GlobalBanList.RefreshAsync().GetAwaiter().GetResult();
+                } catch (Exception) { }
+                if (!GlobalBanList.MayHostPublic(out string denyKey)) {
+                    Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get(denyKey));
+                    Util.PlayUISound(PlayerCamera.UISoundType.Deny);
+                    return false;
+                }
+            }
+
             if (!Net.VerifyMyServerName()) {
                 if (!NsfwContentFilter.LastCreateWasRejected) {
                     Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get("net_invalid_server_name"));
@@ -2808,6 +2831,9 @@ namespace Together {
                 } else if (BanList.IsBanned(steamID)) {
                     validated = false;
                     reject_reason = "Banned";
+                } else if (GlobalBanList.IsHostPublicLobby() && GlobalBanList.IsBanned(steamID)) {
+                    validated = false;
+                    reject_reason = GlobalBanList.KickReasonKey;
                 }
             }
             if (!validated) {

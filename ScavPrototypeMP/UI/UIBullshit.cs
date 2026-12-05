@@ -1581,7 +1581,8 @@ namespace Together {
                     ScavPlayer me = ScavPlayer.LocalPlayer;
 
                     NetBody mine = (me != null && me.body != null) ? me.netBody : null;
-                    if (!Util.IsInWoundView() && me != null && me.body != null && me.body.conscious && mine != null) {
+                    bool carryLinked = mine != null && (mine.piggybacking_on != null || mine.carrying_person != null);
+                    if (!Util.IsInWoundView() && me != null && me.body != null && mine != null && (me.body.conscious || carryLinked)) {
                         float pgbkbutton_hght = 80 * uisc;
                         NetBody riding = mine.piggybacking_on;
                         NetBody carried = mine.carrying_person;

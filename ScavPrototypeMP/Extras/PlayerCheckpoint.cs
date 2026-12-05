@@ -22,6 +22,8 @@ public static class PlayerCheckpoint {
     static readonly Dictionary<string, string> _species = new Dictionary<string, string>();
     static readonly Dictionary<string, int> _speciesSlot = new Dictionary<string, int>();
     static readonly Dictionary<string, bool> _chip = new Dictionary<string, bool>();
+    // recipe.INT = 0 is the blueprint grant. the table is global and a rejoin builds a fresh one.
+    static readonly HashSet<int> _blueprints = new HashSet<int>();
 
     public static void Tick() {
         if (_writing || !Net.IsServer || !Util.IsWorldGenerated())
@@ -77,15 +79,15 @@ public static class PlayerCheckpoint {
     public static void WriteOne(ScavPlayer plr, bool nextLayer) {
         if (SavesystemPatch.PreserveSave)
             return;
-        if (_writing || plr == null || plr.body == null || PlayerCamera.main == null)
+        if (_writing || plr == null || plr.body == null)
             return;
         if (!Net.IsServer)
             return;
 
         _writing = true;
         var previousPath = SavesystemPatch.savedatapathreplacement;
+        var folder = Folder(plr);
         try {
-            var folder = Folder(plr);
             Directory.CreateDirectory(folder);
             // read before WriteForced replaces the file
             TryReadSpecies(plr.GetPersistentId(), out string keepSpecies, out int keepSlot);
@@ -95,12 +97,13 @@ public static class PlayerCheckpoint {
                 StoreCurrentBiome(folder, WorldGeneration.world.biomeDepth);
             if (!string.IsNullOrEmpty(keepSpecies))
                 StampSpecies(folder, keepSpecies, keepSlot);
-            RememberChip(plr.GetPersistentId(), plr.unchipped);
-            if (plr.IsLocal)
-                CopyHostFlag(folder);
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.WriteOne {plr}\n{e}");
         } finally {
+            // biome and species rewrites replace the file. the chip is written after those, even if one of them threw.
+            RememberChip(plr.GetPersistentId(), plr.unchipped);
+            if (plr.IsLocal)
+                CopyHostFlag(folder);
             SavesystemPatch.savedatapathreplacement = previousPath;
             _writing = false;
         }
@@ -155,6 +158,7 @@ public static class PlayerCheckpoint {
                 plr.ServerPlayerState.loaded_save = true;
                 plr.ServerPlayerState.did_give_spawn_location_from_a_save = false;
             }
+            HarvestZeroIntRecipes();
             return true;
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.TryLoadBodyOnly {plr}\n{e}");
@@ -162,6 +166,7 @@ public static class PlayerCheckpoint {
         } finally {
             EndGearCapture(plr);
             snap.Restore();
+            ApplyBlueprints();
             ApplyLocalCraftMarkers();
             SaveSystem_HasSave_MultiplayerPatch.force = false;
             SavesystemPatch.savedatapathreplacement = previousPath;
@@ -233,6 +238,17 @@ public static class PlayerCheckpoint {
             return;
         _chip[persistentId] = unchipped;
         StampChip(Path.Combine(SavesystemPatch.SessionSaveFolder, persistentId), unchipped);
+    }
+
+    public static void RestoreChip(ScavPlayer plr) {
+        if (plr == null || !TryRecallChip(plr.GetPersistentId(), out bool chip))
+            return;
+        WorldMP.RunUnchippedLock.ApplyingSynced = true;
+        try {
+            plr.SetUnchipped(chip);
+        } finally {
+            WorldMP.RunUnchippedLock.ApplyingSynced = false;
+        }
     }
 
     public static bool TryRecallChip(string persistentId, out bool unchipped) {
@@ -439,6 +455,81 @@ public static class PlayerCheckpoint {
         File.WriteAllBytes(path, SaveSystem.Zip(root.ToString(Newtonsoft.Json.Formatting.None)));
     }
 
+    public static void ClearBlueprints() {
+        _blueprints.Clear();
+    }
+
+    public static void NoteBlueprint(int index) {
+        if (index < 0 || Recipes.recipes == null || index >= Recipes.recipes.Count)
+            return;
+        _blueprints.Add(index);
+        Recipe recipe = Recipes.recipes[index];
+        if (recipe != null)
+            recipe.INT = 0;
+    }
+
+    // a save from before this list still has the granted INT inside save.sv.
+    public static void HarvestZeroIntRecipes() {
+        if (Recipes.recipes == null)
+            return;
+        for (int i = 0; i < Recipes.recipes.Count; i++) {
+            Recipe recipe = Recipes.recipes[i];
+            if (recipe != null && recipe.INT == 0)
+                _blueprints.Add(i);
+        }
+    }
+
+    public static void ApplyBlueprints() {
+        if (Recipes.recipes == null)
+            return;
+        foreach (int index in _blueprints) {
+            if (index < 0 || index >= Recipes.recipes.Count)
+                continue;
+            Recipe recipe = Recipes.recipes[index];
+            if (recipe != null)
+                recipe.INT = 0;
+        }
+    }
+
+    public static void WriteBlueprintList(IDictionary<string, object> dict) {
+        if (dict == null)
+            return;
+        var list = new List<int>(_blueprints.Count);
+        foreach (int index in _blueprints)
+            list.Add(index);
+        dict["BLUEPRINTS"] = list;
+    }
+
+    public static void ReadBlueprintList(JObject root) {
+        if (root == null || root["BLUEPRINTS"] is not JArray arr)
+            return;
+        for (int i = 0; i < arr.Count; i++) {
+            if (arr[i] == null || arr[i].Type != JTokenType.Integer)
+                continue;
+            _blueprints.Add(arr[i].Value<int>());
+        }
+        ApplyBlueprints();
+    }
+
+    public static void SendBlueprints(System.Collections.Generic.IEnumerable<knetid> clients, bool alert, int alertIndex) {
+        if (!Net.IsServer || clients == null)
+            return;
+        var targets = new List<knetid>();
+        foreach (knetid id in clients) {
+            if (!targets.Contains(id))
+                targets.Add(id);
+        }
+        if (targets.Count == 0)
+            return;
+        var writer = Net.CreateWriter(NetmsgId.CLIENT_BlueprintThing);
+        writer.Put((ushort)_blueprints.Count);
+        foreach (int index in _blueprints)
+            writer.Put((ushort)index);
+        writer.Put(alert);
+        writer.Put((ushort)(alertIndex < 0 ? 0 : alertIndex));
+        Net.Server_SendToClients(DeliveryMethod.ReliableOrdered, writer, clientIds: targets);
+    }
+
     public static void WriteRules(bool midlevel) {
         try {
             if (WoundView.view == null || WoundView.view.cInfo == null || WoundView.view.cInfo.Length < 3)
@@ -453,6 +544,7 @@ public static class PlayerCheckpoint {
             dict["RULES"] = Multiplayer.rules;
             dict["MODIFIER"] = midlevel ? (WorldMP.GetLayerModifier()?.modifierIndex ?? -1) : -1;
             dict["PLRPOS"] = new Dictionary<string, (float, float)>();
+            WriteBlueprintList(dict);
             var text = Newtonsoft.Json.JsonConvert.SerializeObject(dict, Newtonsoft.Json.Formatting.Indented);
             File.WriteAllText(Path.Combine(SavesystemPatch.SessionSaveFolder, SavesystemPatch.mpsaveheaderfile), text);
         } catch (Exception e) {

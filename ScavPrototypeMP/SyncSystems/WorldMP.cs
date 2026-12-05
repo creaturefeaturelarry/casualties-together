@@ -74,6 +74,9 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
     public static event Action OnWorldgenFinish;
 
+    // host told this client to leave. the spawn wait must not sit there after that.
+    internal static bool AbortClientWorldgenWait;
+
 
     #endregion
 
@@ -766,6 +769,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
         }
 
         Multiplayer._InvokeOnSceneChangeOrWorldStartGenerate();
+        ClimbableStream.Clear();
 
 
         //if (log.verbose)
@@ -799,7 +803,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
                 world.loadingText.text = Lang.Get("worldgen_waitforserver_spawn");
                 double asked = Time.realtimeSinceStartupAsDouble;
-                while (Multiplayer.IsNetworkActiveAndIsClient() && (!ClientMain._last_reminderpack_while_generating_received)) {
+                while (Multiplayer.IsNetworkActiveAndIsClient() && !AbortClientWorldgenWait && (!ClientMain._last_reminderpack_while_generating_received)) {
                     yield return new WaitForSecondsRealtime(0.25f);
                     if (!Multiplayer.IsNetworkActiveAndIsClient()) {
                         yield break;
@@ -814,6 +818,10 @@ public class WorldMP : CasualtiesTogetherSingleton {
                         Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_WorldPlacePlayer, ChipChoiceForSpawn(), true);
                         log.l("CLIENT: still waiting for a spawn location, asking again.");
                     }
+                }
+                if (AbortClientWorldgenWait) {
+                    log.l("CLIENT: left WorldPlacePlayer because the host returned to the menu.");
+                    yield break;
                 }
                 if (ClientMain._last_reminderpack_while_generating_received) {
                     if (ScavPlayer.TryGetLocalNetBody(out var lpb)) {
@@ -918,6 +926,18 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 } catch (Exception ex) {
                     failed++;
                     log.error("[join] vine cap " + ex.Message);
+                }
+                continue;
+            }
+            // streamed vines come from ClimbableStream after FinishedWorldgen. drop local copies.
+            // ladders / spicevine stay on local worldgen / SyncInfo.
+            if (x.TryGetComponent(out TrackerClimbableEntity climb) && TrackerClimbableEntity.IsRopeSynced(climb)) {
+                try {
+                    GameObject.Destroy(x);
+                    destroyed++;
+                } catch (Exception ex) {
+                    failed++;
+                    log.error("[join] climbable " + ex.Message);
                 }
                 continue;
             }
@@ -1029,11 +1049,12 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
                 // ask the host to teleport me to spawn point
                 Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_FinishedWorldgen, ChipChoiceForSpawn(), true);
+                ProfileConsent.PublishLocal();
                 log.l("CLIENT: Finished worldgen, sending message to server.");
 
 
                 world.loadingText.text = Lang.Get("worldgen_waitforserver");
-                while (Multiplayer.IsNetworkActiveAndIsClient() && (ClientMain.ServerIsGeneratingWorld || !ClientMain._last_reminderpack_while_generating_received)) { // wait until client receives the world state packet
+                while (Multiplayer.IsNetworkActiveAndIsClient() && !AbortClientWorldgenWait && (ClientMain.ServerIsGeneratingWorld || !ClientMain._last_reminderpack_while_generating_received)) { // wait until client receives the world state packet
                     WorldChunkSync.TilemapSyncUpdate();
                     yield return new WaitForSecondsRealtime(0.01f);
                     NetObjectRegistry._ObjectSyncUpdateLoopUniversal(false);
@@ -1042,6 +1063,10 @@ public class WorldMP : CasualtiesTogetherSingleton {
                     yield return new WaitForSecondsRealtime(0.3334f);
                     NetObjectRegistry._ObjectSyncUpdateLoopUniversal(false);
                     yield return new WaitForSecondsRealtime(0.3334f);
+                }
+                if (AbortClientWorldgenWait) {
+                    log.l("CLIENT: left worldgen because the host returned to the menu.");
+                    yield break;
                 }
                 yield return new WaitForSecondsRealtime(1f);
 
@@ -1092,6 +1117,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
                     plr.ServerPlayerState.OnWorldGenerate();
                 }
                 WorldChunkSync.FluidTilemapSyncUpdate();
+                ProfileConsent.PublishLocal();
             }
             WorldChunkSync.TilemapSyncUpdate();
         }
@@ -1356,14 +1382,19 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 }
                 if (plr.body != null && plr.body.TryGetNetBody(out NetBody crafted))
                     PlayerCheckpoint.SendCrafted(crafted);
+                PlayerCheckpoint.SendBlueprints(new System.Collections.Generic.List<knetid> { clientId }, false, -1);
                 // the client builds each trader with a fresh roll. this is the host list, reputation, and allotment.
                 TraderSync.SendTraderState(clientId);
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
+                ClimbableStream.QueueFor(clientId);
+                ProfileConsent.AskClient(plr);
             } else if (ScavPlayer.TryGetPlayerFromClientId(clientId, out plr)) {
                 TraderSync.SendTraderState(clientId);
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
+                ClimbableStream.QueueFor(clientId);
+                ProfileConsent.AskClient(plr);
             }
         } finally {
             KrokV5Optimization.FixRejoinBaseline.After(clientId, queueBaseline);
