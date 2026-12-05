@@ -734,17 +734,24 @@ internal static class FixInvSync
         return 1;
     }
 
-    // MarkDirty flags the stored byte without writing a different value. assigning the same Value does not.
+    // this LES only dirties a SyncVar when the value changes. flip it, then write the real value back.
     static void Touch(SyncInfo info, string fieldName)
     {
         if (info == null)
             return;
-        if (fieldName == "container_data1")
-            info.container_data1.MarkDirty();
-        else if (fieldName == "container_netId")
-            info.container_netId.MarkDirty();
-        else if (fieldName == "container_ver")
-            info.container_ver.MarkDirty();
+        if (fieldName == "container_data1") {
+            byte data = info.container_data1.Value;
+            info.container_data1.Value = (byte)(data == 0 ? 1 : 0);
+            info.container_data1.Value = data;
+        } else if (fieldName == "container_netId") {
+            ushort net = info.container_netId.Value;
+            info.container_netId.Value = (ushort)(net == 0 ? 1 : 0);
+            info.container_netId.Value = net;
+        } else if (fieldName == "container_ver") {
+            byte ver = info.container_ver.Value;
+            info.container_ver.Value = (byte)(ver == 0 ? 1 : 0);
+            info.container_ver.Value = ver;
+        }
     }
 
     // client retry. data >= 100 is a body slot or worn limb. data 1 is a bag.

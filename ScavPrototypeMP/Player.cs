@@ -137,6 +137,7 @@ namespace Together {
         public Server_PlayerState ServerPlayerState = null;
 
         public ulong SteamId;
+        public ProfileConsent.RemoteConsent NetConsent;
         public Texture2D IconLarge;
         public Texture2D IconMedium;
         public Texture2D IconSmall;
@@ -765,6 +766,9 @@ namespace Together {
             }
 
             bool IS_STEAM = Net.Transport != null && Net.Transport is TransportSteamworks;
+            // headless play window: same Steam account as the dedicated lobby, local pipe instead of P2P
+            if (!IS_STEAM && OwnerPipe.IsClient && SteamId != 0 && KSteam.Loaded)
+                IS_STEAM = true;
 
             if (IS_STEAM) {
                 KSteam.LoadPlayerProfilePics(this);
@@ -904,7 +908,7 @@ namespace Together {
 
 
         public string GetPersistentId() {
-            if (Net.IsRunningSteam) {
+            if (Net.IsRunningSteam || (OwnerPipe.IsClient && SteamId != 0)) {
                 return "STEAM_" + SteamId.ToString();
             }
 

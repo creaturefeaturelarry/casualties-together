@@ -232,6 +232,15 @@ namespace Together {
             return (point - who.pos).sqrMagnitude <= radius * radius;
         }
 
+        // the view circle FarBody parks outside. health inside it is the fast send.
+        internal static bool Sees(ScavPlayer viewer, Vector2 point) {
+            if (viewer == null)
+                return false;
+            bool local = ScavPlayer.LocalPlayer != null && viewer == ScavPlayer.LocalPlayer;
+            float radius = RadiusOf((byte)viewer.playerId.id, local);
+            return (point - viewer.pos).sqrMagnitude <= radius * radius;
+        }
+
         // host: any living player. client: the local player only.
         internal static bool NearAny(Vector2 point, float extra) {
             if (!Net.IsRunning || !Net.IsServer) {
@@ -291,6 +300,10 @@ namespace Together {
             if (aspect < 0.5f)
                 aspect = StandAspect;
             halfW = halfH * aspect;
+        }
+
+        internal static float ViewRadius(byte id) {
+            return RadiusOf(id, false);
         }
 
         static float RadiusOf(byte id, bool localCamera) {

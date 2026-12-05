@@ -20,6 +20,7 @@ public class BanList :CasualtiesTogetherSingleton {
         public string ip;
         public string name;
         public ulong steamid;
+        public string reason;
 
         public bool HasIP() {
             return !string.IsNullOrEmpty(ip) && ip != "NULL";
@@ -34,6 +35,8 @@ public class BanList :CasualtiesTogetherSingleton {
                 str += $"IP:{ip}  ";
             }
             str += $"Name:{name}";
+            if (!string.IsNullOrEmpty(reason))
+                str += $"  Reason:{reason}";
             return str;
         }
     }
@@ -61,7 +64,7 @@ public class BanList :CasualtiesTogetherSingleton {
 
     // -------- STATIC API --------
 
-    public static void Add(string ip, string name, ulong steamid) {
+    public static void Add(string ip, string name, ulong steamid, string reason = null) {
         if (Instance == null) return;
 
         // prevent duplicates
@@ -71,7 +74,8 @@ public class BanList :CasualtiesTogetherSingleton {
         var entry = new BanEntry {
             ip = ip,
             name = name,
-            steamid = steamid
+            steamid = steamid,
+            reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim()
         };
 
         Instance.prefs.data.Add(entry);
@@ -94,6 +98,13 @@ public class BanList :CasualtiesTogetherSingleton {
         var aaa = Instance.prefs.data.Remove(entry);
         Instance.Save();
         return aaa;
+    }
+
+    public static void SetReason(BanEntry entry, string reason) {
+        if (Instance == null || entry == null) return;
+        if (!Instance.prefs.data.Contains(entry)) return;
+        entry.reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        Instance.Save();
     }
 
     public static bool IsBanned(ulong steamid) {

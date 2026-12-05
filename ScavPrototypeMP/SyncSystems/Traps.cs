@@ -861,10 +861,35 @@ public static class SoundCannon_Update_MultiplayerPatch {
 
 
 
+// world clear can destroy the building, or the flush can run before Start stores it.
+// CheckSeating then throws and the client's finish coroutine dies on "Clearing world...".
+[HarmonyPatch(typeof(StalactiteDropper), nameof(StalactiteDropper.CheckSeating))]
+static class StalactiteDropper_CheckSeating_MultiplayerPatch {
+    static readonly FieldInfo BuildField = AccessTools.Field(typeof(StalactiteDropper), "build");
+
+    static bool Prefix(StalactiteDropper __instance) {
+        if (__instance == null)
+            return false;
+        BuildingEntity build = BuildField != null ? BuildField.GetValue(__instance) as BuildingEntity : null;
+        if (build == null)
+            build = __instance.GetComponent<BuildingEntity>();
+        if (build == null)
+            return false;
+        if (BuildField != null)
+            BuildField.SetValue(__instance, build);
+        return true;
+    }
+}
+
 [HarmonyPatch(typeof(StalactiteDropper), nameof(StalactiteDropper.Drop))]
 public static class StalactiteDropper_Drop_MultiplayerPatch {
 
     static void Prefix(StalactiteDropper __instance) {
+        // Drop plays stalactitefall. a peer that already heard the synced release must not play it again.
+        if (StalactiteFall.Heard(__instance))
+            Sound_Play_MultiplayerPatch.skipStalactiteFall = true;
+        else
+            StalactiteFall.Mark(__instance);
         if (Multiplayer.IsNetworkActiveAndIsClient()) {
             if (NetObjectRegistry.TryGetSyncInfoOrRegister(__instance, out var si)) {
                 si.SetIgnoreTimeForRoundTrip(1.0f + Vector2.Distance(__instance.transform.position, PlayerCamera.main.transform.position) * 0.3f); // let it hit the local player , ima make the damage client authoritative 
@@ -873,6 +898,44 @@ public static class StalactiteDropper_Drop_MultiplayerPatch {
         }
     }
 
+}
+
+// the fall clip is inside Drop, so only the machine that releases the trap hears it.
+// other peers see the rigidbody go dynamic and used to get silence.
+sealed class StalactiteFallState : MonoBehaviour {
+    internal bool Anchored;
+    internal bool Heard;
+}
+
+static class StalactiteFall {
+    internal static bool Heard(StalactiteDropper drop) {
+        return drop != null && drop.TryGetComponent(out StalactiteFallState state) && state.Heard;
+    }
+
+    internal static void Mark(StalactiteDropper drop) {
+        if (drop == null)
+            return;
+        State(drop).Heard = true;
+    }
+
+    internal static void OnType(GameObject go, RigidbodyType2D was, RigidbodyType2D now) {
+        if (go == null || !go.TryGetComponent(out StalactiteDropper drop))
+            return;
+        StalactiteFallState state = State(drop);
+        if (now != RigidbodyType2D.Dynamic) {
+            if (!state.Heard)
+                state.Anchored = true;
+            return;
+        }
+        if (!state.Anchored || state.Heard || was == RigidbodyType2D.Dynamic)
+            return;
+        state.Heard = true;
+        Sound.Play("stalactitefall", go.transform.position);
+    }
+
+    static StalactiteFallState State(StalactiteDropper drop) {
+        return drop.TryGetComponent(out StalactiteFallState state) ? state : drop.gameObject.AddComponent<StalactiteFallState>();
+    }
 }
 
 [HarmonyPatch(typeof(StalactiteDropper), nameof(StalactiteDropper.OnWillRenderObject))]
@@ -1126,7 +1189,8 @@ public class ScavTraps : CasualtiesTogetherSingleton {
 
         if (dmgcrate.type == 1) {
             if (limb.isHead) {
-                limb.body.consciousness = 20f / limb.GetArmorReduction();
+                // full game subtracts. the demo assigned 20/armor, which this copy was still doing.
+                limb.body.consciousness -= 80f / limb.GetArmorReduction();
             }
             limb.muscleHealth -= prevspeed * 0.75f / limb.GetArmorReduction();
             limb.skinHealth -= prevspeed / limb.GetArmorReduction();
@@ -1134,7 +1198,7 @@ public class ScavTraps : CasualtiesTogetherSingleton {
             limb.DamageWearables(0.1f);
         } else {
             if (limb.isHead) {
-                limb.body.consciousness = 0f / limb.GetArmorReduction();
+                limb.body.consciousness -= 100f / limb.GetArmorReduction();
             }
             limb.muscleHealth -= prevspeed * 1.25f / limb.GetArmorReduction();
             limb.skinHealth -= prevspeed * 0.6f / limb.GetArmorReduction();

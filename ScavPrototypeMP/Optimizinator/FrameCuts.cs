@@ -300,6 +300,10 @@ static class Limb_Update_Tick {
     }
 
     static bool Prefix(Limb __instance) {
+        if (__instance != null && MedicalSync.IsPuppet(__instance.body)) {
+            MedicalSync.PaintLimb(__instance);
+            return false;
+        }
         if (__instance != null && __instance.body != null && __instance.body.GetComponent<NetBody>() != null)
             return true;
         return SlowTick.Due(__instance);

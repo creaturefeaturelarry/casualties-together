@@ -18,6 +18,11 @@ internal static class LegacySkinFolder {
 
         foreach (string file in Directory.GetFiles(folder, "*.png")) {
             string spriteName = Path.GetFileNameWithoutExtension(file);
+            // a later Head folder of vanilla copies must not cover the custom art already loaded from Body.
+            if (into.ContainsKey(SkinJson.RightNameOf(spriteName)) && StockSpriteCopy.IsDefaultCopy(file)) {
+                continue;
+            }
+
             if (SkinJson.IsLeftName(spriteName)) {
                 if (!isWoundView) {
                     onLeftFile(file, spriteName);
@@ -64,7 +69,7 @@ internal static class LegacySkinFolder {
 
 // Legacy: a skin zip made from the PNG folders of a slot.
 internal sealed partial class MpSkinPackage {
-    private static void AddFolder(ZipArchive zip, string folder, string entryFolder, SHA256 content) {
+    private static void AddFolder(ZipArchive zip, string folder, string entryFolder, SHA256 content, string slotRoot) {
         if (!Directory.Exists(folder)) {
             return;
         }
@@ -76,6 +81,10 @@ internal sealed partial class MpSkinPackage {
         System.Text.StringBuilder droppedNames = new System.Text.StringBuilder();
         foreach (string file in files) {
             string name = Path.GetFileNameWithoutExtension(file);
+            if (entryFolder == "Head" && StockSpriteCopy.LosesToBody(file, slotRoot)) {
+                continue;
+            }
+
             if (!SkinImporter.IsPackableSpriteName(name)) {
                 dropped++;
                 if (dropped <= 8) {
@@ -100,6 +109,29 @@ internal sealed partial class MpSkinPackage {
             SkinTrace.Problem("zip-dropped", "folder=" + entryFolder
                 + " dropped=" + dropped
                 + " names=" + droppedNames);
+        }
+    }
+
+    // changed vanilla item sprites. absent files keep the game art.
+    private static void AddItemFolder(ZipArchive zip, string folder, SHA256 content) {
+        if (!Directory.Exists(folder)) {
+            return;
+        }
+
+        string[] files = Directory.GetFiles(folder, "*.png");
+        Array.Sort(files, StringComparer.Ordinal);
+        foreach (string file in files) {
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (!ItemSkins.IsName(name)) {
+                continue;
+            }
+
+            byte[] data = File.ReadAllBytes(file);
+            string entryName = ItemSkins.FolderName + "/" + name + ".png";
+            HashPart(content, entryName, data);
+            ZipArchiveEntry entry = zip.CreateEntry(entryName);
+            using Stream target = entry.Open();
+            target.Write(data, 0, data.Length);
         }
     }
 

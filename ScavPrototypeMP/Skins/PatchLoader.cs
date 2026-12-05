@@ -19,6 +19,11 @@ internal static class PatchLoader {
         Patch(harmony, typeof(PlayerCamera), "Awake", Type.EmptyTypes, typeof(PlayerCameraAwakePatch), null, "Postfix");
         PatchSetter(harmony, typeof(SpriteRenderer), "sprite", typeof(SkinSpritePatch), "Prefix");
         Patch(harmony, typeof(Body), "SwitchDir", Type.EmptyTypes, typeof(BodySwitchDirPatch), null, "Postfix");
+        Patch(harmony, typeof(Wearable), "CreateSprites", new[] { typeof(Body), typeof(WearableSpriteSwap) },
+            typeof(ItemSkinWearPatch), null, "Postfix");
+        Patch(harmony, typeof(Body), "WearWearable", new[] { typeof(Item) }, typeof(ItemSkinBodyPatch), null, "Postfix");
+        Patch(harmony, typeof(Body), "DropItem", new[] { typeof(Item) }, typeof(ItemSkinDropPatch), null, "Postfix");
+        Patch(harmony, typeof(Body), "DropWearable", new[] { typeof(Item) }, typeof(ItemSkinDropPatch), null, "Postfix");
 
         Type adaptive = typeof(Limb).Assembly.GetType("AdaptiveButton", false);
         if (adaptive != null) {

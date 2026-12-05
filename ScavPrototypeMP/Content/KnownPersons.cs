@@ -62,17 +62,18 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
             plr.KnownUserTagIcons.AddIfNotPresent(dune_stare);
         }
 #endif
-        if (Net.TryGetSteamTransport(out var tsteam)) {
-            var id = plr.SteamId;
-            if (STARS.Contains(plr.SteamId)) {
-                plr.KnownUserTagIcons.AddIfNotPresent(CoopModAssets.star_yellow);
-            }
-            if (PLAYTESTERS.Contains(plr.SteamId)) {
-                plr.KnownUserTagIcons.AddIfNotPresent(dune_stare);
-            }
-            if (IsSteamUserMPDev(plr.SteamId)) {
-                plr.KnownUserTagIcons.AddIfNotPresent(CoopModAssets.mpmod_icon_green);
-            }
+        if (plr == null || plr.SteamId == 0)
+            return;
+        if (!Net.TryGetSteamTransport(out _) && !OwnerPipe.IsClient)
+            return;
+        if (STARS.Contains(plr.SteamId)) {
+            plr.KnownUserTagIcons.AddIfNotPresent(CoopModAssets.star_yellow);
+        }
+        if (PLAYTESTERS.Contains(plr.SteamId)) {
+            plr.KnownUserTagIcons.AddIfNotPresent(dune_stare);
+        }
+        if (IsSteamUserMPDev(plr.SteamId)) {
+            plr.KnownUserTagIcons.AddIfNotPresent(CoopModAssets.mpmod_icon_green);
         }
     }
 
@@ -82,7 +83,7 @@ public partial class KnownPersons : CasualtiesTogetherSingleton {
             return true;
         }
 #endif
-        if (!Net.IsRunningSteam) {
+        if (!Net.IsRunningSteam && !OwnerPipe.IsClient) {
             return false;
         }
         if (STARS.Contains(plr.SteamId)) {

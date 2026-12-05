@@ -35,6 +35,10 @@ namespace Together {
         }
 
         public void LogError(string log) {
+            // far-drop / rejoin leaves RPCs for ids the client already freed. expected noise.
+            if (log != null && log.StartsWith("Entity is null", StringComparison.Ordinal))
+                return;
+
             Logger.LogError(log);
 
             if (Together.log.con) {
@@ -646,9 +650,24 @@ namespace Together {
                 nb = plr.netBody;
                 return;
             }
-            // clients: rebuild when synced species disagrees (DestroyNPC skips local - use rebuild helper path via CreateNew when remote).
+            // DestroyNPC skips the local body, so a synced swap used to leave charType
+            // on Experiment and the wound panel kept the Exp skin folder.
+            if (plr != null && plr.IsLocal) {
+                if (plr.body == null && nb == null) {
+                    CreateCharacter();
+                }
+                CharacterSpawn.ClientRebuildLocalBodyIfNeeded(plr, this, chr);
+                nb = plr.netBody;
+                if (nb != null) {
+                    nb.syncBody = this;
+                }
+                return;
+            }
+            // clients: rebuild when synced species disagrees.
             if (nb != null && nb.body != null && nb.body.charType != chr && !nb.IsBodyLocal()) {
                 Together.log.warn($"[CharSelect] client recreate body id={Id} was={nb.body.charType} now={chr}");
+                Body oldBody = nb.body;
+                bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
                 NetBody.DestroyNPC(nb);
                 nb = null;
                 if (plr != null) {
@@ -658,6 +677,9 @@ namespace Together {
                 }
                 if (nb != null) {
                     nb.syncBody = this;
+                }
+                if (viewing && nb != null && nb.body != null) {
+                    PlayerCamera_ToggleWoundView_MultiplayerPatch.WoundView_SetTargetBody(nb.body);
                 }
             } else if (nb == null) {
                 CreateCharacter();
@@ -709,7 +731,7 @@ namespace Together {
             nb.body.shock = data.RagdollTime;
 
             if (nb.body.standing) {
-                nb.body.ForceSwitchDir(data.IsRight);
+                nb.body.ApplyReplicatedFacing(data.IsRight);
             }
 
             if (data.IsPiggyback) {
@@ -849,7 +871,7 @@ namespace Together {
                         Vector2 interp = _position.InterpolatedValue;
                         nb.SetBodyPosition(interp);
                         EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, interp);
-                        body.ForceSwitchDir(faceRight);
+                        body.ApplyReplicatedFacing(faceRight);
                     } else {
                         if (!KM.DistanceCheck(body.transform.position, _position.Value, 10)) {
                             Vector2 raw = _position.Value;
@@ -887,25 +909,7 @@ namespace Together {
                         }
                     }
 
-                    // fix the randomass jitter when on a rope
-                    if (body.currentClimbable != null && !body.grounded) {
-                        ClimbableGrabInfo grabInfo = body.currentClimbable.GetGrabInfo(body.transform.position);
-                        if (grabInfo.distanceToPlayer < 1) {
-                            float predictedProgress = body.climbableProgress + (_velocity.Value.y * 0.1f);
-                            // idk why im doing this, i thought i could maybe make the rope jitter less noticable but idk if everything here is necessary 
-                            if (predictedProgress >= body.currentClimbable.totalLength) {
-                                body.climbableProgress = body.currentClimbable.totalLength - 0.0001f;
-                                body.climbVelocity = 0f;
-                            } else if (predictedProgress <= 0f) {
-                                body.climbVelocity = 0f;
-                            } else {
-                                body.climbVelocity = _velocity.Value.y;
-                                body.climbableProgress = Mathf.Clamp01(grabInfo.pathDistance);
-                            }
-                        } else if (grabInfo.distanceToPlayer > 2) {
-                            body.StopClimbing();
-                        }
-                    }
+                    ClimbPose.MatchRemote(body, _velocity.Value.y);
 
                 } else {
                     Vector2 raw = _position.Value;
@@ -953,10 +957,13 @@ namespace Together {
             if (sc.sqrMagnitude < 0.0001f)
                 return;
             Vector3 cur = nb.body.transform.localScale;
-            float x = sc.x;
-            // the server scale is the puppet's last turn. writing it back holds the local flip until that packet returns.
-            if (nb.body.conscious && cur.x != 0f && x != 0f)
-                x = Mathf.Abs(x) * Mathf.Sign(cur.x);
+            float x = Mathf.Abs(sc.x);
+            // facing owns the sign. the scale packet is only the width, so a late echo cannot mirror the torso.
+            float sign = cur.x >= 0f ? 1f : -1f;
+            if (nb.body.standing)
+                sign = nb.body.isRight ? 1f : -1f;
+            if (x != 0f)
+                x *= sign;
             if (cur.x != x || cur.y != sc.y)
                 nb.body.transform.localScale = new Vector3(x, sc.y, cur.z);
         }
@@ -1378,7 +1385,7 @@ namespace Together {
                     instantiatedObject.SetActive(true);
                 }
                 heart.gameObject.SetActive(true);
-                // the 3x3 cull turns far buildings off. the drill pod is left alone; the heart is too.
+                // far buildings get deactivated. the drill pod is left alone; the heart is too.
                 ChunkSleep.Ignore(instantiatedObject);
                 ChunkSleep.Ignore(heart.gameObject);
                 FindTheBugReports.Say("pulse", "spawn res=" + resourceId
@@ -2443,6 +2450,20 @@ namespace Together {
             return Physics2D.Raycast(here, Vector2.down, 0.8f, _groundMask).collider == null;
         }
 
+        // host position left the sim window. a hostile still drawn here would be pasted back to that frozen spot.
+        bool HostLeftTheWindow(bool isRigid, Rigidbody2D rb) {
+            if (!Net.IsClient || Net.IsServer || !isRigid || rb == null || go == null)
+                return false;
+            if (go.GetComponent<Item>() != null || go.transform.parent != null)
+                return false;
+            if (go.GetComponent<SpiderHandler>() == null && go.GetComponent<GrabberPlant>() == null && !Keep.IsEnemy(go))
+                return false;
+            Vector2 here = go.transform.position;
+            if (!SharedMain.WorldInSimRange(here))
+                return false;
+            return !SharedMain.WorldInSimRange(_position.Value);
+        }
+
         // packets land at 30 Hz. the mesh has to walk the gap, or a fast crystal steps.
         internal void ClientCrystalPose() {
             if (go == null || Net.IsServer)
@@ -2547,6 +2568,14 @@ namespace Together {
                 HostPhysProbe.NoteClient(this, currentPos, currentPos, rb, true, false);
                 return;
             }
+            // the host copy is outside the window, so it is not simulating. the mesh in frame stays dynamic.
+            if (HostLeftTheWindow(isRigid, rb)) {
+                if (rb.bodyType != RigidbodyType2D.Dynamic)
+                    rb.bodyType = RigidbodyType2D.Dynamic;
+                if (!rb.simulated)
+                    rb.simulated = true;
+                return;
+            }
 
             Vector2 pos;
             float angle;
@@ -2562,9 +2591,12 @@ namespace Together {
 
                     {
                         RigidbodyType2D newRigidType = rb_dynamic.Value ? RigidbodyType2D.Dynamic : RigidbodyType2D.Static;
-                        if (rb.bodyType != newRigidType) {
+                        RigidbodyType2D wasRigidType = rb.bodyType;
+                        if (wasRigidType != newRigidType) {
                             rb.bodyType = newRigidType;
                         }
+                        if (newRigidType != RigidbodyType2D.Dynamic || wasRigidType != newRigidType)
+                            StalactiteFall.OnType(go, wasRigidType, newRigidType);
                         if (rb_dynamic.Value) {
                             if (itemLock.Value) {
                                 rb.GetOrAddComponent<ItemLock>();
@@ -2936,11 +2968,18 @@ namespace Together {
 
             {
                 if (item.TryGetComponent(out GunScript gun)) {
+                    RoundInChamber prevChamber = gun.roundInChamber;
                     gun.racked = gun_racked;
                     gun.safe = gun_safe;
                     gun.hasMag = gun_hasMag;
                     gun.roundInChamber = gun_roundInChamber ? (gun_roundInChamber_is_casing ? RoundInChamber.Casing : RoundInChamber.Round) : RoundInChamber.None;
                     gun.roundsInMag = rounds;
+                    // the bolt edge already ran on the server. replaying it here spends another shell.
+                    gun.lastRacked = gun.racked;
+                    gun.gasTime = -100f;
+                    Body holder = gun.GetComponentInParent<Body>();
+                    if ((holder == null || !holder.IsBodyLocal()) && prevChamber != RoundInChamber.None && gun.roundInChamber == RoundInChamber.None)
+                        GunScript_Fire_MultiplayerPatch.SpawnEjectedRound(gun, prevChamber);
                 } else if (item.TryGetComponent(out AmmoScript ammo)) {
                     ammo.rounds = rounds;
                 }

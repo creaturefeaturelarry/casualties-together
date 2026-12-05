@@ -366,7 +366,6 @@ public class SyncInfoGameObjectTracker : MonoBehaviour {
                 // the go is going away but a bag id has to stay taken while any item still names it.
                 // parked SAVESTATE_ stays too, mesh and id.
                 if (NetObjectRegistry.KeepFarMesh(syncInfo, gameObject)) {
-                    ItemSync.Bug1(syncInfo.syncId, "host kept entity after mesh destroy id=" + (syncInfo.item != null ? syncInfo.item.id : syncInfo.ToString()));
                     syncInfo.tracker = null;
                     syncInfo.go = null;
                     syncInfo = null;
