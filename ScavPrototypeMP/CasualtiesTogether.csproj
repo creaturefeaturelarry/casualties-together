@@ -106,6 +106,7 @@
 		<EmbeddedResource Include="assets\textures\alertthing.png" />
 		<EmbeddedResource Include="assets\textures\alttab.png" />
 		<EmbeddedResource Include="assets\textures\arrow.png" />
+		<EmbeddedResource Include="assets\textures\linkcursor.png" />
 		<EmbeddedResource Include="assets\textures\box_ticked.png" />
 		<EmbeddedResource Include="assets\textures\checkbox.png" />
 		<EmbeddedResource Include="assets\textures\circlething.png" />
