@@ -347,6 +347,8 @@
   "casualtiestogether_rule_desc_PVPDamageMultiplier": "PVP 傷害倍率。玩家之間交戰的傷害倍率。1 為預設強度。",
   "casualtiestogether_rule_desc_LateJoinAllowed": "允許晚到。允許其他玩家在冒險開始後加入伺服器。",
   "casualtiestogether_rule_desc_AmputateHealthyPlayers": "截肢健康的玩家。允許截斷其他玩家健康的肢體。",
+  "casualtiestogether_rule_name_AllowGloballyBannedPlayers": "Allow Globally Banned Players",
+  "casualtiestogether_rule_desc_AllowGloballyBannedPlayers": "Allow players on the global ban list to join this Public lobby. Off by default.",
   "casualtiestogether_rule_desc_AdditionalHealthRegen": "額外康復能力。多人遊戲身體額外的康復能力，影響肢體復原、聽力復原、造血和其他類似的過程。\n0 移除額外復原能力；這不會關閉正常復原。",
   "casualtiestogether_rule_desc_AdditionalHealthDecay": "額外健康退化。在玩家瀕死（紅圈）附近沒有幫助時，加快失血、缺氧性腦損傷等類似的健康惡化過程。也影響副木損壞率。\n0 停用這種額外加速。",
   "casualtiestogether_rule_desc_SelfharmWitnessMoodDebuff": "目擊自殘情緒減益。目擊同伴自殘時附近玩家的情緒減益強度。嚴重程度受自殘嚴重度影響。",

@@ -62,6 +62,11 @@ public class GlobalBanList : CasualtiesTogetherSingleton {
         return KSteam.NumToLobbyType(UIMainMenu._STEAM_CHOSEN_LOBBYTYPE) == ELobbyType.k_ELobbyTypePublic;
     }
 
+    // Public host kick path. Hosts can opt out via AllowGloballyBannedPlayers.
+    public static bool ShouldKickBannedJoiner() {
+        return IsHostPublicLobby() && !Multiplayer.rules.AllowGloballyBannedPlayers;
+    }
+
     public static bool LobbyDataSaysPublic(CSteamID lobbyId) {
         if (!lobbyId.IsValid())
             return false;
@@ -111,7 +116,7 @@ public class GlobalBanList : CasualtiesTogetherSingleton {
     }
 
     public static void KickBannedMembersIfPublicHost() {
-        if (!Net.IsServer || !IsHostPublicLobby())
+        if (!Net.IsServer || !ShouldKickBannedJoiner())
             return;
         if (!Net.TryGetSteamTransport(out TransportSteamworks tsteam) || !tsteam.i_am_owner_of_this_lobby)
             return;

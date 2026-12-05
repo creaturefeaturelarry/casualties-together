@@ -1360,7 +1360,7 @@ namespace Together {
                         if (tsteam.i_am_owner_of_this_lobby && BanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, "<key:steam_banned>");
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
-                        } else if (tsteam.i_am_owner_of_this_lobby && GlobalBanList.IsHostPublicLobby()
+                        } else if (tsteam.i_am_owner_of_this_lobby && GlobalBanList.ShouldKickBannedJoiner()
                             && GlobalBanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, GlobalBanList.KickReasonKey);
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
@@ -2831,7 +2831,7 @@ namespace Together {
                 } else if (BanList.IsBanned(steamID)) {
                     validated = false;
                     reject_reason = "Banned";
-                } else if (GlobalBanList.IsHostPublicLobby() && GlobalBanList.IsBanned(steamID)) {
+                } else if (GlobalBanList.ShouldKickBannedJoiner() && GlobalBanList.IsBanned(steamID)) {
                     validated = false;
                     reject_reason = GlobalBanList.KickReasonKey;
                 }

@@ -197,6 +197,9 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
 
     public bool AmputateHealthyPlayers = true;
 
+    // Public lobbies kick global-ban list IDs unless the host opts in.
+    public bool AllowGloballyBannedPlayers = false;
+
     public float AdditionalBrainRegen = 1f;
     public float AdditionalHealthRegen = 1f; // DONE  // speed up for broken bones, dislocations and shit like that (but except skin and muscle on thorax+head)
     public float AdditionalHealthDecay = 1f; // DONE      // extra bleed and brain damage while the red circle is up and no one is close enough to help

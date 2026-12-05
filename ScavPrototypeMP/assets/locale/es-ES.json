@@ -344,6 +344,8 @@
   "casualtiestogether_rule_desc_PVPDamageMultiplier": "Multiplicador del daño en el combate entre jugadores. 1 es la intensidad predeterminada.",
   "casualtiestogether_rule_desc_LateJoinAllowed": "Permite que otros jugadores se unan al servidor después de que haya comenzado la partida.",
   "casualtiestogether_rule_desc_AmputateHealthyPlayers": "Permite amputar extremidades sanas de otros jugadores.",
+  "casualtiestogether_rule_name_AllowGloballyBannedPlayers": "Allow Globally Banned Players",
+  "casualtiestogether_rule_desc_AllowGloballyBannedPlayers": "Allow players on the global ban list to join this Public lobby. Off by default.",
   "casualtiestogether_rule_desc_AdditionalHealthRegen": "Intensidad de la recuperación física adicional del modo multijugador, que afecta a la curación de extremidades, la audición, la recuperación de sangre y procesos similares.\n0 elimina esta recuperación adicional; no desactiva toda la curación natural.",
   "casualtiestogether_rule_desc_AdditionalHealthDecay": "Acelera la pérdida de sangre, el daño cerebral por falta de oxígeno y otros deterioros cuando el personaje está muriendo (círculo rojo) y no tiene ayuda cerca. También afecta al desgaste de las férulas.\n0 elimina esta aceleración adicional.",
   "casualtiestogether_rule_desc_SelfharmWitnessMoodDebuff": "Intensidad de la penalización de ánimo para los jugadores cercanos que presencien las autolesiones de un compañero. El alcance y la gravedad dependen del acto.",

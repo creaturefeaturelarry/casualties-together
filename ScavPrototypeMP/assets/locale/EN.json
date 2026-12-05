@@ -406,6 +406,8 @@
   "casualtiestogether_rule_desc_PVPDamageMultiplier": "Damage multiplier for combat between players. 1 is the default strength.",
   "casualtiestogether_rule_desc_LateJoinAllowed": "Allow other players to join the server after the run has started.",
   "casualtiestogether_rule_desc_AmputateHealthyPlayers": "Allow amputating other players' healthy limbs.",
+  "casualtiestogether_rule_name_AllowGloballyBannedPlayers": "Allow Globally Banned Players",
+  "casualtiestogether_rule_desc_AllowGloballyBannedPlayers": "Allow players on the global ban list to join this Public lobby. Off by default.",
   "casualtiestogether_rule_desc_AdditionalHealthRegen": "Strength of the extra physical recovery provided by multiplayer, affecting limb healing, hearing, blood recovery and similar processes.\n0 removes this extra recovery; it does not disable all natural healing.",
   "casualtiestogether_rule_desc_AdditionalHealthDecay": "Accelerate blood loss, brain damage from oxygen deprivation and similar deterioration when a character is dying (red circle) and lacks nearby help. Also affects splint durability loss.\n0 removes this extra acceleration.",
   "casualtiestogether_rule_desc_SelfharmWitnessMoodDebuff": "Strength of the mood penalty for nearby players who witness a companion harming themselves. The range and severity depend on the act.",
