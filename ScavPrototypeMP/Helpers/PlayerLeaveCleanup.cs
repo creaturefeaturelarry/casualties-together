@@ -20,5 +20,6 @@ static class PlayerLeaveCleanup {
         FallCatch.Forget(player.id);
         Body_Attack_MultiplayerPatch.Forget(player);
         ServerMain.ForgetSpawnBusy(player);
+        MinigameMPManager.Server_ForgetLeavingPlayer(leaving);
     }
 }
