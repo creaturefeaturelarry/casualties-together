@@ -15,11 +15,16 @@ public static class BagSleep
 	{
 		public int Id;
 		public Item Item;
+		// closed and already off. the parent checks and the rot run again after Due, using the time that passed.
+		public bool Quiet;
+		public float Due;
+		public float Last;
 	}
 
 	// 9.4 ms was the full deactivate pass. the row count is not fixed here.
 	// 32 a frame spreads that pass, and a few hundred closed-bag items still finish in a fraction of a second.
 	const int SleepBudget = 32;
+	const float DecayGap = 0.1f;
 
 	static readonly List<Row> Rows = new List<Row>();
 	static readonly HashSet<int> Ids = new HashSet<int>();
@@ -85,12 +90,20 @@ public static class BagSleep
 			if (_row >= Rows.Count)
 				_row = 0;
 			int i = _row;
-			Item item = Rows[i].Item;
+			Row row = Rows[i];
+			Item item = row.Item;
 			if (item == null)
 			{
 				DropAt(i);
 				continue;
 			}
+			if (row.Quiet && Time.time < row.Due)
+			{
+				_row = i + 1;
+				seen++;
+				continue;
+			}
+			float owed = row.Quiet ? Mathf.Max(0f, Time.time - row.Last) : -1f;
 			if (Ghost(item.gameObject))
 			{
 				DropAt(i);
@@ -107,6 +120,7 @@ public static class BagSleep
 			if (KeepAwake(item))
 			{
 				Wake(item);
+				MarkLoud(i);
 				_row = i + 1;
 				seen++;
 				continue;
@@ -114,6 +128,7 @@ public static class BagSleep
 			if (HeldOpen(box) || Breaking(box) || MoveCommit.Busy(item) || KeepLit(item, box))
 			{
 				Wake(item);
+				MarkLoud(i);
 				_row = i + 1;
 				seen++;
 				continue;
@@ -138,11 +153,34 @@ public static class BagSleep
 				go.SetActive(false);
 				_sleepLeft--;
 			}
+			bool paced = owed >= 0f;
 			if (!(Net.IsClient && NetObjectRegistry.IsRegistered(item.gameObject)))
-				item.HandleDecay();
-			TickTrade(item);
+			{
+				if (paced)
+				{
+					if (owed > 0f)
+					{
+						Item_HandleDecay_MultiplayerPatch.Step = owed;
+						try
+						{
+							item.HandleDecay();
+						}
+						finally
+						{
+							Item_HandleDecay_MultiplayerPatch.Step = -1f;
+						}
+					}
+				}
+				else
+					item.HandleDecay();
+			}
+			if (paced)
+				TickTrade(item, owed);
+			else
+				TickTrade(item);
 			if (Net.IsServer)
 				ItemSync.SpentDestroy(item);
+			MarkQuiet(i);
 			_row = i + 1;
 			seen++;
 		}
@@ -151,13 +189,40 @@ public static class BagSleep
 	// BoughtItem.Update does not run while the mesh is off. host owns a synced copy.
 	static void TickTrade(Item item)
 	{
+		TickTrade(item, Time.deltaTime);
+	}
+
+	static void TickTrade(Item item, float dt)
+	{
 		if (!item.TryGetComponent(out BoughtItem bought))
 			return;
 		if (Net.IsClient && NetObjectRegistry.IsRegistered(item.gameObject))
 			return;
-		bought.time -= Time.deltaTime;
+		bought.time -= dt;
 		if (bought.time < 0f)
 			UnityEngine.Object.Destroy(bought);
+	}
+
+	static void MarkLoud(int index)
+	{
+		if (index < 0 || index >= Rows.Count)
+			return;
+		Row row = Rows[index];
+		if (!row.Quiet)
+			return;
+		row.Quiet = false;
+		Rows[index] = row;
+	}
+
+	static void MarkQuiet(int index)
+	{
+		if (index < 0 || index >= Rows.Count)
+			return;
+		Row row = Rows[index];
+		row.Quiet = true;
+		row.Last = Time.time;
+		row.Due = Time.time + DecayGap;
+		Rows[index] = row;
 	}
 
 	internal static void WakeContents(Container box)

@@ -50,6 +50,7 @@ internal static class Settings_DefaultSettings_Patch {
             }
 
         KeybindPersistence.RestoreSavedDefaults(__result);
+        AudioMute.Include(__result);
     }
 }
 [HarmonyPatch(typeof(SettingsMenu), nameof(SettingsMenu.Start))]
@@ -1753,6 +1754,9 @@ public static class Util {
     }
 
 
+    // stock SwitchDir is the owner's own turn. replicated facing sets this so that one call still goes through.
+    public static bool AllowSwitchDir;
+
     public static void ForceSwitchDir(this Body body, bool isRight) {
         if (isRight != body.isRight) {
             ForceSwitchDir(body);
@@ -1761,8 +1765,31 @@ public static class Util {
     public static void ForceSwitchDir(this Body body) {
         var wasstanding = body.standing;
         body.standing = true;
-        body.SwitchDir(); // it works only when body.standing is true,  and it doesnt seem to break anything anyway 
+        AllowSwitchDir = true;
+        try {
+            body.SwitchDir(); // it works only when body.standing is true,  and it doesnt seem to break anything anyway
+        } finally {
+            AllowSwitchDir = false;
+        }
         body.standing = wasstanding;
+    }
+
+    // the owner's body already turned itself. applying the server flag back toggles the art a second time.
+    public static void ApplyReplicatedFacing(this Body body, bool faceRight) {
+        if (body == null || body.IsBodyLocal() || !body.standing)
+            return;
+        bool scaleRight = body.transform.localScale.x >= 0f;
+        if (body.isRight != faceRight && scaleRight == body.isRight) {
+            body.ForceSwitchDir();
+            return;
+        }
+        body.isRight = faceRight;
+        Vector3 scale = body.transform.localScale;
+        float width = Mathf.Abs(scale.x);
+        if (width < 0.0001f)
+            width = 1f;
+        scale.x = width * (faceRight ? 1f : -1f);
+        body.transform.localScale = scale;
     }
 
     public static void ResetEntropy(this Body body) {

@@ -1,3 +1,4 @@
+using CasualtiesTogetherUtils;
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -196,6 +197,7 @@ internal static class MpBody {
         }
 
         binding.Bind(_localBody, sprites, SlotFolders.DisplayName(SpriteReplacerPlugin.ActiveSlot));
+        ItemSkins.Refresh(_localBody);
         FacialExpression face = FindFace(_localBody);
         if (face != null) {
             SkinFace.ApplyReplacementToFace(face, sprites);
@@ -236,6 +238,7 @@ internal static class MpBody {
         RestoreBakedSprites(body);
 
         WoundViewIntegration.RefreshForBody(body);
+        ItemSkins.ReleaseWorn(body);
         SkinTrace.NoteDefaultLeak("reset", body);
     }
 
@@ -585,6 +588,7 @@ internal static class MpBody {
         }
 
         WoundViewIntegration.RefreshForBody(body);
+        ItemSkins.Refresh(body);
         binding.Remember(contentHash);
         return true;
     }
@@ -720,12 +724,25 @@ internal static class MpBody {
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
+    // species swap rebinds the camera before the old mesh is destroyed. point the
+    // skin folder at that body now, instead of waiting for the next tick.
+    internal static void AdoptLocalBody() {
+        Body body = Util.GetLocalBody();
+        if (body == null) {
+            return;
+        }
+        _localBody = body;
+        _needsApply = true;
+    }
+
     private static void Refresh() {
         try {
             Body before = _localBody;
             int beforeChar = before != null ? before.charType : -1;
-            if (CoreMp.TryGetLocalBody(out Body body)) {
+            if (CoreMp.TryGetLocalBody(out Body body) && body != null) {
                 _localBody = body;
+            } else if (Util.GetLocalBody() != null) {
+                _localBody = Util.GetLocalBody();
             }
 
             int afterChar = _localBody != null ? _localBody.charType : -1;

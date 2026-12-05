@@ -1,0 +1,98 @@
+{
+  "version": 2,
+  "name": "BanReasonDialog",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5000,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "dimmer",
+      "name": "Dimmer",
+      "type": "image",
+      "anchorMin": [0, 0],
+      "anchorMax": [1, 1],
+      "pos": [0, 0],
+      "size": [0, 0],
+      "sprite": "whitesquare",
+      "imageType": "simple",
+      "color": "#000000AE",
+      "preserveAspect": false,
+      "children": [
+        {
+          "id": "window",
+          "name": "Window",
+          "type": "panel",
+          "sprite": "uiBlock",
+          "size": [760, 280],
+          "children": [
+            {
+              "id": "title",
+              "name": "Title",
+              "type": "text",
+              "pos": [0, 78],
+              "size": [680, 60],
+              "text": "Ban",
+              "fontSize": 28,
+              "expose": true
+            },
+            {
+              "id": "reason",
+              "name": "Reason",
+              "type": "input",
+              "pos": [0, 4],
+              "size": [680, 56],
+              "placeholder": "Reason (optional)",
+              "onValueChanged": "",
+              "onSubmit": "",
+              "expose": true
+            },
+            {
+              "id": "confirm",
+              "name": "Confirm",
+              "type": "button",
+              "pos": [-180, -88],
+              "size": [300, 54],
+              "sprite": "uiBlockSmall",
+              "color": "#00FF25FF",
+              "text": "Confirm",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnConfirm",
+              "action": "close",
+              "tint": {
+                "normal": "#FFFFFFFF",
+                "highlighted": "#BEBEBEFF",
+                "pressed": "#7D7D7DFF",
+                "disabled": "#C8C8C880"
+              }
+            },
+            {
+              "id": "cancel",
+              "name": "Cancel",
+              "type": "button",
+              "pos": [180, -88],
+              "size": [300, 54],
+              "sprite": "uiBlockSmall",
+              "color": "#7B7B7BFF",
+              "text": "Cancel",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnCancel",
+              "action": "close",
+              "tint": {
+                "normal": "#FFFFFFFF",
+                "highlighted": "#BEBEBEFF",
+                "pressed": "#7D7D7DFF",
+                "disabled": "#C8C8C880"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

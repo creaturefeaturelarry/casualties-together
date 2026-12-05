@@ -21,6 +21,89 @@ namespace Together;
 
 
 
+// the bandage graphic is a local child of the limb. health packets only carry the slowdown.
+static class BandageWrap {
+    const string Mark = "BandageWrap";
+
+    internal static void Sync(Limb limb) {
+        if (limb == null)
+            return;
+        // stock leaves the wrap up for its own timer. a health packet from before the
+        // bandage often arrives after it, with a slowdown of 0, and used to delete the sprite.
+        if (limb.bandageSlowAmount <= 0.5f)
+            return;
+        Ensure(limb, null);
+    }
+
+    internal static void Show(Limb limb, string itemId) {
+        if (limb == null)
+            return;
+        Ensure(limb, string.IsNullOrEmpty(itemId) ? "bandage" : itemId);
+    }
+
+    static void Ensure(Limb limb, string itemId) {
+        Transform existing = Find(limb);
+        if (existing == null) {
+            (string path, Color tint, bool scaleLimb) wrap = Look(itemId);
+            Sprite sprite = Resources.Load<Sprite>(wrap.path);
+            if (sprite == null)
+                return;
+            limb.CreateTemporarySprite(sprite, 0f, wrap.tint, scaleLimb: wrap.scaleLimb);
+            existing = Find(limb);
+            if (existing != null)
+                existing.name = Mark;
+            return;
+        }
+        existing.name = Mark;
+        if (string.IsNullOrEmpty(itemId))
+            return;
+        SpriteRenderer renderer = existing.GetComponent<SpriteRenderer>();
+        if (renderer == null)
+            return;
+        (string path, Color tint, bool scaleLimb) known = Look(itemId);
+        Sprite replacement = Resources.Load<Sprite>(known.path);
+        if (replacement != null)
+            renderer.sprite = replacement;
+        renderer.color = known.tint;
+    }
+
+    static Transform Find(Limb limb) {
+        Transform root = limb.transform;
+        for (int i = 0; i < root.childCount; i++) {
+            Transform child = root.GetChild(i);
+            if (child.name == Mark || IsWrap(child))
+                return child;
+        }
+        return null;
+    }
+
+    static bool IsWrap(Transform child) {
+        if (child.name != "TempSprite")
+            return false;
+        SpriteRenderer renderer = child.GetComponent<SpriteRenderer>();
+        Sprite sprite = renderer != null ? renderer.sprite : null;
+        if (sprite == null)
+            return false;
+        string name = sprite.name;
+        return name == "bandageWrap" || name == "alginateWrap" || name == "musharmwrap" || name == "ashSprite";
+    }
+
+    static (string path, Color tint, bool scaleLimb) Look(string itemId) {
+        return itemId switch {
+            "bruisekit" => ("Special/bandageWrap", Color.green, true),
+            "rag" => ("Special/bandageWrap", new Color32(143, 126, 139, 255), true),
+            "sterilizedbandage" => ("Special/bandageWrap", new Color32(128, 128, 128, 255), true),
+            "plasticbandage" => ("Special/bandageWrap", new Color32(97, 150, 204, 255), true),
+            "analgesicgauze" => ("Special/alginateWrap", new Color32(158, 167, 194, 255), true),
+            "alginate" => ("Special/alginateWrap", Color.white, true),
+            "musharm" => ("Special/musharmwrap", Color.white, true),
+            "bulbskin" => ("Special/musharmwrap", Color.yellow, true),
+            "adhesivebandage" => ("Special/ashSprite", Color.white, false),
+            _ => ("Special/bandageWrap", Color.white, true),
+        };
+    }
+}
+
 public struct CharacterLimbHealthState : INetSerializeByMemcpy {
     Bitset8 pb1;
 
@@ -283,6 +366,7 @@ public struct CharacterLimbHealthState : INetSerializeByMemcpy {
         limb.pain = pain;
         limb.disinfectionTime = disinfectionTime;
         limb.bandageSlowAmount = bandageSlowAmount;
+        BandageWrap.Sync(limb);
     }
 
     static bool ProsthesisBendInProgress(Limb limb) {
@@ -544,6 +628,9 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
     public float energy { get { return compressednum4 / 2.55f; } set { compressednum4 = (byte)(Mathf.Clamp(value, 0f, 100f) * 2.55f); } }
 
     public float happiness;
+    // the layer mood offset is written on the camera body only. horrified is a short spike the puppet never receives.
+    public float layerModifierHappiness;
+    public float horrifiedLevel;
     public float weightOffset;// -80 to 100
     public float radiationSickness;
     public float internalBleeding;
@@ -647,6 +734,8 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
             stamina = body.stamina;
             energy = body.energy;
             happiness = body.happiness;
+            layerModifierHappiness = body.layerModifierHappiness;
+            horrifiedLevel = body.horrifiedLevel;
             weightOffset = body.weightOffset;
             radiationSickness = body.radiationSickness;
             internalBleeding = body.internalBleeding;
@@ -806,6 +895,8 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
             body.stamina = stamina;
             body.energy = energy;
             body.happiness = happiness;
+            body.layerModifierHappiness = layerModifierHappiness;
+            body.horrifiedLevel = horrifiedLevel;
 
             body.weightOffset = weightOffset;
             body.radiationSickness = radiationSickness;
@@ -887,6 +978,11 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
         if (body.TryGetNetBody(out var npc)) {
             npc.last_mood = happiness;
         }
+
+        // breathing and bleed speed are derived. a puppet does not run HandleBody,
+        // so the distance marker would stay red until something recomputed them.
+        if (MedicalSync.IsPuppet(body))
+            MedicalSync.Present(body);
 
     }
 
@@ -1995,6 +2091,17 @@ public static class PlayerCamera_ApplyWoundItem_MultiplayerPatch {
                 //    return false;
                 //}
 
+                if (healer.TryGetNetBody(out NetBody healerNb) && otherbody.TryGetNetBody(out NetBody patientNb)
+                    && healerNb.plr != null && patientNb.plr != null && healerNb.plr != patientNb.plr) {
+                    ProfileConsent.ChoicePick pick = d => d.Topical;
+                    if (Item_DoAmputate_MultiplayerPatch.IsAmputateTool(item))
+                        pick = d => d.Amputate;
+                    else if (ProfileConsent.IsInjectItem(item))
+                        pick = d => d.Inject;
+                    if (!ProfileConsent.May(healerNb.plr, patientNb.plr, pick, alert: healer_is_me))
+                        return false;
+                }
+
                 if (MedicalSync.IsRefusingHelp(otherbody) && !item.Stats.ignoreDepression) {
                     if (healer_is_me) {
                         pc.DoAlert(Lang.Get("deny_refuse"));
@@ -2486,6 +2593,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                     woundview_ecg.followBody = true;
                 } else {
                     woundview_ecg.followBody = false;
+                    Beat(body);
                     woundview_ecg.writeHeight = body.GetECGHeight(woundview_ecg.timeToUpdate - 0.028f);
                 }
                 if (woundview_ecg.followBody != oldfollowbody) { // reset the ecg screen
@@ -2621,59 +2729,214 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
 
 
-    static readonly List<knetid> _healthViewers = new List<knetid>();
+    // a client copy of someone else's body. the host is the sim. this machine only displays it.
+    internal static bool IsPuppet(Body body) {
+        if (!Net.IsRunning || Net.IsServer || body == null || Util.IsBodyLocal(body))
+            return false;
+        return body.TryGetNetBody(out _);
+    }
 
-    // player bodies: recipients inside the view radius, plus the owner. other bodies stay a broadcast.
-    static IReadOnlyList<knetid> HealthRecipients(NetBody nb) {
-        if (nb == null || !nb.IsPlayer || nb.plr == null) {
-            return ServerMain.AllClientIdsExceptHost;
+    static readonly Action<Body, float> SetBleedRate = OpenFloat("bleedingSpeedMultiplier");
+    static readonly Action<Body, float> SetClot = OpenFloat("bleedClottingSpeed");
+    static readonly Action<Body, float> SetLimbHeal = OpenFloat("hungerLimbHealCurrent");
+    static readonly Action<Body, string> SetBreathReadout = OpenString("respiratoryRateReadout");
+
+    static Action<Body, float> OpenFloat(string property) {
+        return (Action<Body, float>)Delegate.CreateDelegate(typeof(Action<Body, float>), AccessTools.PropertySetter(typeof(Body), property));
+    }
+
+    static Action<Body, string> OpenString(string property) {
+        return (Action<Body, string>)Delegate.CreateDelegate(typeof(Action<Body, string>), AccessTools.PropertySetter(typeof(Body), property));
+    }
+
+    // breathing and totalBleedSpeed are not in the health packet. HandleBody derives them,
+    // and the off-screen marker treats a stale false breath as dying.
+    internal static void Present(Body body) {
+        if (body == null)
+            return;
+        body.breathing = body.alive && body.respiratoryRate > 10f;
+        // HandlePeriodicChecks writes these. a puppet skips it, so limb bleed liters stayed at 0
+        // and the heal rate the muscle number was drifting against stayed at 0.
+        float viscosity = body.bloodViscosity;
+        SetClot(body, 0.025f * Mathf.Clamp01(Body.Remap(viscosity, -100f, 0f, 0f, 1f)) * Mathf.Clamp01(1f - body.venomCurrent / 20f));
+        SetBleedRate(body, (0.01f + Mathf.Clamp01(Body.Remap(viscosity, -100f, 0f, 0.01f, 0f))) * WorldGeneration.GetRunSettingFloat("bleedrate"));
+        if (body.hungerLimbHeal != null)
+            SetLimbHeal(body, body.hungerLimbHeal.Evaluate(body.hunger));
+        body.curAdrenaline = Mathf.MoveTowards(body.curAdrenaline, body.adrenaline, Time.deltaTime * 5f);
+        body.bloodPressureReadout = Mathf.RoundToInt(body.bloodPressure) + "/" + Mathf.RoundToInt(body.bloodPressure * 0.66f);
+        SetBreathReadout(body, Mathf.RoundToInt(body.respiratoryRate * 0.25f) + "/m");
+        float bleed = 0f;
+        float pain = 0f;
+        Limb[] limbs = body.limbs;
+        if (limbs != null) {
+            float adrenaline = body.curAdrenaline * 0.5f;
+            for (int i = 0; i < limbs.Length; i++) {
+                Limb limb = limbs[i];
+                if (limb == null || limb.dismembered)
+                    continue;
+                bleed += limb.bleedAmount * limb.bleedSpeedMult * (limb.blockedBleeding ? 0f : 1f);
+                float p = limb.pain - adrenaline;
+                if (p > pain)
+                    pain = p;
+            }
         }
-        _healthViewers.Clear();
-        Vector2 at = nb.body != null ? (Vector2)nb.body.transform.position : nb.plr.pos;
-        float limit = ItemSync.max_plr_view_distance_sqr;
-        IReadOnlyList<ScavPlayer> players = ServerMain.AllPlayersExceptHost;
-        for (int i = 0; i < players.Count; i++) {
-            ScavPlayer viewer = players[i];
-            if (viewer == null) {
+        bleed += Mathf.Clamp(body.internalBleeding, 0f, 25f) * 0.0057f;
+        bleed -= body.bloodRegenSpeed;
+        if (bleed < 0f)
+            bleed = 0f;
+        body.totalBleedSpeed = bleed;
+        if (body.skills != null)
+            pain *= 1f - body.skills.RESFrom10 * 0.025f;
+        if (pain < 0f)
+            pain = 0f;
+        body.averagePain = pain;
+        // HandlePeriodicChecks derives this. a puppet never runs it, so the wound view stayed at 0.
+        float immunity = 100f
+            + (body.hunger - 70f) * 0.75f
+            + (body.thirst - 60f) * 0.3f
+            + (body.energy - 60f) * 0.2f
+            + (body.temperature - 37f) * 8f
+            + (body.bloodVolume - 100f) * 0.2f
+            - Mathf.Max(0f, body.dirtyness - 50f)
+            - body.sicknessAmount * 0.8f
+            - body.radiationSickness * 0.5f;
+        if (body.antibioticImmunityTime > 0f)
+            immunity += 70f;
+        body.immunity = Mathf.Clamp(immunity, 0f, 200f);
+        if (body.immunityInfectionSpeed != null)
+            body.curImmunityMult = body.immunityInfectionSpeed.Evaluate(body.immunity);
+    }
+
+    // Limb.Update heals, clots, and rewrites pain on top of the snapshot. the host already did that.
+    // keep the shader and the drip, which are the only reason that update has to run here.
+    internal static void PaintLimb(Limb limb) {
+        if (limb == null || limb.body == null)
+            return;
+        Material mat = LimbMat.GetValue(limb) as Material;
+        if (mat != null) {
+            bool prosthetic = limb.prostheticInfo.hasProsthetic;
+            mat.SetFloat("_SkinDamage", 100f - limb.skinHealth);
+            mat.SetFloat("_MuscleDamage", (100f - limb.muscleHealth) * (prosthetic ? 10f : 1f));
+            mat.SetFloat("_InfectionPercent", limb.infectionAmount * 0.01f);
+            mat.SetFloat("_SnowAmount", Mathf.Max(limb.body.snowAmount, limb.body.dirtyness * 0.01f));
+            mat.SetFloat("_Dirtyness", Mathf.Clamp01(limb.body.dirtyness * 0.02f));
+            mat.SetFloat("_Pain", Mathf.Clamp01(limb.pain * 0.01f - limb.body.adrenaline * 0.005f));
+        }
+        float wet = limb.body.wetness * 0.01f;
+        var drip = (ParticleSystem.EmissionModule)LimbDrip.GetValue(limb);
+        drip.rateOverTime = wet * wet * (float)LimbDripRand.GetValue(limb);
+    }
+
+    static readonly FieldInfo LimbMat = AccessTools.Field(typeof(Limb), "mat");
+    static readonly FieldInfo LimbDrip = AccessTools.Field(typeof(Limb), "dripEmmis");
+    static readonly FieldInfo LimbDripRand = AccessTools.Field(typeof(Limb), "randDripMult");
+
+    // stock advances heartProg inside HandleBody, then GetECGHeight multiplies by randomFibrillationVariation.
+    // both stay at 0 on a puppet, so the monitor is a flat line at the baseline.
+    internal static void Beat(Body body) {
+        if (body == null)
+            return;
+        if (body.randomFibrillationVariation <= 0f)
+            body.randomFibrillationVariation = 1f;
+        if (body.heartRate <= 0f)
+            return;
+        body.heartProg += Time.unscaledDeltaTime * body.heartRate / 60f;
+        if (body.heartProg <= 1f)
+            return;
+        if (body.heartProg > 1.2f)
+            body.heartProg = 1.2f;
+        body.heartProg -= 1f;
+        if (body.fibrillationProgress > 40f) {
+            float span = (body.fibrillationProgress - 40f) / 150f;
+            body.randomFibrillationVariation = 1f + UnityEngine.Random.Range(0f - span, span);
+        } else {
+            body.randomFibrillationVariation = 1f;
+        }
+    }
+
+    // clients inside this player's view circle, plus the owner. the owner always
+    // needs the authoritative copy. everyone else waits for the one-a-second walk.
+    static readonly List<knetid> _healthNear = new List<knetid>(8);
+    static int _farHealthCursor;
+    static float _farHealthWait;
+
+    static void FillHealthNear(NetBody nb) {
+        _healthNear.Clear();
+        if (nb == null || nb.body == null)
+            return;
+        Vector2 at = nb.body.transform.position;
+        knetid owner = nb.plr != null ? nb.plr.playerId : default;
+        bool haveOwner = nb.plr != null;
+        IReadOnlyList<knetid> clients = ServerMain.AllClientIdsExceptHost;
+        for (int i = 0; i < clients.Count; i++) {
+            knetid id = clients[i];
+            if (haveOwner && id.id == owner.id) {
+                _healthNear.Add(id);
                 continue;
             }
-            if (viewer == nb.plr || (viewer.pos - at).sqrMagnitude <= limit) {
-                _healthViewers.Add(viewer.playerId);
-            }
+            if (ScavPlayer.TryGetPlayerFromClientId(id, out ScavPlayer viewer) && viewer != null && SyncStep.Sees(viewer, at))
+                _healthNear.Add(id);
         }
-        return _healthViewers;
+    }
+
+    // one player, every client, once a second. a client asking for its own far set
+    // would unicast this same snapshot once per viewer.
+    static void BroadcastOnePlayerHealth() {
+        int count = NetBody.all_instances.Count;
+        if (count == 0)
+            return;
+        for (int n = 0; n < count; n++) {
+            if (_farHealthCursor >= count)
+                _farHealthCursor = 0;
+            NetBody nb = NetBody.all_instances[_farHealthCursor];
+            _farHealthCursor++;
+            if (nb == null || nb.body == null || !nb.IsPlayer)
+                continue;
+            SendHealth(nb, false, ServerMain.AllClientIdsExceptHost, false);
+            return;
+        }
     }
 
     public static void Server_SendCharacterHealth(NetBody nb, bool force = false) {
-        if ((force || MedicalSync.CanSyncHealth())) {
+        if (nb == null || nb.body == null)
+            return;
+        if (!(force || MedicalSync.CanSyncHealth()))
+            return;
 
-            Body cur_body = nb.body;
+        // creatures stay on the full list. a player goes to the people who can see them.
+        if (!nb.IsPlayer) {
+            SendHealth(nb, force, ServerMain.AllClientIdsExceptHost, true);
+            return;
+        }
+        FillHealthNear(nb);
+        if (_healthNear.Count == 0)
+            return;
+        SendHealth(nb, force, _healthNear, true);
+    }
 
-            var health = new CharacterHealthStateSyncPacket();
-            health.Write(cur_body);
+    static void SendHealth(NetBody nb, bool force, IReadOnlyList<knetid> viewers, bool consumeConfirm) {
+        if (viewers == null || viewers.Count == 0)
+            return;
 
-            var writer = Net.CreateWriter(NetmsgId.CLIENT_HealthSync);
+        var health = new CharacterHealthStateSyncPacket();
+        health.Write(nb.body);
 
-            writer.Put(nb.netId);
-            writer.Put(health);
-            writer.Put(nb.healthConfirm);
+        var writer = Net.CreateWriter(NetmsgId.CLIENT_HealthSync);
+
+        writer.Put(nb.netId);
+        writer.Put(health);
+        // the slow broadcast must not eat a confirm meant for the owner's fast packet.
+        bool confirm = consumeConfirm && nb.healthConfirm;
+        writer.Put(confirm);
+        if (confirm)
             nb.healthConfirm = false;
 
-            IReadOnlyList<knetid> viewers = HealthRecipients(nb);
-            if (viewers.Count == 0) {
-                return;
-            }
-            if (!OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers)) {
-                writer.CompressWriter();
-                Net.Server_SendToClients(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, clientIds: viewers);
-            }
-
-            // a forced push is a level-up or a carried-weight tick. the slow unreliable
-            // round robin is what made crafting intelligence show up late, or not at all.
-            // another player's health is only useful in view. their own client still gets it.
-
-            // WRITER END;
+        if (!OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers)) {
+            writer.CompressWriter();
+            Net.Server_SendToClients(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, clientIds: viewers);
         }
+
+        // WRITER END;
     }
 
     // where its not really important to send character health right now and doesnt even matter if it arrives
@@ -2858,6 +3121,14 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
             }
         }
 
+        // one player to every client, once a second. viewers who can see them also get the fast walk.
+        if (Util.IsWorldGenerated() && CanSyncHealth()) {
+            _farHealthWait += Time.unscaledDeltaTime;
+            if (_farHealthWait >= 1f) {
+                _farHealthWait = 0f;
+                BroadcastOnePlayerHealth();
+            }
+        }
 
         timer_HealthUpdateSyncClients += Time.unscaledDeltaTime;
 
@@ -2913,7 +3184,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                 reader.Get(out knetid who1);
                 reader.Get(out CharacterHealthPainkillerStateSyncPacket health1);
 
-                if (NetBody.TryGetNetBodyFromId(who, out var nb1)) {
+                if (NetBody.TryGetNetBodyFromId(who1, out var nb1)) {
                     health1.Apply(nb1.body);
                 }
             } else {
@@ -3060,6 +3331,8 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                     writer.Put(clientId);
                     writer.Put(targetlimb);
                     writer.Put(item_syncid);
+                    // the item can be spent before an observer reads the relay.
+                    writer.Put(WoundItemVisualId(isi.item));
 
                     if (log.verbose) log.l($"Server receives: PlayerCamera.ApplyWoundItem {healer.playerName} -> {targetlimb} si:{isi}  ");
 
@@ -3118,6 +3391,11 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
 
     }
 
+    static string WoundItemVisualId(Item item) {
+        // bulbskin only wraps while a use is left.
+        return item != null && item.id == "bulbskin" && item.condition <= 0f ? string.Empty : item != null ? item.id : string.Empty;
+    }
+
     [ClientReceiver((byte)NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay)]
     static void ClientReceiver__ApplyWoundItem_Relay(knetid _, LiteNetLib.Utils.NetDataReader reader) {
 
@@ -3125,21 +3403,18 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         reader.Get(out LimbNetId targetlimb);
         reader.Get(out knetid item_syncid);
 
-        if (
-            targetlimb.TryGetNetBodyAndLimb(out var target_nb, out var target_limb) &&
-            ScavPlayer.TryGetPlayerAndBodyFromClientId(who_clientId, out var healer, out var healer_body) &&
-            healer.IsLocal && // check if its not me, cuz on my screen ive already done it visually, even if im host it was still done server side
-            NetObjectRegistry.TryGetSyncInfo(item_syncid, out var si)
-        ) {
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = true;
-            PlayerCamera_ApplyWoundItem_MultiplayerPatch.ForceApplyWoundItem(healer_body, target_limb, si.item);
-            MinigameBase_StartMinigame_MultiplayerPatch.ignore_next_mgstart_cuz_its_not_me = false;
+        // the healer and the host already ran the treatment. observers only need the wrap.
+        if (ScavPlayer.LocalPlayer != null && ScavPlayer.LocalPlayer.playerId == who_clientId)
+            return;
 
-#if !RELEASE
-            Plugin.log.LogInfo($"RECEIVED PlayerCamera.ApplyWoundItem_Relay {targetlimb} ");
-#endif
-        }
+        string itemId = null;
+        if (!reader.EndOfData)
+            itemId = reader.GetString();
+        else if (ItemSync.TryGetItemSyncInfo(item_syncid, out var si) && si.item != null)
+            itemId = WoundItemVisualId(si.item);
 
+        if (targetlimb.TryGetNetBodyAndLimbSafe(out NetBody wrapBody, out Limb limb) && limb != null)
+            BandageWrap.Show(limb, itemId);
     }
 
 

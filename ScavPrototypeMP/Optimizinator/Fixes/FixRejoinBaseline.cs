@@ -2,11 +2,20 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using CasualtiesTogetherUtils;
+using HarmonyLib;
 using LiteEntitySystem;
 using Together;
 using UnityEngine;
 
 namespace KrokV5Optimization;
+
+// d7448a8 has no BeforeLogicTick. this is the same moment: the start of the server tick.
+[HarmonyPatch(typeof(ServerEntityManager), "OnLogicTick")]
+static class ServerEntityManager_OnLogicTick_Rejoin {
+	static void Prefix() {
+		FixRejoinBaseline.BeforeTick();
+	}
+}
 
 // the accept-time full snapshot is before FinishedWorldgen, so saved gear is not on the body yet.
 // queue one more full send when they report worldgen finished, after worn gear and bag contents have a real parent id. an object they already have is updated. a missing one is created.

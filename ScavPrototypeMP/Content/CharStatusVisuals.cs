@@ -171,21 +171,48 @@ namespace Together {
         }
 
 
+        // the body was just moved while this updater was not going to run.
+        // drop the nametag and the craft / inventory icons on the body instead of the old spot.
+        internal void SnapToBody() {
+            if (body == null)
+                return;
+            Vector2 center = BodyCenter();
+            if (nametag != null) {
+                TextMeshPro tmp = nametag.GetComponent<TextMeshPro>();
+                if (tmp != null)
+                    tmp.rectTransform.position = center - Vector2.up * 3f;
+            }
+            foreach (IconInstance item in icons.Values) {
+                if (item.icon == null)
+                    continue;
+                item.position = center + Vector2.up * 5.5f;
+            }
+        }
+
+        Vector2 BodyCenter() {
+            Limb[] limbs = body.limbs;
+            if (limbs == null || limbs.Length == 0)
+                return body.transform.position;
+            Vector2 center = Vector2.zero;
+            int count = 0;
+            for (int i = 0; i < limbs.Length; i++) {
+                if (limbs[i] == null)
+                    continue;
+                center += (Vector2)limbs[i].transform.position;
+                count++;
+            }
+            if (count == 0)
+                return body.transform.position;
+            center /= count;
+            if (body.standing)
+                center.x = body.transform.position.x;
+            return center;
+        }
+
         protected void LateUpdate() {
             using FindTheBugInator.Scope _bug = FindTheBugInator.Time(FindTheBugInator.Icons);
 
-            // get average pos
-            {
-                this.body_center_pos = Vector2.zero;
-                Limb[] limbs = body.limbs;
-                foreach (Limb limb in limbs) {
-                    this.body_center_pos += (Vector2)limb.transform.position;
-                }
-                this.body_center_pos /= (float)body.limbs.Length;
-                if (body.standing) {
-                    this.body_center_pos.x = body.transform.position.x;
-                }
-            }
+            this.body_center_pos = BodyCenter();
 
 
             if (nametag != null) {

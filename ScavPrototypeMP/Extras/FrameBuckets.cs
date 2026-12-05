@@ -1,4 +1,5 @@
 using HarmonyLib;
+using System;
 using System.Collections;
 using UnityEngine;
 
@@ -36,7 +37,11 @@ static class FrameBuckets {
             const float maxSlice = 0.04f;
             for (int cx = 0; cx < w; cx++) {
                 for (int cy = 0; cy < h; cy++) {
-                    world.UpdateChunk(new Vector2Int(cx, cy));
+                    try {
+                        world.UpdateChunk(new Vector2Int(cx, cy));
+                    } catch (Exception ex) {
+                        Plugin.log.LogWarning("chunk " + cx + "," + cy + " listener failed during the world clear: " + ex.Message);
+                    }
                     if (Time.realtimeSinceStartupAsDouble - slice > maxSlice) {
                         if (world.loadingText != null)
                             world.loadingText.text = $"Loading tiles… {cx * h + cy + 1}/{w * h}";

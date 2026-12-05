@@ -19,6 +19,9 @@ static class FarBody
 	}
 
 	static readonly Dictionary<NetBody, State> Held = new Dictionary<NetBody, State>();
+	static readonly List<NetBody> SweepList = new List<NetBody>(8);
+	static int _playerSlot;
+	static float _nextPlayer;
 
 	internal static void Install(Harmony harmony)
 	{
@@ -35,6 +38,14 @@ static class FarBody
 		return !Held.ContainsKey(__instance);
 	}
 
+	// Body is disabled while parked. this is the check if something turns it back on.
+	internal static bool Parked(Body body)
+	{
+		if (body == null || !body.TryGetNetBody(out NetBody nb) || nb == null)
+			return false;
+		return Held.ContainsKey(nb);
+	}
+
 	// true: caller leaves the body alone. the root was just moved.
 	internal static bool Hold(NetBody nb, Vector2 at)
 	{
@@ -48,6 +59,8 @@ static class FarBody
 		}
 		Park(nb);
 		nb.body.transform.position = at;
+		if (nb.visual != null)
+			nb.visual.SnapToBody();
 		return true;
 	}
 
@@ -74,7 +87,9 @@ static class FarBody
 			for (int i = 0; i < behaviours.Length; i++)
 			{
 				Behaviour behaviour = behaviours[i];
-				if (behaviour == null || behaviour is NetBody || !behaviour.enabled)
+				// nametag and status icons live on the character root, not the body.
+				// disabling their updater leaves them floating where the player last stood.
+				if (behaviour == null || behaviour is NetBody || behaviour is CharStatusVisuals || !behaviour.enabled)
 					continue;
 				behaviour.enabled = false;
 				state.Off.Add(behaviour);
@@ -105,6 +120,100 @@ static class FarBody
 			Rigidbody2D rb = state.Asleep[i];
 			if (rb != null)
 				rb.simulated = false;
+		}
+	}
+
+	// bodies already inside a view. the client does its own view. the host does one player every quarter second.
+	internal static void Sweep()
+	{
+		if (!Net.IsRunning)
+			return;
+		if (Net.IsServer)
+			HostStep();
+		else if (Net.IsClient)
+			ClientStep();
+	}
+
+	static void ClientStep()
+	{
+		if (!SyncStep.LocalCircle(out Vector2 center, out float radius))
+			return;
+		InView(center, radius);
+	}
+
+	static void HostStep()
+	{
+		float now = Time.unscaledTime;
+		if (now < _nextPlayer)
+			return;
+		_nextPlayer = now + 0.25f;
+		ScavPlayer plr = NextPlayer();
+		if (plr == null)
+			return;
+		InView(plr.pos, SyncStep.ViewRadius((byte)plr.playerId.id));
+	}
+
+	static ScavPlayer NextPlayer()
+	{
+		int living = ScavPlayer.AllLivingPlayers.Count;
+		int dead = ScavPlayer.AllDeadPlayers.Count;
+		int total = living + dead;
+		if (total == 0)
+			return null;
+		if (_playerSlot >= total)
+			_playerSlot = 0;
+		int slot = _playerSlot++;
+		ScavPlayer plr = slot < living
+			? ScavPlayer.AllLivingPlayers[slot]
+			: ScavPlayer.AllDeadPlayers[slot - living];
+		if (plr != null && plr.body != null)
+			return plr;
+		return null;
+	}
+
+	static void InView(Vector2 center, float radius)
+	{
+		if (radius < 1f)
+			return;
+		SweepList.Clear();
+		NetBody.GetBodiesInRadius(center, radius, SweepList);
+		for (int i = 0; i < SweepList.Count; i++)
+			Wake(SweepList[i]);
+	}
+
+	static void Wake(NetBody nb)
+	{
+		if (nb == null || nb.body == null || nb.IsBodyLocal())
+			return;
+		Vector2 at = nb.syncBody != null ? nb.syncBody._position.Value : (Vector2)nb.body.transform.position;
+		if (Away(nb, at))
+			return;
+		bool parked = Held.ContainsKey(nb);
+		GameObject root = nb.gameObject;
+		bool rootOff = root != null && !root.activeSelf;
+		bool bodyOff = !nb.body.gameObject.activeSelf || !nb.body.enabled;
+		Rigidbody2D rootRb = nb.body.rb;
+		bool physicsOff = rootRb != null && !rootRb.simulated;
+		if (!parked && !rootOff && !bodyOff && !physicsOff)
+			return;
+		if (parked)
+			Release(nb);
+		if (rootOff)
+			root.SetActive(true);
+		if (!nb.body.gameObject.activeSelf)
+			nb.body.gameObject.SetActive(true);
+		if (!nb.body.enabled)
+			nb.body.enabled = true;
+		if (rootRb != null && !rootRb.simulated)
+			rootRb.simulated = true;
+		Limb[] limbs = nb.body.limbs;
+		if (limbs == null)
+			return;
+		for (int i = 0; i < limbs.Length; i++)
+		{
+			Limb limb = limbs[i];
+			if (limb != null && limb.rb != null && !limb.rb.simulated)
+				limb.rb.simulated = true;
 		}
 	}
 

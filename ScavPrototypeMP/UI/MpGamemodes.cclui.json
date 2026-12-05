@@ -1,0 +1,111 @@
+{
+  "version": 2,
+  "name": "MpGamemodes",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5000,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "dimmer",
+      "name": "Dimmer",
+      "type": "image",
+      "anchorMin": [0, 0],
+      "anchorMax": [1, 1],
+      "pos": [0, 0],
+      "size": [0, 0],
+      "sprite": "whitesquare",
+      "imageType": "simple",
+      "color": "#000000AE",
+      "preserveAspect": false,
+      "children": [
+        {
+          "id": "window",
+          "name": "Window",
+          "type": "panel",
+          "sprite": "uiBlock",
+          "size": [860, 520],
+          "children": [
+            {
+              "id": "title",
+              "name": "Title",
+              "type": "text",
+              "pos": [0, 198],
+              "size": [780, 56],
+              "text": "Multiplayer Gamemodes",
+              "fontSize": 28
+            },
+            {
+              "id": "close",
+              "name": "Close",
+              "type": "button",
+              "anchorMin": [1, 1],
+              "anchorMax": [1, 1],
+              "pivot": [1, 1],
+              "pos": [-10, -10],
+              "size": [44, 44],
+              "sprite": "uiBlockSmall",
+              "text": "X",
+              "textColor": "#FFFFFFFF",
+              "onClick": "",
+              "action": "close"
+            },
+            {
+              "id": "imposter",
+              "name": "Imposter",
+              "type": "button",
+              "pos": [0, 104],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "Legally Distinct Imposter Hunt",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnImposter",
+              "action": "close"
+            },
+            {
+              "id": "prophunt",
+              "name": "Prop hunt",
+              "type": "button",
+              "pos": [0, 8],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "Prop Hunt",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnPropHunt",
+              "action": "close"
+            },
+            {
+              "id": "pvpteams",
+              "name": "PvP Teams",
+              "type": "button",
+              "pos": [0, -88],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "PvP [Teams]",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnPvpTeams",
+              "action": "close"
+            },
+            {
+              "id": "pvpffa",
+              "name": "PvP FFA",
+              "type": "button",
+              "pos": [0, -184],
+              "size": [740, 72],
+              "sprite": "uiBlockSmall",
+              "text": "PvP [FFA]",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnPvpFfa",
+              "action": "close"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

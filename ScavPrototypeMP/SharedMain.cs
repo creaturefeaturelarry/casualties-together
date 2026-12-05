@@ -155,31 +155,13 @@ namespace Together {
             if (Net.IsRunning && CullWorld.Covers(pos, true)) {
                 return true;
             }
-            if (CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value) {
-                return false;
-            }
-
-            bool stamped = false;
-            if (!KrokV5Optimization.FixSimRange.Range(pos, ref stamped)) {
-                return stamped;
-            }
-
-            bool inSimRange = false;
-            Vector2Int blockpos = WorldGeneration.world.WorldToBlockPos(pos);
-            TilemapRenderer renderer = WorldGeneration.world.GetClosestChunkRenderer(blockpos);
-            if (renderer != null) {
-                inSimRange = renderer.enabled;
-            }
-
-            if (!Net.IsRunning) {
-                return inSimRange;
-            }
-
-            if (Net.IsServer && !inSimRange) {
-                return SharedMain.PositionIsInSimulatedChunk_BlockPos(blockpos);
-            }
-
-            return inSimRange;
+            // the cull rect trails a player who is far from the host camera.
+            // the chunk neighborhood around every player is already stamped. fluids and heaters
+            // have to keep running there, or the host copy desats and cools
+            // while that player is still walking, and the distance marker pulses red.
+            if (Net.IsServer && WorldGeneration.world != null && WorldGeneration.world.worldExists)
+                return PositionIsInSimulatedChunk(pos);
+            return false;
         }
 
         public static bool PositionIsInSimulatedChunk(Vector2 pos) {

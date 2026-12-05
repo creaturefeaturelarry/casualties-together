@@ -182,12 +182,14 @@ internal static class SkinImporter {
         string bodyDir = Path.Combine(sourceDir, "Body");
         string headDir = Path.Combine(sourceDir, "Head");
         string woundViewDir = Path.Combine(sourceDir, "WoundView");
+        string itemsDir = Path.Combine(sourceDir, ItemSkins.FolderName);
         bool hasBody = Directory.Exists(bodyDir);
         bool hasHead = Directory.Exists(headDir);
         bool hasWoundView = Directory.Exists(woundViewDir);
+        bool hasItems = Directory.Exists(itemsDir);
 
-        if (!hasBody && !hasHead && !hasWoundView) {
-            result.Errors.Add("The folder must contain a Body, Head, or WoundView subfolder.");
+        if (!hasBody && !hasHead && !hasWoundView && !hasItems) {
+            result.Errors.Add("The folder must contain a Body, Head, WoundView, or Items subfolder.");
             return result;
         }
 
@@ -213,6 +215,11 @@ internal static class SkinImporter {
             CheckFolder(woundViewDir, "WoundView", slot, WoundViewNames, woundViewSet, result);
         }
 
+        int itemCount = 0;
+        if (hasItems) {
+            itemCount = CheckItems(itemsDir, slot, result);
+        }
+
         foreach (string name in bodySet) {
             if (headSet.Contains(name)) {
                 result.Errors.Add("Sprite name appears in both Body and Head: " + name);
@@ -223,7 +230,7 @@ internal static class SkinImporter {
         result.HeadCount = headSet.Count;
         result.WoundViewCount = woundViewSet.Count;
 
-        if (result.TotalCount == 0) {
+        if (result.TotalCount == 0 && itemCount == 0) {
             result.Errors.Add("No PNG files with known sprite names were found.");
         }
 
@@ -282,6 +289,8 @@ internal static class SkinImporter {
             if (File.Exists(SkinJsonFile.SlotPath(targetRoot))) {
                 File.Delete(SkinJsonFile.SlotPath(targetRoot));
             }
+
+            CopyItemFolder(Path.Combine(sourceDir, ItemSkins.FolderName), Path.Combine(targetRoot, ItemSkins.FolderName));
 
             foreach (string subfolder in new[] { "Body", "Head", "WoundView" }) {
                 string sourceSub = Path.Combine(sourceDir, subfolder);
@@ -463,6 +472,7 @@ internal static class SkinImporter {
 
             Directory.CreateDirectory(targetRoot);
             File.WriteAllText(SkinJsonFile.SlotPath(targetRoot), text, new System.Text.UTF8Encoding(false));
+            ItemSkins.TakeAlongside(jsonSource, targetRoot);
             return true;
         } catch (Exception ex) {
             error = ex.Message;
@@ -590,7 +600,7 @@ internal static class SkinImporter {
             return true;
         }
 
-        foreach (string subfolder in new[] { "Body", "Head", "WoundView" }) {
+        foreach (string subfolder in new[] { "Body", "Head", "WoundView", ItemSkins.FolderName }) {
             string path = Path.Combine(targetRoot, subfolder);
             if (Directory.Exists(path) && Directory.GetFiles(path).Length > 0) {
                 return true;
@@ -618,7 +628,7 @@ internal static class SkinImporter {
 
         Directory.CreateDirectory(backup);
 
-        foreach (string subfolder in new[] { "Body", "Head", "WoundView" }) {
+        foreach (string subfolder in new[] { "Body", "Head", "WoundView", ItemSkins.FolderName }) {
             string source = Path.Combine(targetRoot, subfolder);
             if (!Directory.Exists(source)) {
                 continue;
@@ -720,7 +730,7 @@ internal static class SkinImporter {
             File.Copy(SkinJsonFile.SlotPath(backup), SkinJsonFile.SlotPath(targetRoot), true);
         }
 
-        foreach (string subfolder in new[] { "Body", "Head", "WoundView" }) {
+        foreach (string subfolder in new[] { "Body", "Head", "WoundView", ItemSkins.FolderName }) {
             string source = Path.Combine(backup, subfolder);
             string destination = Path.Combine(targetRoot, subfolder);
 
@@ -736,6 +746,55 @@ internal static class SkinImporter {
             foreach (string file in Directory.GetFiles(source)) {
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)), true);
             }
+        }
+    }
+
+    private static int CheckItems(string folder, string slot, SkinCheckResult result) {
+        int count = 0;
+        string[] files;
+        try {
+            files = Directory.GetFiles(folder);
+        } catch (Exception ex) {
+            result.Errors.Add("Cannot read Items: " + ex.Message);
+            return 0;
+        }
+
+        foreach (string file in files) {
+            if (!Path.GetExtension(file).Equals(".png", StringComparison.OrdinalIgnoreCase)) {
+                continue;
+            }
+
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (!ItemSkins.IsName(name)) {
+                result.Warnings.Add("Unknown Items PNG skipped: " + name + ".");
+                continue;
+            }
+
+            count++;
+            CheckPng(file, name, ItemSkins.FolderName, slot, result);
+        }
+
+        return count;
+    }
+
+    // a source with no Items folder leaves the slot's items alone. a source that has one replaces them.
+    private static void CopyItemFolder(string source, string target) {
+        if (!Directory.Exists(source)) {
+            return;
+        }
+
+        if (Directory.Exists(target)) {
+            Directory.Delete(target, true);
+        }
+
+        foreach (string file in GetPngFiles(source)) {
+            string name = Path.GetFileNameWithoutExtension(file);
+            if (!ItemSkins.IsName(name)) {
+                continue;
+            }
+
+            Directory.CreateDirectory(target);
+            File.Copy(file, Path.Combine(target, name + ".png"), true);
         }
     }
 
