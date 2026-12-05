@@ -972,6 +972,8 @@ public class ServerMain : MonoBehaviour {
 #if FULLGAME
                             // autostart only proceeds once everyone is Ready (CharacterSelectWait).
                             if (!LobbyHostTransfer.HasRequest && !LobbyHostTransfer.Busy && !LobbyHostTransfer.AwaitingTransferredLoad && !LobbyHostTransfer.HoldLobbyAutoStart && !CharacterSelectWait.Waiting) {
+                                // dedicated/headless never resumes an mp_save - always a fresh normal run.
+                                DedicatedSettings.ForceFreshRun();
                                 Multiplayer.DoMultiplayerStatusMessageLog(Lang.GetEN("autostarting_run"));
                                 Chat.Server_ChatAnnouncement("<key:autostarting_run>");
                                 Chat.Server_ChatAnnouncement("Ready up to start...");
@@ -1082,6 +1084,7 @@ public class ServerMain : MonoBehaviour {
                             Multiplayer.DoMultiplayerStatusMessageLog(msg);
                             Chat.Server_ChatAnnouncement("<key:auto_exit_all_left>");
 
+                            DedicatedSettings.ForceFreshRun();
                             PlayerCamera.main.ToMainMenu();
                             return;
                         } else if (
@@ -1093,6 +1096,7 @@ public class ServerMain : MonoBehaviour {
                             Multiplayer.DoMultiplayerStatusMessageLog(msg);
                             Chat.Server_ChatAnnouncement("<key:auto_exit_all_died>");
 
+                            DedicatedSettings.ForceFreshRun();
                             PlayerCamera.main.ToMainMenu();
                             return;
                         }

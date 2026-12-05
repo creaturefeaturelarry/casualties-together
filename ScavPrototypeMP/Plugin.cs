@@ -1061,6 +1061,8 @@ namespace Together {
                                 }
                             }
                     } else {
+                        // dedicated/headless: never resume mp_save on --mp-immidiate-start
+                        DedicatedSettings.ForceFreshRun();
                         prs.StartRun();
                     }
 

@@ -401,6 +401,10 @@ public static class CharacterSelectWait {
     }
 
     public static void HostBeginNewRun(bool loadSave) {
+        if (loadSave && (Net.IsDedicatedServer || Plugin.cmd_start__is_dedicated_server)) {
+            DedicatedSettings.ForceFreshRun();
+            loadSave = false;
+        }
         if (!LobbyHostTransfer.AllowRun(loadSave)) return;
         if (!Net.IsRunning || !Net.IsServer) {
             return;
@@ -416,6 +420,11 @@ public static class CharacterSelectWait {
     }
 
     public static void HostBeginLoadRun() {
+        if (Net.IsDedicatedServer || Plugin.cmd_start__is_dedicated_server) {
+            DedicatedSettings.ForceFreshRun();
+            HostBeginNewRun(false);
+            return;
+        }
         HostContinueDirectly();
     }
 
@@ -486,6 +495,11 @@ public static class CharacterSelectWait {
 
     // startRun -> ready gate; LoadRun / Continue -> direct load
     public static void OnStartOrLoadClicked(bool loadSave) {
+        // dedicated/headless never continues a save - always a fresh normal run.
+        if (loadSave && (Net.IsDedicatedServer || Plugin.cmd_start__is_dedicated_server)) {
+            DedicatedSettings.ForceFreshRun();
+            loadSave = false;
+        }
         if (!LobbyHostTransfer.AllowRun(loadSave)) return;
         if (!Net.IsRunning) {
             return;
