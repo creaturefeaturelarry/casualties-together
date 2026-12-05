@@ -24,6 +24,9 @@ public class PlayerRadial {
     static Sprite _hover;
     static int _actedFrame = -1;
     static bool _closing;
+    // freeze menu at the body spot from Open; don't chase net jitter afterward
+    static Vector3 _pinWorld;
+    static bool _pinned;
 
     public static bool PointerOver => !string.IsNullOrEmpty(WedgeSlice.Hovered);
 
@@ -49,7 +52,7 @@ public class PlayerRadial {
         EnsureHover();
         foreach (string id in Slices)
             Arm(id);
-        Place(target);
+        Place(target, capture: true);
         Refresh();
         GameObject radial = GetObject("radial");
         if (radial == null)
@@ -80,6 +83,8 @@ public class PlayerRadial {
     }
 
     internal static void FinishClose() {
+        _pinned = false;
+        UIInGame.interaction_menu_target_pos = Vector2.zero;
         if (_screen == null)
             return;
         object screen = _screen;
@@ -114,21 +119,27 @@ public class PlayerRadial {
 
     static void OnClosed() {
         _screen = null;
+        _pinned = false;
         WedgeSlice.Hovered = null;
         WedgeSlice.Queued = null;
         if (UIInGame.interaction_menu_target_body != null)
             UIInGame.StopPlayerInteractionMenu();
     }
 
-    static void Place(NetBody target) {
+    static void Place(NetBody target, bool capture = false) {
         GameObject radial = GetObject("radial");
         if (radial == null || Camera.main == null)
             return;
-        Vector3 world = target.body.transform.position;
-        Collider2D col = target.body.GetComponent<Collider2D>();
-        if (col != null)
-            world = col.bounds.center;
-        Vector2 screen = Camera.main.WorldToScreenPoint(world);
+        if (capture || !_pinned) {
+            Vector3 world = target.body.transform.position;
+            Collider2D col = target.body.GetComponent<Collider2D>();
+            if (col != null)
+                world = col.bounds.center;
+            _pinWorld = world;
+            _pinned = true;
+            UIInGame.interaction_menu_target_pos = world;
+        }
+        Vector2 screen = Camera.main.WorldToScreenPoint(_pinWorld);
         RectTransform rect = radial.GetComponent<RectTransform>();
         RectTransform parent = rect.parent as RectTransform;
         if (parent == null)
@@ -284,7 +295,11 @@ public class PlayerRadial {
         bool canFeed = drag != null && (drag.Stats.usable || drag.Stats.wearable) && target.body.alive && ClientMain.ItemCanBeUsedOnThisBody(drag, target.body);
         if (!canFeed || !Claim())
             return;
-        if (!MedicalSync.IsRefusingHelp(target.body)) {
+        if (me != null && target.plr != null && !ProfileConsent.May(me, target.plr, d => d.FeedBlood)) {
+            UIInGame.StopPlayerInteractionMenu();
+            return;
+        }
+        if (!MedicalSync.IsRefusingHelp(target.body) || drag.Stats.ignoreDepression) {
             if (ItemSync.TryGetSyncInfo(drag, out SyncInfo si)) {
                 si.SetIgnoreTimeForRoundTrip();
                 Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_RequestUseItem, si.syncId, target.netId, true);

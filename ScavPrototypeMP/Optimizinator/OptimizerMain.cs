@@ -115,6 +115,9 @@ public static class OptimizerMain {
             return;
         SafetyNet.Tick();
         SlowStamp.Tick();
+        FarBody.Sweep();
+        SyncInfoPark.Sweep();
+        CullWorld.UnparkInView();
         BodyViewParticles.Tick();
         WallholeZones.Tick();
         BagPlace.Tick();

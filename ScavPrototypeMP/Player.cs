@@ -137,6 +137,7 @@ namespace Together {
         public Server_PlayerState ServerPlayerState = null;
 
         public ulong SteamId;
+        public ProfileConsent.RemoteConsent NetConsent;
         public Texture2D IconLarge;
         public Texture2D IconMedium;
         public Texture2D IconSmall;

@@ -17,7 +17,7 @@ namespace KrokV5Optimization;
 internal static class FixSimRange {
     internal static long Grids;
 
-    // one chunk each way: the player's chunk plus its neighbours. searches stay inside that 3x3.
+    // one chunk each way is the search neighborhood. the sim stamp grows to the enemy wake, which is wider than that 3x3.
     internal const int WindowRadius = 1;
 
     static FieldInfo _table;
@@ -64,6 +64,8 @@ internal static class FixSimRange {
             if (pair.Value == null)
                 continue;
             Mark(table, world, pair.Value.pos);
+            if (pair.Value.body != null)
+                Mark(table, world, pair.Value.body.transform.position);
             players++;
         }
         // menu or a tick with no bodies yet. stamp the camera so the local world still simulates.
@@ -149,15 +151,34 @@ internal static class FixSimRange {
         return _table != null ? _table.GetValue(null) as bool[,] : null;
     }
 
-    // chunk under pos, plus WindowRadius each way. out of range indexes are skipped.
+    // chunks needed so the enemy wake around a player is inside the sim table.
+    internal static int WakeChunks(WorldGeneration world) {
+        int size = WorldGeneration.CHUNKSIZE;
+        if (size < 1)
+            size = 64;
+        float wake = 60f;
+        if (CpuAdvConfig.EnemyWakeDistance != null)
+            wake = CpuAdvConfig.EnemyWakeDistance.Value;
+        if (wake < 0f)
+            wake = 0f;
+        int chunks = Mathf.CeilToInt(wake / size);
+        if (chunks < WindowRadius)
+            chunks = WindowRadius;
+        if (chunks > 4)
+            chunks = 4;
+        return chunks;
+    }
+
+    // chunk under pos, plus the wake each way. out of range indexes are skipped.
     internal static void Mark(bool[,] table, WorldGeneration world, Vector2 pos) {
         Vector2Int chunk = world.BlockToChunkPos(world.WorldToBlockPos(pos));
         int maxX = table.GetLength(0) - 1;
         int maxY = table.GetLength(1) - 1;
-        for (int y = chunk.y - WindowRadius; y <= chunk.y + WindowRadius; y++) {
+        int radius = WakeChunks(world);
+        for (int y = chunk.y - radius; y <= chunk.y + radius; y++) {
             if ((uint)y > (uint)maxY)
                 continue;
-            for (int x = chunk.x - WindowRadius; x <= chunk.x + WindowRadius; x++) {
+            for (int x = chunk.x - radius; x <= chunk.x + radius; x++) {
                 if ((uint)x > (uint)maxX)
                     continue;
                 table[x, y] = true;
@@ -309,7 +330,7 @@ static class UpdateChunkVisibility_ClientWindows_MultiplayerPatch {
         Vector2Int chunk = world.BlockToChunkPos(world.WorldToBlockPos(pos));
         int maxX = world.renderChunks.GetLength(0) - 1;
         int maxY = world.renderChunks.GetLength(1) - 1;
-        int radius = FixSimRange.WindowRadius;
+        int radius = FixSimRange.WakeChunks(world);
         for (int y = chunk.y - radius; y <= chunk.y + radius; y++) {
             if ((uint)y > (uint)maxY)
                 continue;

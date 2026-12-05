@@ -881,16 +881,26 @@ public static class UIMainMenu {
             UIBullshit._GUI_SetButtonSkinTexture(GUI.skin.button, false);
 
             GUI.skin.label.alignment = TextAnchor.UpperLeft;
-            var aaaaaaaaaaaaaaaaa = new string[] {
-                Lang.Get("mmct_steam_lobbytype_private"),
-                Lang.Get("mmct_steam_lobbytype_friends"),
-                Lang.Get("mmct_steam_lobbytype_public" ),
-            };
+            bool blockPublic = GlobalBanList.IsLocalBanned() || !GlobalBanList.HasList;
+            var aaaaaaaaaaaaaaaaa = blockPublic
+                ? new string[] {
+                    Lang.Get("mmct_steam_lobbytype_private"),
+                    Lang.Get("mmct_steam_lobbytype_friends"),
+                }
+                : new string[] {
+                    Lang.Get("mmct_steam_lobbytype_private"),
+                    Lang.Get("mmct_steam_lobbytype_friends"),
+                    Lang.Get("mmct_steam_lobbytype_public" ),
+                };
             if (Multiplayer.IsNetworkActiveAndIsClient()) {
                 GUILayout.Label("  "); // u cant get the lobby type as a member 
             } else {
+                if (blockPublic && _STEAM_CHOSEN_LOBBYTYPE >= 2)
+                    _STEAM_CHOSEN_LOBBYTYPE = 1;
                 var oldlobbytype = _STEAM_CHOSEN_LOBBYTYPE;
                 _STEAM_CHOSEN_LOBBYTYPE = GUILayout_DropdownMenu.Dropdown(_STEAM_CHOSEN_LOBBYTYPE, aaaaaaaaaaaaaaaaa, GUILayout.Width(ipportfieldwidth));
+                if (blockPublic && _STEAM_CHOSEN_LOBBYTYPE >= 2)
+                    _STEAM_CHOSEN_LOBBYTYPE = oldlobbytype < 2 ? oldlobbytype : 1;
 
                 if (Net.IsRunning) {
                     if (oldlobbytype != _STEAM_CHOSEN_LOBBYTYPE) {
@@ -898,10 +908,27 @@ public static class UIMainMenu {
 #if PLAYTEST
                         newww = ELobbyType.k_ELobbyTypePublic;
 #endif
-                        if (SteamMatchmaking.SetLobbyType(KSteam.CURRENT_LOBBY.lobby_steamID, newww)) {
-                            log.l($"STEAM: CHANGED LOBBY TYPE TO {newww}");
-                        } else {
-                            _STEAM_CHOSEN_LOBBYTYPE = oldlobbytype;
+                        bool allowTypeChange = true;
+                        if (newww == ELobbyType.k_ELobbyTypePublic) {
+                            try {
+                                GlobalBanList.RefreshAsync().GetAwaiter().GetResult();
+                            } catch (Exception) { }
+                            if (!GlobalBanList.MayHostPublic(out string denyKey)) {
+                                allowTypeChange = false;
+                                _STEAM_CHOSEN_LOBBYTYPE = oldlobbytype;
+                                Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get(denyKey));
+                                Util.PlayUISound(PlayerCamera.UISoundType.Deny);
+                            }
+                        }
+                        if (allowTypeChange) {
+                            if (SteamMatchmaking.SetLobbyType(KSteam.CURRENT_LOBBY.lobby_steamID, newww)) {
+                                log.l($"STEAM: CHANGED LOBBY TYPE TO {newww}");
+                                KSteam.Server_UpdateLobbyData();
+                                if (newww == ELobbyType.k_ELobbyTypePublic)
+                                    GlobalBanList.KickBannedMembersIfPublicHost();
+                            } else {
+                                _STEAM_CHOSEN_LOBBYTYPE = oldlobbytype;
+                            }
                         }
                     }
                 }
@@ -926,7 +953,10 @@ public static class UIMainMenu {
                 Util.PlayUISound(PlayerCamera.UISoundType.MiniClick);
             } else {
             var type = KSteam.NumToLobbyType(_STEAM_CHOSEN_LOBBYTYPE);
-
+            if (type == ELobbyType.k_ELobbyTypePublic && !GlobalBanList.MayHostPublic(out string denyKey)) {
+                Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get(denyKey));
+                Util.PlayUISound(PlayerCamera.UISoundType.Deny);
+            } else {
             var nettttt = Multiplayer.SERVER_TOGGLE_SHOULD_HOST_DEDICATED ? Net.NetType.DedicatedServer : Net.NetType.Host;
 
             Multiplayer.DoMultiplayerStatusMessageLog($"User pressed Create Lobby! {type} -> {nettttt}");
@@ -937,6 +967,7 @@ public static class UIMainMenu {
             );
 
             Util.PlayUISound(PlayerCamera.UISoundType.MiniClick);
+            }
             }
         }
         GUILayout.FlexibleSpace();

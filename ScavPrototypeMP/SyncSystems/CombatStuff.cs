@@ -254,13 +254,15 @@ public static class Body_UseItem_MultiplayerPatch {
         ) {
 
             if (
-                (giver == target_nb || !MedicalSync.IsRefusingHelp(target_nb.body))
+                (giver == target_nb || !MedicalSync.IsRefusingHelp(target_nb.body) || si.item.Stats.ignoreDepression)
                 && (giver == target_nb || Util.CanHandOff(giver.body, target_nb.body, out _))
                 && (si.item.Stats.usable || si.item.Stats.wearable)
                 && ItemSync.CheckIfBodyReachThisItem(si, giver.body)
                 && !CombatStuff.ItemIsUsedForAttacking(si.item)
                 // queued use requests can arrive after a one-bite food already hit 0.
                 && (si.item.Stats.wearable || !ItemSync.TooSpentToUse(si.item))
+                && (giver == target_nb || target_nb.plr == null || giverPlr == null
+                    || ProfileConsent.May(giverPlr, target_nb.plr, d => d.FeedBlood, alert: false))
             ) {
                 var useItemFunc = () => {
                     if (giver == target_nb && giver.IsLocal) {
@@ -2264,8 +2266,9 @@ public static class GunScript_Fire_MultiplayerPatch {
 
         if (gun.muzzleParticle != null)
             gun.muzzleParticle.Play();
+        // the shooter's own Fire stays 2D. everyone else hears this copy, so it has to fall off with distance.
         if (gun.fireSound != null)
-            Sound.Play(gun.fireSound, gun.transform.position, twoDimensional: true, pitchShift: false);
+            Sound.Play(gun.fireSound, gun_barrel_origin, twoDimensional: false, pitchShift: false);
         gst.ApplyRecoil();
 
         // picture only. chamber and the tube are applied by the server, then synced.
@@ -3104,15 +3107,14 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
                     return false;
                 }
 
-                if (limb.isVital) { // is UpTorso
-                    if (!limb.body.limbs[(int)Body.LimbNum.Head].dismembered) {// only allow if head is removed 
-                        return false;
-                    }
-                } else { // is DownTorso 
-                    if (!limb.body.limbs[(int)Body.LimbNum.UpTorso].dismembered) {// only allow if uptorso is removed (but by then it will be already gone because of how Dismember works)
-                        return false;
-                    }
-                }
+                var prerequisite = limb.isVital ? Body.LimbNum.Head : Body.LimbNum.UpTorso;
+#if FULLGAME
+                // a harvested head or torso stays attached, so the next part would otherwise stay locked.
+                if (limb.body.TryGetComponent(out NetBody harvested)
+                    && (harvested.harvestedVitalParts & (1 << (int)prerequisite)) != 0)
+                    return true;
+#endif
+                return limb.body.limbs[(int)prerequisite].dismembered;
             }
         }
         return true;
@@ -3175,11 +3177,26 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
             }
         }
 
-        if (limb.body.TryGetComponent(out NetBody npc)) {
+        if (Net.IsServer && limb.body.TryGetComponent(out NetBody npc)) {
 
             var notaccidental = limb.body.IsDeadOrCriticallyDying();
-
-            foreach (Limb lowerLimb in TourniquetScript.GetLowerLimbs(limb)) {
+            IEnumerable<Limb> dropLimbs;
+#if FULLGAME
+            byte vitalBit = 0;
+            bool spendVital = false;
+            // these parts stay attached, so a second cut would drop another organ. one yield each.
+            // a skipped alternating drop does not spend the part, or the corpse can yield nothing.
+            if (limb.isHead || limb.isVital || limb.isAbdomen) {
+                vitalBit = (byte)(1 << Util.GetLimbIndex(limb));
+                bool canHarvest = !limb.body.alive && (npc.harvestedVitalParts & vitalBit) == 0;
+                spendVital = canHarvest;
+                dropLimbs = canHarvest ? new[] { limb } : Array.Empty<Limb>();
+            } else
+#endif
+            {
+                dropLimbs = TourniquetScript.GetLowerLimbs(limb);
+            }
+            foreach (Limb lowerLimb in dropLimbs) {
                 lowerLimb.shrapnel = 0;// original does not do that lol 
 
                 if (lowerLimb.dismembered) {
@@ -3206,6 +3223,10 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
 
                 if (!limb.body.alive) {
                     npc.butchering_dropmeat_skip_counter++;
+#if FULLGAME
+                    if (spendVital)
+                        npc.harvestedVitalParts |= vitalBit;
+#endif
                 }
             }
         }

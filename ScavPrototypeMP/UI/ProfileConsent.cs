@@ -1,8 +1,10 @@
 using CasualtiesTogetherUtils;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using LiteNetLib;
 using Newtonsoft.Json;
 using TMPro;
 using UnityEngine;
@@ -10,7 +12,7 @@ using UnityEngine.EventSystems;
 
 namespace Together;
 
-// Local consent for what other players may do to you. Not every action reads this yet.
+// Local consent for what other players may do to you. Synced to the host for enforcement.
 public static class ProfileConsent {
     public enum Allow {
         Always,
@@ -27,12 +29,14 @@ public static class ProfileConsent {
     }
 
     const string PrefKey = "KrokoshaMultiplayer_ProfileConsent";
+    const string NetMsg = "together.consent";
 
     static readonly Allow[] Standard = { Allow.Always, Allow.UnconsciousOnly, Allow.Never };
     static readonly Allow[] Touch = { Allow.Always, Allow.Never };
     static readonly Allow[] AmputateOptions = { Allow.Always, Allow.UnconsciousOnly, Allow.InfectedOnly, Allow.Never };
 
     static bool _loaded;
+    static bool _netRegistered;
     static Data _data = Data.AllowAll();
 
     public static Choice Pickup => Get(ref _data.Pickup);
@@ -45,6 +49,231 @@ public static class ProfileConsent {
     public static Choice Hug => Get(ref _data.Hug);
     public static Choice Pat => Get(ref _data.Pat);
     public static Choice Amputate => Get(ref _data.Amputate);
+
+    public sealed class RemoteConsent {
+        public Data Data = Data.AllowAll();
+        public readonly HashSet<ulong> TrustedSteam = new HashSet<ulong>();
+        public readonly HashSet<string> TrustedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public delegate Choice ChoicePick(Data data);
+
+    // actor wants to do something to victim. victim's prefs + trust list decide.
+    public static bool May(ScavPlayer actor, ScavPlayer victim, ChoicePick pick, bool alert = true) {
+        if (actor == null || victim == null || actor == victim || pick == null)
+            return true;
+        if (!Net.IsRunning)
+            return true;
+        Data data = DataFor(victim);
+        bool trusted = VictimTrusts(victim, actor);
+        Choice choice = pick(data);
+        Allow allow = trusted ? choice.Trusted : choice.Strangers;
+        if (Matches(allow, victim.body))
+            return true;
+        if (alert)
+            Deny(actor);
+        return false;
+    }
+
+    public static bool IsAlways(ScavPlayer actor, ScavPlayer victim, ChoicePick pick) {
+        if (actor == null || victim == null || actor == victim || pick == null)
+            return true;
+        Data data = DataFor(victim);
+        bool trusted = VictimTrusts(victim, actor);
+        Allow allow = trusted ? pick(data).Trusted : pick(data).Strangers;
+        return allow == Allow.Always;
+    }
+
+    // Disabled sits out of together-sleep. Enabled opts in even if the host disabled sleep.
+    // HostDecision follows Multiplayer.rules.DisableSleep.
+    public static bool SleepAllowed(ScavPlayer plr) {
+        SleepChoice sleep = plr == null ? SleepChoice.HostDecision : DataFor(plr).Sleep;
+        if (sleep == SleepChoice.Disabled)
+            return false;
+        if (sleep == SleepChoice.Enabled)
+            return true;
+        return !Multiplayer.rules.DisableSleep;
+    }
+
+    public static bool Matches(Allow allow, Body body) {
+        switch (allow) {
+            case Allow.Never:
+                return false;
+            case Allow.UnconsciousOnly:
+                return body != null && (!body.conscious || body.sleeping || body.consciousness <= 30f);
+            case Allow.InfectedOnly:
+                return IsInfected(body);
+            default:
+                return true;
+        }
+    }
+
+    public static bool IsInjectItem(Item item) {
+        if (item == null || string.IsNullOrEmpty(item.id))
+            return false;
+        string id = item.id;
+        return id.IndexOf("syringe", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("injector", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("morphine", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("fentanyl", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("adrenaline", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("epinephrine", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.EndsWith("shot", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void Deny(ScavPlayer actor) {
+        if (actor == null)
+            return;
+        if (actor.IsLocal && PlayerCamera.main != null) {
+            PlayerCamera.main.DoAlert(Lang.Get("deny_refuse"));
+            PlayerCamera.main.PlayUISound(PlayerCamera.UISoundType.Deny);
+            return;
+        }
+        if (Net.IsServer)
+            actor.Server_DoAlertSingle(Lang.MarkMsgAsLocaleKey("deny_refuse"));
+    }
+
+    static Data DataFor(ScavPlayer victim) {
+        Load();
+        if (victim == null || victim.IsLocal)
+            return _data;
+        if (victim.NetConsent != null)
+            return victim.NetConsent.Data;
+        return Data.AllowAll();
+    }
+
+    static bool VictimTrusts(ScavPlayer victim, ScavPlayer actor) {
+        if (victim == null || actor == null)
+            return false;
+        if (victim.IsLocal)
+            return TrustList.IsTrusted(actor.SteamId, actor.playerName);
+        RemoteConsent remote = victim.NetConsent;
+        if (remote == null)
+            return false;
+        if (actor.SteamId != 0 && remote.TrustedSteam.Contains(actor.SteamId))
+            return true;
+        return !string.IsNullOrEmpty(actor.playerName) && remote.TrustedNames.Contains(actor.playerName);
+    }
+
+    static bool IsInfected(Body body) {
+        if (body == null)
+            return false;
+        if (body.sicknessAmount >= 15f || body.septicShock >= 5f)
+            return true;
+        if (body.limbs == null)
+            return false;
+        for (int i = 0; i < body.limbs.Length; i++) {
+            Limb limb = body.limbs[i];
+            if (limb != null && !limb.dismembered && limb.infectionAmount >= 20f)
+                return true;
+        }
+        return false;
+    }
+
+    public static void RegisterNet() {
+        if (_netRegistered)
+            return;
+        _netRegistered = true;
+        Multiplayer.RegisterCustomServerReceiver(NetMsg, OnServer);
+        Multiplayer.RegisterCustomClientReceiver(NetMsg, OnClient);
+    }
+
+    public static void PublishLocal() {
+        RegisterNet();
+        Load();
+        if (!Net.IsRunning)
+            return;
+        if (Net.IsServer) {
+            ApplyLocalToPlayer(ScavPlayer.LocalPlayer);
+            return;
+        }
+        if (!Net.IsClient)
+            return;
+        var writer = Multiplayer.CreateNamedWriter(NetMsg);
+        writer.Put(SnapshotJson() ?? "");
+        WriteTrust(writer);
+        Net.Client_Send(DeliveryMethod.ReliableOrdered, writer);
+    }
+
+    static void ApplyLocalToPlayer(ScavPlayer plr) {
+        if (plr == null)
+            return;
+        if (plr.NetConsent == null)
+            plr.NetConsent = new RemoteConsent();
+        plr.NetConsent.Data = _data;
+        plr.NetConsent.TrustedSteam.Clear();
+        plr.NetConsent.TrustedNames.Clear();
+        if (TrustList.Instance == null)
+            return;
+        foreach (TrustList.TrustEntry entry in TrustList.Entries) {
+            if (entry == null)
+                continue;
+            if (entry.steamid != 0)
+                plr.NetConsent.TrustedSteam.Add(entry.steamid);
+            else if (!string.IsNullOrEmpty(entry.name))
+                plr.NetConsent.TrustedNames.Add(entry.name);
+        }
+    }
+
+    static void WriteTrust(LiteNetLib.Utils.NetDataWriter writer) {
+        var steam = new List<ulong>();
+        var names = new List<string>();
+        if (TrustList.Instance != null) {
+            foreach (TrustList.TrustEntry entry in TrustList.Entries) {
+                if (entry == null)
+                    continue;
+                if (entry.steamid != 0)
+                    steam.Add(entry.steamid);
+                else if (!string.IsNullOrEmpty(entry.name))
+                    names.Add(entry.name);
+            }
+        }
+        writer.Put(steam.Count);
+        for (int i = 0; i < steam.Count; i++)
+            writer.Put(steam[i]);
+        writer.Put(names.Count);
+        for (int i = 0; i < names.Count; i++)
+            writer.Put(names[i] ?? "");
+    }
+
+    static void OnServer(ScavPlayer sender, LiteNetLib.Utils.NetDataReader reader) {
+        if (sender == null)
+            return;
+        string json = reader.GetString();
+        if (sender.NetConsent == null)
+            sender.NetConsent = new RemoteConsent();
+        try {
+            sender.NetConsent.Data = string.IsNullOrEmpty(json) ? Data.AllowAll() : JsonConvert.DeserializeObject<Data>(json);
+        } catch (Exception) {
+            sender.NetConsent.Data = Data.AllowAll();
+        }
+        sender.NetConsent.TrustedSteam.Clear();
+        sender.NetConsent.TrustedNames.Clear();
+        int steamCount = reader.GetInt();
+        for (int i = 0; i < steamCount; i++)
+            sender.NetConsent.TrustedSteam.Add(reader.GetULong());
+        int nameCount = reader.GetInt();
+        for (int i = 0; i < nameCount; i++) {
+            string name = reader.GetString();
+            if (!string.IsNullOrEmpty(name))
+                sender.NetConsent.TrustedNames.Add(name);
+        }
+    }
+
+    static void OnClient(LiteNetLib.Utils.NetDataReader reader) {
+        // host can ask clients to republish after join.
+        if (reader.GetString() == "ask")
+            PublishLocal();
+    }
+
+    public static void AskClient(ScavPlayer plr) {
+        if (!Net.IsServer || plr == null || plr.IsLocal)
+            return;
+        RegisterNet();
+        var writer = Multiplayer.CreateNamedWriter(NetMsg);
+        writer.Put("ask");
+        Net.Server_SendTo(DeliveryMethod.ReliableOrdered, writer, plr);
+    }
 
     public enum SleepChoice {
         HostDecision = 0,
@@ -64,7 +293,7 @@ public static class ProfileConsent {
         return choice;
     }
 
-    struct Data {
+    public struct Data {
         public Choice Pickup;
         public Choice FeedBlood;
         public Choice Inject;
@@ -112,6 +341,7 @@ public static class ProfileConsent {
     static void Save() {
         PlayerPrefs.SetString(PrefKey, JsonConvert.SerializeObject(_data));
         PlayerPrefs.Save();
+        PublishLocal();
     }
 
     static Vector2 _scroll;

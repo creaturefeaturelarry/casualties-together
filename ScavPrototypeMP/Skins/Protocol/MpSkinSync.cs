@@ -160,6 +160,30 @@ internal static class MpSkinSync {
         return null;
     }
 
+    // item art for a remote body. the local body reads LoadedItemSprites instead.
+    internal static IReadOnlyDictionary<string, Sprite> ItemSpritesForBody(Body body) {
+        if (body == null || !MpBody.IsActive || MpBody.CanApply(body)) {
+            return null;
+        }
+
+        uint network = MpBody.GetNetworkIdForBody(body);
+        if (network == 0 || !SpriteReplacerPlugin.DownloadSkins) {
+            return null;
+        }
+
+        if (Skins.TryGetValue(network, out MpSkinPackage package) && package != null
+            && package.ItemSprites.Count > 0 && PackageMatchesBody(package, body)) {
+            return package.ItemSprites;
+        }
+
+        if (Pending.TryGetValue(network, out MpSkinPackage pending) && pending != null
+            && pending.ItemSprites.Count > 0 && PackageMatchesBody(pending, body)) {
+            return pending.ItemSprites;
+        }
+
+        return null;
+    }
+
     static bool PackageMatchesBody(MpSkinPackage package, Body body) {
         if (package == null || body == null) {
             return false;

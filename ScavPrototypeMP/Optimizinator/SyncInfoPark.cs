@@ -14,6 +14,8 @@ static class SyncInfoPark
 {
 	static readonly HashSet<SyncInfo> Pending = new HashSet<SyncInfo>();
 	static readonly HashSet<SyncInfo> Parked = new HashSet<SyncInfo>();
+	static readonly List<SyncInfo> SweepList = new List<SyncInfo>(16);
+	static float _sweepAt;
 	static object _alive;
 	static MethodInfo _add;
 	static MethodInfo _remove;
@@ -61,6 +63,35 @@ static class SyncInfoPark
 			Parked.Add(si);
 		}
 		Pending.Clear();
+	}
+
+	// a missed diff used to leave the entity out of the alive set while its mesh sat in the window.
+	internal static void Sweep()
+	{
+		if (Net.IsServer || !Net.IsClient || Parked.Count == 0)
+			return;
+		float now = Time.unscaledTime;
+		if (now < _sweepAt)
+			return;
+		_sweepAt = now + 1f;
+		if (!Ready())
+			return;
+		SweepList.Clear();
+		foreach (SyncInfo si in Parked)
+		{
+			if (si == null || si.go == null)
+				continue;
+			if (SyncStep.NearAny(si.go.transform.position, 0f))
+				SweepList.Add(si);
+		}
+		for (int i = 0; i < SweepList.Count; i++)
+		{
+			SyncInfo si = SweepList[i];
+			if (!Parked.Remove(si))
+				continue;
+			Pending.Remove(si);
+			_add.Invoke(_alive, new object[] { si });
+		}
 	}
 
 	static void AfterDelta(InternalEntity entity)

@@ -47,6 +47,24 @@ internal static class Keep
 			return true;
 		if (go.GetComponent<SoundCannon>() != null)
 			return true;
+		// traps share the enemy wake so they arm before the prop ring.
+		if (go.GetComponent<BearTrap>() != null)
+			return true;
+		if (go.GetComponent<FanTrap>() != null)
+			return true;
+		if (go.GetComponent<SpikeStabberScript>() != null)
+			return true;
+		if (go.GetComponent<JumpPadScript>() != null)
+			return true;
+		if (go.GetComponent<MineScript>() != null)
+			return true;
+		if (go.GetComponent<CoilScript>() != null)
+			return true;
+		if (go.GetComponent<GunmineScript>() != null)
+			return true;
+		// climbables keep their own announce path; cull still uses the enemy wake.
+		if (IsClimbable(go))
+			return true;
 		if (HazardName(go.name))
 			return true;
 		BuildingEntity build = go.GetComponent<BuildingEntity>();
@@ -54,6 +72,20 @@ internal static class Keep
 			return true;
 		Item item = go.GetComponent<Item>();
 		if (item != null && HazardName(item.id))
+			return true;
+		return false;
+	}
+
+	// sandvine / rope / spicevine / grabber. not a trap name match.
+	internal static bool IsClimbable(GameObject go)
+	{
+		if (go == null)
+			return false;
+		if (go.GetComponent<Climbable>() != null)
+			return true;
+		if (go.GetComponent<TrackerClimbableEntity>() != null)
+			return true;
+		if (go.GetComponent<GrabberPlant>() != null)
 			return true;
 		return false;
 	}
@@ -116,6 +148,18 @@ internal static class Keep
 		if (value.IndexOf("dynamite", System.StringComparison.OrdinalIgnoreCase) >= 0)
 			return true;
 		if (value.IndexOf("soundcannon", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("beartrap", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("fantrap", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("spikestab", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("jumppad", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("gunmine", System.StringComparison.OrdinalIgnoreCase) >= 0)
+			return true;
+		if (value.IndexOf("landmine", System.StringComparison.OrdinalIgnoreCase) >= 0)
 			return true;
 		return false;
 	}

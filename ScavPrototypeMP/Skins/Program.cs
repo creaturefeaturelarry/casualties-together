@@ -76,6 +76,8 @@ public class SpriteReplacerPlugin : MonoBehaviour {
         return SkinSettings.Folder(SkinSettings.experimentSkin);
     }
     public static Dictionary<string, Sprite> LoadedSprites = new Dictionary<string, Sprite>();
+    // worn-item replacements. never applied to a dropped item's renderer.
+    public static Dictionary<string, Sprite> LoadedItemSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
     internal static readonly HashSet<string> ColoredWoundSprites = new HashSet<string>();
     internal static ManualLogSource Log;
 
@@ -432,6 +434,7 @@ public class SpriteReplacerPlugin : MonoBehaviour {
 
         LoadedSprites.Clear();
         ColoredWoundSprites.Clear();
+        ItemSkins.ClearLoaded();
         _appliedFolder = null;
         _appliedSpecies = -1;
         _activeSlot = SkinSettings.DefaultFolder;
@@ -590,9 +593,11 @@ public class SpriteReplacerPlugin : MonoBehaviour {
 
         string bodyPath = Path.Combine(basePath, "Body");
         string headPath = Path.Combine(basePath, "Head");
+        string itemPath = Path.Combine(basePath, ItemSkins.FolderName);
         // empty prepared dirs are not a character. need pngs.
         return (Directory.Exists(bodyPath) && Directory.GetFiles(bodyPath, "*.png").Length > 0) ||
-               (Directory.Exists(headPath) && Directory.GetFiles(headPath, "*.png").Length > 0);
+               (Directory.Exists(headPath) && Directory.GetFiles(headPath, "*.png").Length > 0) ||
+               (Directory.Exists(itemPath) && Directory.GetFiles(itemPath, "*.png").Length > 0);
     }
 
 
@@ -613,6 +618,8 @@ public class SpriteReplacerPlugin : MonoBehaviour {
         LocalSkinLeft.Link(LoadedSprites);
         // milky/dune slots often keep experiment* filenames. map them onto the live sprite names.
         SpeciesAliases.Add(LoadedSprites, ActiveSpecies);
+        // item pngs stay out of LoadedSprites. they are put on only while this body wears the item.
+        ItemSkins.LoadSlot(SlotDirectory(character));
         SkinTrace.Event("load-slot", SkinTrace.SlotSummary(character, LoadedSprites, ActiveSpecies));
     }
 
@@ -680,6 +687,7 @@ public class SpriteReplacerPlugin : MonoBehaviour {
         }
 
         WoundViewIntegration.ApplyAll();
+        ItemSkins.RefreshAll();
         DefaultSpriteExport.ExportNew();
     }
 
