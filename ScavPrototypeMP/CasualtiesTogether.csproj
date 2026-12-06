@@ -71,28 +71,28 @@
 		<EmbeddedResource Include="assets\casualtiestogether-d.bin" />
 		<EmbeddedResource Include="assets\cooltextshader.bundle" />
 		<EmbeddedResource Include="assets\locale\EN.json" />
-		<EmbeddedResource Include="UI\BanReasonDialog.cclui.json">
+		<EmbeddedResource Include="assets\ui\BanReasonDialog.cclui.json">
 			<LogicalName>BanReasonDialog.cclui.json</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\PlayerProfile.cclui.json">
+		<EmbeddedResource Include="assets\ui\PlayerProfile.cclui.json">
 			<LogicalName>PlayerProfile.cclui.json</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\PlayerRadial.cclui.json">
+		<EmbeddedResource Include="assets\ui\PlayerRadial.cclui.json">
 			<LogicalName>PlayerRadial.cclui.json</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\radialWedge.png">
+		<EmbeddedResource Include="assets\ui\radialWedge.png">
 			<LogicalName>radialWedge.png</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\radialWedgeHover.png">
+		<EmbeddedResource Include="assets\ui\radialWedgeHover.png">
 			<LogicalName>radialWedgeHover.png</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\radialHub.png">
+		<EmbeddedResource Include="assets\ui\radialHub.png">
 			<LogicalName>radialHub.png</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\MpGamemodes.cclui.json">
+		<EmbeddedResource Include="assets\ui\MpGamemodes.cclui.json">
 			<LogicalName>MpGamemodes.cclui.json</LogicalName>
 		</EmbeddedResource>
-		<EmbeddedResource Include="UI\MpGamemodeMaps.cclui.json">
+		<EmbeddedResource Include="assets\ui\MpGamemodeMaps.cclui.json">
 			<LogicalName>MpGamemodeMaps.cclui.json</LogicalName>
 		</EmbeddedResource>
 		<EmbeddedResource Include="assets\locale\es-ES.json" />
@@ -511,7 +511,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<EmbeddedResource Include="Skins\spritereplacer1.png">
+		<EmbeddedResource Include="assets\textures\spritereplacer1.png">
 			<LogicalName>body_sprite_replacer.resources.spritereplacer1.png</LogicalName>
 		</EmbeddedResource>
 	</ItemGroup>
