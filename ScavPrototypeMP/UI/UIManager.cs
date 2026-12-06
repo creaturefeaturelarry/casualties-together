@@ -36,7 +36,7 @@ public static class AdaptiveButton_overlayActive_MultiplayerPatch {
         if (Con.IsConsoleOpen()) {
             __result = true;
         }
-        if (UIMainMenu.IsOpen()) {
+        if (UIMainMenu.IsOpen() || HostTransferUI.IsModalOpen) {
             __result = true;
         }
     }
