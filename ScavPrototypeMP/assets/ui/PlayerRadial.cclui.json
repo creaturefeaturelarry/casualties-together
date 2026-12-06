@@ -49,11 +49,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnWounds",
-          "tooltip": {
-            "title": "Wound view",
-            "desc": "Open their wounds."
-          }
+          "onClick": "OnWounds"
         },
         {
           "id": "inventory",
@@ -79,11 +75,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnInventory",
-          "tooltip": {
-            "title": "Inventory",
-            "desc": "Open their inventory, or give the held item."
-          }
+          "onClick": "OnInventory"
         },
         {
           "id": "feed",
@@ -109,11 +101,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnFeed",
-          "tooltip": {
-            "title": "Feed on",
-            "desc": "Bite them."
-          }
+          "onClick": "OnFeed"
         },
         {
           "id": "hug",
@@ -139,11 +127,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnHug",
-          "tooltip": {
-            "title": "Hug",
-            "desc": "Hug them."
-          }
+          "onClick": "OnHug"
         },
         {
           "id": "carry",
@@ -169,11 +153,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnCarry",
-          "tooltip": {
-            "title": "Carry",
-            "desc": "Pick them up."
-          }
+          "onClick": "OnCarry"
         },
         {
           "id": "piggyback",
@@ -199,11 +179,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnPiggyback",
-          "tooltip": {
-            "title": "Piggyback",
-            "desc": "Climb onto their back."
-          }
+          "onClick": "OnPiggyback"
         },
         {
           "id": "push",
@@ -229,11 +205,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnPush",
-          "tooltip": {
-            "title": "Push",
-            "desc": "Shove them."
-          }
+          "onClick": "OnPush"
         },
         {
           "id": "pat",
@@ -259,11 +231,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnPat",
-          "tooltip": {
-            "title": "Pat",
-            "desc": "Pat their head."
-          }
+          "onClick": "OnPat"
         },
         {
           "id": "profile",
@@ -289,11 +257,7 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnProfile",
-          "tooltip": {
-            "title": "Profile",
-            "desc": "Their consent settings."
-          }
+          "onClick": "OnProfile"
         },
         {
           "id": "trust",
@@ -319,11 +283,24 @@
           "imageType": "simple",
           "preserveAspect": true,
           "text": "",
-          "onClick": "OnTrust",
-          "tooltip": {
-            "title": "Trust",
-            "desc": "Trust or untrust them."
-          }
+          "onClick": "OnTrust"
+        },
+        {
+          "id": "pointer",
+          "name": "Pointer",
+          "type": "image",
+          "pos": [
+            0,
+            0
+          ],
+          "size": [
+            240,
+            240
+          ],
+          "sprite": "embed:radialPointer.png",
+          "imageType": "simple",
+          "preserveAspect": true,
+          "raycast": false
         },
         {
           "id": "hub",
@@ -334,8 +311,8 @@
             0
           ],
           "size": [
-            192,
-            192
+            200,
+            200
           ],
           "sprite": "embed:radialHub.png",
           "imageType": "simple",

@@ -89,6 +89,9 @@
 		<EmbeddedResource Include="assets\ui\radialHub.png">
 			<LogicalName>radialHub.png</LogicalName>
 		</EmbeddedResource>
+		<EmbeddedResource Include="assets\ui\radialPointer.png">
+			<LogicalName>radialPointer.png</LogicalName>
+		</EmbeddedResource>
 		<EmbeddedResource Include="assets\ui\MpGamemodes.cclui.json">
 			<LogicalName>MpGamemodes.cclui.json</LogicalName>
 		</EmbeddedResource>
