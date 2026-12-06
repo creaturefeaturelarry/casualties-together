@@ -21,6 +21,7 @@ using System.Runtime.InteropServices;
 using Together;
 using Unity.VisualScripting;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -207,6 +208,8 @@ namespace Together {
                 log.LogError("PlayerPrefs: FORCE_DISABLE_MP_MOD: LOADING: " + e.ToString());
             }
             CheckCommandlineArgsForThisMod();
+            DedicatedSettings.EnsureFiles();
+            DedicatedConsole.Open();
 
             try {
                 PlayerPrefsExtended.SetBool(FORCEDISABLE_PLAYERPREF_KEY, FORCE_DISABLE_MP_MOD);
@@ -387,6 +390,12 @@ namespace Together {
                 log.LogError("TeammateList init: " + e);
             }
 
+            try {
+                AudioMute.Sync();
+            } catch (Exception e) {
+                log.LogError("audio mute: " + e);
+            }
+
             base.StartCoroutine(DelayedDelayedTestGameStartImmidiate());
         }
 
@@ -506,6 +515,7 @@ namespace Together {
         public static string cmd_start__steam_lobby_type = "public";
         public static bool cmd_start__is_client = false;
         public static bool cmd_start__is_dedicated_server = false;
+        public static bool cmd_joinself = false;
         public static bool cmd_autobrowser = false;
         public static float cmd_autobrowser_delay = 5f;
         // after browser refresh, join first joinable lobby whose name contains this substring
@@ -648,6 +658,22 @@ namespace Together {
                     plrname_override = true;
                     log.LogInfo($"CMD: set name to: {UIMainMenu.USERINPUT_NAME}");
                 }
+                if (arg == "--mp-verifyhash") {
+                    i++; if (i == args.Length) {
+                        break;
+                    }
+                    arg = args[i];
+                    Multiplayer.SERVER_TOGGLE_CHECK_GAME_HASH = arg == "1" || arg == "true";
+                    AnyCmdArgsPassed = true;
+                }
+                if (arg == "--mp-enforcemods") {
+                    i++; if (i == args.Length) {
+                        break;
+                    }
+                    arg = args[i];
+                    Multiplayer.SERVER_TOGGLE_ENFORCE_MODLIST = arg == "1" || arg == "true";
+                    AnyCmdArgsPassed = true;
+                }
                 if (arg == ("--mp-setpass")) {
                     i++; if (i == args.Length) {
                         break;
@@ -775,6 +801,12 @@ namespace Together {
 
 
 
+                if (arg == "--mp-joinself") {
+                    cmd_joinself = true;
+                    AnyCmdArgsPassed = true;
+                    Application.runInBackground = true;
+                    log.LogInfo("CMD: Will join the local dedicated owner pipe");
+                }
                 if (arg == "--mp-nosteam"
                     || gggg(arg, "nosteam")
                     || gggg(arg, "no-steam")
@@ -786,7 +818,7 @@ namespace Together {
             }
 
 
-            AnyCmdArgsPassed = AnyCmdArgsPassed || FORCE_NO_STEAM || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser;
+            AnyCmdArgsPassed = AnyCmdArgsPassed || FORCE_NO_STEAM || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser || cmd_joinself;
             if (start_network) {
                 Application.runInBackground = true;
                 log.LogInfo($"CMD: Will start network.");
@@ -950,6 +982,16 @@ namespace Together {
                 }
             }
 
+            if (cmd_joinself) {
+                Application.runInBackground = true;
+                while (!Net.IsConnected && Util.IsInMainMenu()) {
+                    OwnerPipe.BeginClient();
+                    yield return new WaitForSeconds(0.5f);
+                    if (Net.IsConnected || Util.IsInWorld())
+                        break;
+                }
+            }
+
             if (start_network) {
                 Application.runInBackground = true;
                 if (Plugin.cmd_start__steam_lobby) {
@@ -1019,6 +1061,8 @@ namespace Together {
                                 }
                             }
                     } else {
+                        // dedicated/headless: never resume mp_save on --mp-immidiate-start
+                        DedicatedSettings.ForceFreshRun();
                         prs.StartRun();
                     }
 
@@ -1306,35 +1350,144 @@ namespace Together {
         }
 
         private void Update() {
-            CapPhysicsCatchUp();
-            FriendThrow.Tick();
-            using (FindTheBugInator.Time(FindTheBugInator.Plugin)) {
-                TitleScreenFpsCap.Tick();
-                PlayerCheckpoint.Tick();
-                CraftCommit.Tick();
-                MoveCommit.Tick();
-                TorchWet.Tick();
-                UntouchedDespawn.Tick();
+            HeadlessLaunch.Tick();
+            DedicatedConsole.Tick();
+            AudioMute.Tick();
+            long t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/CatchUp");
+            try {
+                CapPhysicsCatchUp();
+            } finally {
+                EndUpdateSample(0, t);
             }
-            using (FindTheBugInator.Time(FindTheBugInator.Chunks)) {
-                ChunkSleep.Tick();
-                BagSleep.Tick();
-                ClientSpiderBite.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/FriendThrow");
+            try {
+                FriendThrow.Tick();
+            } finally {
+                EndUpdateSample(1, t);
             }
-            using (FindTheBugInator.Time(FindTheBugInator.Opt)) {
-                OptimizerMain.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Commits");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Plugin)) {
+                    TitleScreenFpsCap.Tick();
+                    PlayerCheckpoint.Tick();
+                    CraftCommit.Tick();
+                    MoveCommit.Tick();
+                    TorchWet.Tick();
+                    UntouchedDespawn.Tick();
+                }
+            } finally {
+                EndUpdateSample(2, t);
             }
-
-            using (FindTheBugInator.Time(FindTheBugInator.Roster)) {
-                UI.TeammateList.TeammateListHost.Tick();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Chunks");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Chunks)) {
+                    BagSleep.Tick();
+                    ClientSpiderBite.Tick();
+                }
+            } finally {
+                EndUpdateSample(3, t);
+            }
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Opt");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Opt)) {
+                    OptimizerMain.Tick();
+                }
+            } finally {
+                EndUpdateSample(4, t);
+            }
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Roster");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Roster)) {
+                    UI.TeammateList.TeammateListHost.Tick();
+                }
+            } finally {
+                EndUpdateSample(5, t);
             }
 #if FULLGAME
-            using (FindTheBugInator.Time(FindTheBugInator.Crystals)) {
-                CrystalChunkSim.Tick();
-                CrystalAuthority.ClientTickBlankResync();
-                BlueHeartMp.EnsurePresent();
+            t = Stopwatch.GetTimestamp();
+            Profiler.BeginSample("Together.Update/Crystals");
+            try {
+                using (FindTheBugInator.Time(FindTheBugInator.Crystals)) {
+                    CrystalChunkSim.Tick();
+                    CrystalAuthority.ClientTickBlankResync();
+                }
+            } finally {
+                EndUpdateSample(6, t);
             }
 #endif
+            NoteUpdateSamples();
+        }
+
+        const int UpdateSamples = 7;
+        static readonly long[] _updateSum = new long[UpdateSamples];
+        static readonly long[] _updateMax = new long[UpdateSamples];
+        static int _updateFrames;
+        static int _updateReports;
+
+        static void EndUpdateSample(int id, long start) {
+            Profiler.EndSample();
+            long dt = Stopwatch.GetTimestamp() - start;
+            if (dt <= 0)
+                return;
+            _updateSum[id] += dt;
+            if (dt > _updateMax[id])
+                _updateMax[id] = dt;
+        }
+
+        static void NoteUpdateSamples() {
+            WorldGeneration world = WorldGeneration.world;
+            if (world == null || !world.worldExists || world.generatingWorld) {
+                if (_updateFrames > 0)
+                    ResetUpdateSamples();
+                return;
+            }
+            _updateFrames++;
+            if (_updateReports == 0 && _updateFrames == 2000)
+                ReportUpdateSamples();
+            else if (_updateReports == 1 && _updateFrames == 5000)
+                ReportUpdateSamples();
+        }
+
+        static void ResetUpdateSamples() {
+            Array.Clear(_updateSum, 0, _updateSum.Length);
+            Array.Clear(_updateMax, 0, _updateMax.Length);
+            _updateFrames = 0;
+            _updateReports = 0;
+        }
+
+        static void ReportUpdateSamples() {
+            _updateReports++;
+            int n = _updateFrames;
+            double freq = Stopwatch.Frequency;
+            log.LogInfo("plugin.update frames=" + n
+                + " catchup=" + UpdateMs(0, n, freq)
+                + " friend=" + UpdateMs(1, n, freq)
+                + " commits=" + UpdateMs(2, n, freq)
+                + " chunks=" + UpdateMs(3, n, freq)
+                + " opt=" + UpdateMs(4, n, freq)
+                + " roster=" + UpdateMs(5, n, freq)
+                + " crystals=" + UpdateMs(6, n, freq)
+                + " maxCatch=" + UpdateMax(0, freq)
+                + " maxFriend=" + UpdateMax(1, freq)
+                + " maxCommits=" + UpdateMax(2, freq)
+                + " maxChunks=" + UpdateMax(3, freq)
+                + " maxOpt=" + UpdateMax(4, freq)
+                + " maxRoster=" + UpdateMax(5, freq)
+                + " maxCrystals=" + UpdateMax(6, freq));
+        }
+
+        static string UpdateMs(int id, int frames, double freq) {
+            return (_updateSum[id] * 1000.0 / freq / frames).ToString("0.000");
+        }
+
+        static string UpdateMax(int id, double freq) {
+            return (_updateMax[id] * 1000.0 / freq).ToString("0.000");
         }
 
         // one step while the frame is keeping up. match the frame between one and two steps.
@@ -1369,8 +1522,8 @@ namespace Together {
         private void LateUpdate() {
             using (FindTheBugInator.Time(FindTheBugInator.Late)) {
                 OptimizerMain.LateTick();
-                ChunkSleep.LateFly();
             }
+            DedicatedConsole.CapHeadless();
         }
         [ClientReceiver((byte)NetmsgId.CLIENT_SetWindowPos)]
         static void ClientReceiver__SetWindowPos(knetid _, LiteNetLib.Utils.NetDataReader reader) {

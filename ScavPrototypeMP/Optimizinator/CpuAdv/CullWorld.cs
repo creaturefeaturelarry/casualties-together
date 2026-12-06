@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Tilemaps;
 
 namespace Together;
@@ -11,7 +12,7 @@ internal static class CullWorld
 	private const float ViewPad = 10f;
 	private const float OffGrace = 1f;
 	// After a layer finishes, everything is awake. Spend the turn-off allowance faster
-	// until only the 3x3 around the player is still drawn, and never longer than this.
+	// until renderers outside the player's chunk neighborhood are off, and never longer than this.
 	private const float CatchUpSeconds = 20f;
 	private const int CatchUpScale = 10;
 	// HandleCameraPosition shifts the camera toward the cursor by up to 2 units, or 10 while zoomTime > 0.
@@ -30,6 +31,8 @@ internal static class CullWorld
 		internal bool Parked;
 		internal bool InGrid;
 		internal long Cell;
+		internal bool BodyReady;
+		internal int BodyGen;
 	}
 
 	private static readonly List<Entry> Entries = new List<Entry>(512);
@@ -60,6 +63,8 @@ internal static class CullWorld
 	private static int _persistentSkipped;
 	private static float _catchUpUntil;
 	private static int _stamp;
+	private static int _unparkCursor;
+	private static float _unparkAt;
 	private static bool _hosting;
 	private static float _prop;
 	private static float _enemy;
@@ -88,8 +93,7 @@ internal static class CullWorld
 
 	private static bool Watching(WorldGeneration world)
 	{
-		return CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value
-			&& world != null && !world.generatingWorld && world.worldExists
+		return world != null && !world.generatingWorld && world.worldExists
 			&& world.biomeDepth != LabsDepth;
 	}
 
@@ -99,9 +103,6 @@ internal static class CullWorld
 
 	internal static void Tick()
 	{
-		if (CpuAdvConfig.Enabled == null || !CpuAdvConfig.Enabled.Value)
-			return;
-
 		WorldGeneration world = WorldGeneration.world;
 		if (world == null)
 		{
@@ -181,7 +182,8 @@ internal static class CullWorld
 		}
 
 		Camera cam = ViewCamera();
-		bool camOk = cam != null && cam.orthographic;
+		// Dedicated keeps a calculated circle on each player. The spectator camera is not a sim window.
+		bool camOk = !HostWatch.IsDedicated() && cam != null && cam.orthographic;
 		Body localBody = PlayerCamera.main != null ? PlayerCamera.main.body : null;
 		_hosting = HostWatch.IsHost();
 		EnsureOthers(localBody);
@@ -231,10 +233,15 @@ internal static class CullWorld
 
 		Guards.Clear();
 		Rect2 cameraView = default;
+		Rect2 cameraProps = default;
 		if (camOk)
 		{
 			cameraView = ViewOf(cam, anchor);
-			Guards.Add(cameraView);
+			// The host wakes this player's props from the body and the reported camera size.
+			// Look-ahead and padding stay on the enemy window. Props used them too, so a client
+			// kept simulating a ring the host had already switched off.
+			cameraProps = _hosting ? cameraView : PropView(cam, anchor);
+			Guards.Add(cameraProps);
 		}
 		for (int i = 0; i < Others.Count; i++)
 		{
@@ -299,7 +306,8 @@ internal static class CullWorld
 		}
 
 		RefreshActiveInView(view);
-		ApplyObjects(view, nearBudget);
+		Rect2 propView = camOk && stamp == 0 ? cameraProps : view;
+		ApplyObjects(view, propView, nearBudget);
 		float reach = _enemy > _prop ? _enemy : _prop;
 		int turnedOff = SweepFar(view.Expand(reach), farBudget);
 		if (turnedOff == 0)
@@ -552,14 +560,43 @@ internal static class CullWorld
 			}
 		}
 		Vector2 pos = go.transform.position;
+		float hear = 0f;
+		AudioSource[] audios = go.GetComponentsInChildren<AudioSource>(true);
+		for (int i = 0; i < audios.Length; i++)
+		{
+			AudioSource audio = audios[i];
+			if (audio == null || !audio.enabled)
+				continue;
+			float reach = audio.maxDistance;
+			if (reach > hear)
+				hear = reach;
+		}
+		Light2D[] lights = go.GetComponentsInChildren<Light2D>(true);
+		for (int i = 0; i < lights.Length; i++)
+		{
+			Light2D light = lights[i];
+			if (light == null || !light.enabled)
+				continue;
+			float reach = light.pointLightOuterRadius;
+			if (reach > hear)
+				hear = reach;
+		}
 		if (!any)
 		{
 			offset = Vector2.zero;
-			half = new Vector2(0.5f, 0.5f);
+			float pad = hear > 0.5f ? hear : 0.5f;
+			half = new Vector2(pad, pad);
 			return;
 		}
 		offset = (Vector2)box.center - pos;
 		half = box.extents;
+		if (hear > 0f)
+		{
+			if (half.x < hear)
+				half.x = hear;
+			if (half.y < hear)
+				half.y = hear;
+		}
 		if (half.x < 0.25f)
 			half.x = 0.25f;
 		if (half.y < 0.25f)
@@ -585,7 +622,7 @@ internal static class CullWorld
 		}
 	}
 
-	private static int ApplyObjects(Rect2 view, int budget)
+	private static int ApplyObjects(Rect2 view, Rect2 propView, int budget)
 	{
 		float reach = _enemy > _prop ? _enemy : _prop;
 		Collect(view.Expand(reach));
@@ -602,7 +639,7 @@ internal static class CullWorld
 			if (entry == null || entry.Go == null)
 				continue;
 			float wake = entry.Enemy ? _enemy : _prop;
-			bool want = Distance(entry, view) <= wake;
+			bool want = Distance(entry, entry.Enemy ? view : propView) <= wake;
 			if (!Flip(entry, want, ref budget))
 				continue;
 			if (want)
@@ -943,12 +980,13 @@ internal static class CullWorld
 					kept++;
 					continue;
 				}
-				if (ChunkSleep.IsAsleep(entry.Go) || !ChunkSleep.KeepsAwake(entry.Go))
+				if (BagSleep.LeaveAsleep(entry.Go))
 				{
 					kept++;
 					continue;
 				}
 				entry.Go.SetActive(true);
+				BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
 				asleep++;
 			}
 		}
@@ -1099,10 +1137,39 @@ internal static class CullWorld
 		return cam.transform.position;
 	}
 
+	// the cull spends a small budget, so an object can stay inactive after it is back in the window.
+	internal static void UnparkInView()
+	{
+		if (!Net.IsRunning || Entries.Count == 0)
+			return;
+		float now = Time.unscaledTime;
+		if (now < _unparkAt)
+			return;
+		_unparkAt = now + 0.5f;
+		int budget = 8;
+		int n = Entries.Count;
+		for (int i = 0; i < n && budget > 0; i++)
+		{
+			if (_unparkCursor >= n)
+				_unparkCursor = 0;
+			Entry entry = Entries[_unparkCursor++];
+			if (entry == null || entry.Go == null || entry.Go.activeSelf)
+				continue;
+			// root can sit outside the wake while light/sound half still reaches the view.
+			entry.Pos = entry.Go.transform.position;
+			if (!CoversEntry(entry, entry.Enemy))
+				continue;
+			entry.Go.SetActive(true);
+			entry.Parked = false;
+			entry.OffAt = -1f;
+			entry.BodyReady = false;
+			BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
+			budget--;
+		}
+	}
+
 	internal static bool Covers(Vector2 pos, bool enemy)
 	{
-		if (CpuAdvConfig.Enabled == null || !CpuAdvConfig.Enabled.Value)
-			return false;
 		EnsureCovers();
 		int cell = Together.OffMain.Cell(pos.x, pos.y);
 		if (Together.OffMain.TryCover(cell, enemy, out bool hit))
@@ -1119,7 +1186,24 @@ internal static class CullWorld
 		return false;
 	}
 
-	// Built once a frame. ChunkSleep asks this dozens of times, and each ask used to walk every player.
+	static bool CoversEntry(Entry entry, bool enemy)
+	{
+		EnsureCovers();
+		List<Rect2> list = enemy ? _coverEnemy : _coverProp;
+		Vector2 center = entry.Pos + entry.CenterOffset;
+		float x0 = center.x - entry.Half.x;
+		float y0 = center.y - entry.Half.y;
+		float x1 = center.x + entry.Half.x;
+		float y1 = center.y + entry.Half.y;
+		for (int i = 0; i < list.Count; i++)
+		{
+			if (list[i].Overlaps(x0, y0, x1, y1))
+				return true;
+		}
+		return false;
+	}
+
+	// Built once a frame. Callers ask this often, and each ask used to walk every player.
 	private static void EnsureCovers()
 	{
 		int frame = Time.frameCount;
@@ -1139,10 +1223,12 @@ internal static class CullWorld
 		Body local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
 		EnsureOthers(local);
 		Camera cam = ViewCamera();
-		if (cam != null && cam.orthographic)
+		if (!HostWatch.IsDedicated() && cam != null && cam.orthographic)
 		{
-			Rect2 view = ViewOf(cam, Anchor(cam));
-			_coverProp.Add(view.Expand(prop));
+			Vector2 center = Anchor(cam);
+			Rect2 view = ViewOf(cam, center);
+			Rect2 props = HostWatch.IsHost() ? view : PropView(cam, center);
+			_coverProp.Add(props.Expand(prop));
 			_coverEnemy.Add(view.Expand(enemy));
 		}
 		for (int i = 0; i < Others.Count; i++)
@@ -1188,6 +1274,20 @@ internal static class CullWorld
 		float hx = half * Mathf.Max(0.01f, cam.aspect) + LookAhead;
 		float hy = half + LookAhead;
 		return new Rect2(center.x - hx, center.y - hy, center.x + hx, center.y + hy).Expand(ViewPad);
+	}
+
+	// Same rect the host builds for this player: body-centred camera half-extents.
+	// Floors match SyncStep.HalfExtents, which is what the host stores from the client's report.
+	private static Rect2 PropView(Camera cam, Vector2 center)
+	{
+		float half = cam.orthographicSize;
+		if (half < 1f)
+			half = 40f;
+		float aspect = cam.aspect;
+		if (aspect < 0.5f)
+			aspect = 21f / 9f;
+		float hx = half * aspect;
+		return new Rect2(center.x - hx, center.y - half, center.x + hx, center.y + half);
 	}
 
 	private static bool TryCamera(out Rect2 view)
@@ -1261,34 +1361,57 @@ internal static class CullWorld
 		return false;
 	}
 
-	internal static bool HoldsOff(GameObject go)
-	{
+	internal static void ForgetBody(GameObject go) {
 		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
-			return false;
-		if (index < 0 || index >= Entries.Count)
-			return false;
-		Entry entry = Entries[index];
-		return entry != null && entry.Parked;
+			return;
+		if (index < 0 || index >= Entries.Count || Entries[index] == null)
+			return;
+		Entries[index].BodyReady = false;
+	}
+
+	internal static void NoteBody(GameObject go) {
+		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
+			return;
+		if (index < 0 || index >= Entries.Count || Entries[index] == null)
+			return;
+		Entries[index].BodyReady = true;
 	}
 
 	private static bool Flip(Entry entry, bool wantOn, ref int budget)
 	{
 		if (entry.Go == null)
 			return false;
-		if (!ChunkSleep.KeepsAwake(entry.Go))
+		if (ChunkSleep.OptOut(entry.Go))
+			wantOn = true;
+		else if (!wantOn && LeaveRunning(entry))
 			return false;
-		if (wantOn && ChunkSleep.IsAsleep(entry.Go))
+		if (wantOn && BagSleep.LeaveAsleep(entry.Go))
 			return false;
 		bool on = entry.Go.activeSelf;
 		if (wantOn)
 		{
 			entry.OffAt = -1f;
 			entry.Parked = false;
-			if (on)
-				return false;
-			entry.Go.SetActive(true);
-			budget--;
-			return true;
+			bool flipped = false;
+			if (!on)
+			{
+				entry.Go.SetActive(true);
+				entry.BodyReady = false;
+				budget--;
+				flipped = true;
+			}
+			// the window moved. a body that went static outside it has to be asked again,
+			// or a shade crawler stays a platform after the player walks onto it.
+			int gen = BuildingEntity_Update_MultiplayerPatch.WindowGeneration;
+			if (entry.BodyGen != gen)
+				entry.BodyReady = false;
+			if (!entry.BodyReady)
+			{
+				entry.BodyReady = BuildingEntity_Update_MultiplayerPatch.ApplyBodyMode(entry.Go);
+				if (entry.BodyReady)
+					entry.BodyGen = gen;
+			}
+			return flipped;
 		}
 		if (Held(entry))
 		{
@@ -1309,8 +1432,17 @@ internal static class CullWorld
 			return false;
 		entry.Go.SetActive(false);
 		entry.Parked = true;
+		entry.BodyReady = false;
 		entry.OffAt = -1f;
 		budget--;
 		return true;
+	}
+
+	// a thrown object and a heater someone is using stay active past the camera.
+	private static bool LeaveRunning(Entry entry)
+	{
+		if (HeaterMultiplayerRewrite.Occupied(entry.Go))
+			return true;
+		return Net.IsServer && SimKeep.Covers(entry.Go.transform.position);
 	}
 }

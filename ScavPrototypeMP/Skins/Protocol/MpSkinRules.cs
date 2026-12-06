@@ -3,10 +3,10 @@ using System;
 // size checks with no unity types, so tests can run them.
 internal static class MpSkinRules {
     internal const int MaxZipBytes = 4 * 1024 * 1024;
-    // body + Head + WoundView custom sets can land near ~55 known pngs.
-    internal const int MaxEntries = 96;
-    // protocol 1.1: room for a _left twin per sprite.
-    internal const int MaxEntriesWithLeft = 160;
+    // body + head + wound view, plus an Items png for each changed vanilla item.
+    internal const int MaxEntries = 160;
+    // protocol 1.1: room for a _left twin per body sprite, and the item pngs.
+    internal const int MaxEntriesWithLeft = 240;
     internal const int MaxEntryBytes = 1024 * 1024;
     internal const int MaxUncompressedBytes = 16 * 1024 * 1024;
     internal const int MaxTextureSize = 2048;

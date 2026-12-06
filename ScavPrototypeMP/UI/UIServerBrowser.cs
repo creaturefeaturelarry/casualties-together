@@ -29,8 +29,6 @@ public static class UIServerBrowser {
             if (CurServerList.Count == 0) {
                 ReloadList();
             }
-            ResetPingSamplerFast();
-            _manualSortActive = false;
         },
         gui_func = _GUI_RenderServerBrowser,
     };
@@ -47,12 +45,12 @@ public static class UIServerBrowser {
     static bool SORT_FLIPBOOL_ping = false;
     static bool _manualSortActive = false;
 
-    const float PingSampleIntervalFast = 0.2f; // 5 real probes / second until first pass done
-    const float PingSampleIntervalSlow = 1f;   // then 1 probe / second
+    const float PingSampleInterval = 0.2f;
+    const float PingSettleSeconds = 0.75f;
     static float _pingSampleAccum;
     static int _pingSampleIndex;
-    static bool _pingFirstPassDone;
-    static int _pingSortFingerprint = int.MinValue;
+    static bool _pingPassDone;
+    static float _pingQuietSince = -1f;
     // rows drawn this frame. layout fills these, repaint reuses them.
     // the bools are the bits that add or skip a control.
     struct BrowserRowShape {
@@ -115,77 +113,71 @@ public static class UIServerBrowser {
     static void ResetPingSamplerFast() {
         _pingSampleIndex = 0;
         _pingSampleAccum = 0f;
-        _pingFirstPassDone = false;
-        _pingSortFingerprint = int.MinValue;
+        _pingPassDone = false;
+        _pingQuietSince = -1f;
         BrowserSteamPing.CancelAll();
     }
 
-    static int ComputePingSortFingerprint() {
-        int known = 0;
-        int sum = 0;
-        for (int i = 0; i < CurFilteredServerList.Count; i++) {
-            NetPublicServerInfo info = CurFilteredServerList[i];
-            if (info == null || !info.HasPing) {
-                continue;
-            }
-            known++;
-            sum += info.pingMs;
-        }
-        return (known * 397) ^ sum;
-    }
-
     static void TickPingSampler() {
-        if (!KSteam.Loaded) {
+        if (!KSteam.Loaded || _pingPassDone) {
             return;
         }
 
         BrowserSteamPing.Tick();
 
-        int fingerprint = ComputePingSortFingerprint();
-        if (fingerprint != _pingSortFingerprint) {
-            _pingSortFingerprint = fingerprint;
-            if (!_manualSortActive) {
-                SortServerListByJoinability();
-            }
-        }
-
-        float interval = _pingFirstPassDone ? PingSampleIntervalSlow : PingSampleIntervalFast;
-        _pingSampleAccum += Time.unscaledDeltaTime;
-        if (_pingSampleAccum < interval) {
-            return;
-        }
-        _pingSampleAccum = 0f;
-
         int count = CurFilteredServerList.Count;
         if (count <= 0) {
-            _pingSampleIndex = 0;
             return;
         }
 
-        // one new ConnectP2P probe per tick; walk the filtered list in order
-        for (int attempt = 0; attempt < count; attempt++) {
-            if (_pingSampleIndex >= count) {
-                _pingSampleIndex = 0;
-                if (!_pingFirstPassDone) {
-                    _pingFirstPassDone = true;
-                    return; // first pass finished - next probes use the slow interval
+        _pingSampleAccum += Time.unscaledDeltaTime;
+        if (_pingSampleAccum >= PingSampleInterval) {
+            _pingSampleAccum = 0f;
+            // keep walking / wrapping until a probe starts or nobody still needs one
+            for (int attempt = 0; attempt < count; attempt++) {
+                if (_pingSampleIndex >= CurFilteredServerList.Count)
+                    _pingSampleIndex = 0;
+                NetPublicServerInfo info = CurFilteredServerList[_pingSampleIndex++];
+                if (!BrowserSteamPing.NeedsPing(info))
+                    continue;
+                if (BrowserSteamPing.TryBeginProbe(info)) {
+                    _pingQuietSince = -1f;
+                    break;
                 }
+                if (BrowserSteamPing.InFlightCount >= BrowserSteamPing.MaxConcurrent)
+                    break;
             }
+        }
 
-            NetPublicServerInfo info = CurFilteredServerList[_pingSampleIndex++];
-            if (BrowserSteamPing.TryBeginProbe(info)) {
+        if (BrowserSteamPing.InFlightCount > 0) {
+            _pingQuietSince = -1f;
+            return;
+        }
+
+        // still waiting on lobbies inside the 10s retry budget
+        for (int i = 0; i < count; i++) {
+            if (BrowserSteamPing.NeedsPing(CurFilteredServerList[i])) {
+                _pingQuietSince = -1f;
                 return;
             }
-            if (BrowserSteamPing.InFlightCount >= BrowserSteamPing.MaxConcurrent) {
-                // back up so we retry this slot once a probe frees
-                _pingSampleIndex = Math.Max(0, _pingSampleIndex - 1);
-                return;
-            }
+        }
+
+        // lobby metadata often arrives a moment after the match list. probe those too, then stop.
+        if (_pingQuietSince < 0f) {
+            _pingQuietSince = Time.unscaledTime;
+        }
+        if (Time.unscaledTime - _pingQuietSince < PingSettleSeconds) {
+            return;
+        }
+
+        _pingPassDone = true;
+        if (!_manualSortActive) {
+            SortServerListByJoinability();
         }
     }
 
     static void _GUI_RenderServerBrowser(Rect r) {
-        // ping sort and steam updates change the list between layout and repaint.
+        // steam results can still arrive between layout and repaint.
         // imgui then asks for a control the group never recorded.
         if (Event.current == null || Event.current.type == EventType.Layout) {
             TickPingSampler();
@@ -731,11 +723,7 @@ public static class UIServerBrowser {
         string filterDrop;
         if (TestLobbySearchFilters(info, out filterDrop)) {
             var is_joinable = info.IsJoinable();
-            if (is_joinable) {
-                CurFilteredServerList.Insert(0, info);
-            } else {
-                CurFilteredServerList.Add(info);
-            }
+            CurFilteredServerList.Add(info);
             Together.log.warn($"[LobbyBrowser] UI-SHOW id={id} name=\"{info.name}\" ver=\"{info.version}\" joinable={is_joinable} filtered={CurFilteredServerList.Count}/{CurServerList.Count}");
         } else {
             Together.log.warn($"[LobbyBrowser] DROP-FILTER id={id} name=\"{info.name}\" ver=\"{info.version}\" reason={filterDrop}");
@@ -797,10 +785,11 @@ public static class UIServerBrowser {
             AddServerToTheList(item);
         }
 
-        _pingSampleIndex = 0;
-        _manualSortActive = false;
-        _pingSortFingerprint = int.MinValue;
-        SortServerListByJoinability();
+        if (!_pingPassDone) {
+            _pingSampleIndex = 0;
+        } else if (!_manualSortActive) {
+            SortServerListByJoinability();
+        }
     }
     static int ComparePing(NetPublicServerInfo a, NetPublicServerInfo b) {
         int ap = a != null && a.HasPing ? a.pingMs : int.MaxValue;
@@ -817,45 +806,13 @@ public static class UIServerBrowser {
 
     public static void SortServerListByJoinability() {
         CurFilteredServerList.Sort((a, b) => {
-            {
-                var afriend = (a.friends_tooltip != null);
-                var bfriend = (b.friends_tooltip != null);
-
-                var comp = bfriend.CompareTo(afriend); // friends first
-
-                if (comp != 0) return comp;
+            int comp = ComparePing(a, b);
+            if (comp != 0) {
+                return comp;
             }
-            {
-                // fastest ping first; unknown ping sorts last
-                var comp = ComparePing(a, b);
-                if (comp != 0) return comp;
-            }
-            {
-                var aver = (a.version != Multiplayer.FULL_VERSION_TAG);
-                var bver = (b.version != Multiplayer.FULL_VERSION_TAG);
-
-                var comp = aver.CompareTo(bver);
-
-                if (comp != 0) return comp;
-            }
-            {
-                var ajoinable = !(a.IsJoinable());
-                var bjoinable = !(b.IsJoinable());
-
-                var comp = ajoinable.CompareTo(bjoinable);
-
-                if (comp != 0) return comp;
-            }
-            {
-                var apass = !(a.haspassword);
-                var bpass = !(b.haspassword);
-
-                var comp = apass.CompareTo(bpass);
-
-                if (comp != 0) return comp;
-            }
-
-            return 0;
+            ulong aid = a != null && a.steam_lobby_info != null ? a.steam_lobby_info.lobby_steamID.m_SteamID : 0;
+            ulong bid = b != null && b.steam_lobby_info != null ? b.steam_lobby_info.lobby_steamID.m_SteamID : 0;
+            return aid.CompareTo(bid);
         });
     }
 

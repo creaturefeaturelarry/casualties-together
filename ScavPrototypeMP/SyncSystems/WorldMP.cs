@@ -11,6 +11,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using UnityEngine;
+using UnityEngine.Tilemaps;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -72,6 +73,9 @@ public class WorldMP : CasualtiesTogetherSingleton {
     #region EVENTS
 
     public static event Action OnWorldgenFinish;
+
+    // host told this client to leave. the spawn wait must not sit there after that.
+    internal static bool AbortClientWorldgenWait;
 
 
     #endregion
@@ -659,9 +663,6 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
     static internal IEnumerator Patched_GenerateWorld(WorldGeneration world) {
         world.loadingObject.SetActive(value: true);
-#if FULLGAME
-        BlueHeartMp.ClearAnchor();
-#endif
         world.generatingWorld = true;
         SharedMain.LocalWorldIsGenerating = true;
         WorldGeneration_ApplyLayerModifiers_MultiplayerPatch.sent_to_clients = false;
@@ -768,6 +769,8 @@ public class WorldMP : CasualtiesTogetherSingleton {
         }
 
         Multiplayer._InvokeOnSceneChangeOrWorldStartGenerate();
+        ClimbableStream.Clear();
+        LadderStream.Clear();
 
 
         //if (log.verbose)
@@ -801,7 +804,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
                 world.loadingText.text = Lang.Get("worldgen_waitforserver_spawn");
                 double asked = Time.realtimeSinceStartupAsDouble;
-                while (Multiplayer.IsNetworkActiveAndIsClient() && (!ClientMain._last_reminderpack_while_generating_received)) {
+                while (Multiplayer.IsNetworkActiveAndIsClient() && !AbortClientWorldgenWait && (!ClientMain._last_reminderpack_while_generating_received)) {
                     yield return new WaitForSecondsRealtime(0.25f);
                     if (!Multiplayer.IsNetworkActiveAndIsClient()) {
                         yield break;
@@ -817,6 +820,10 @@ public class WorldMP : CasualtiesTogetherSingleton {
                         log.l("CLIENT: still waiting for a spawn location, asking again.");
                     }
                 }
+                if (AbortClientWorldgenWait) {
+                    log.l("CLIENT: left WorldPlacePlayer because the host returned to the menu.");
+                    yield break;
+                }
                 if (ClientMain._last_reminderpack_while_generating_received) {
                     if (ScavPlayer.TryGetLocalNetBody(out var lpb)) {
                         lpb.OnReceiveSyncPacket(ClientMain._last_reminderpack_while_generating, true);
@@ -826,8 +833,49 @@ public class WorldMP : CasualtiesTogetherSingleton {
             }
         }
 
+        // Dedicated has no local body. Stock placement reads PlayerCamera.main.body and never records a spawn.
+        if (Net.IsDedicatedServer) {
+            DedicatedRecordSpawn(world);
+            if (PlayerCamera.main == null || PlayerCamera.main.body == null) {
+                log.l("WorldGeneration.WorldPlacePlayer");
+                yield break;
+            }
+        }
+
         yield return WorldGeneration_WorldPlacePlayer_MultiplayerPatch.WorldPlacePlayer(world);
         log.l("WorldGeneration.WorldPlacePlayer");
+    }
+
+    internal static void DedicatedRecordSpawn(WorldGeneration world) {
+        if (world == null || Body_PlaceBody_MultiplayerPatch.has_spawn_location)
+            return;
+        Vector2 pos = Util.PlaceBody_FindSpawnLocation(0f, null);
+        Body_PlaceBody_MultiplayerPatch.SpawnLocation = pos;
+        Body_PlaceBody_MultiplayerPatch.has_spawn_location = true;
+        log.l("SERVER: dedicated spawn point " + pos);
+        if (world.biomeOverride != WorldGeneration.OverrideSceneType.None || world.biomeDepth != 0)
+            return;
+        world.GenerateBlockCircle(pos, 30, 3, 0.8f, 0f, true);
+        world.GenerateBlockCircle(pos, 36, 4, 0.3f, 0f, true);
+        world.GenerateBlockCircle(pos, 30, 0, 0.15f, 0f, true);
+        Vector3 pod = (Vector3)pos + Vector3.up * 4f;
+        GameObject start = Resources.Load<GameObject>("LifepodStart");
+        if (start != null) {
+            world.GenerateObjectAtPos(world.WorldToBlockPos(pod), start.transform.GetChild(0).GetComponent<Tilemap>(), 0.97f);
+            UnityEngine.Object.Instantiate(start.transform.GetChild(0).GetChild(0).gameObject, pod, Quaternion.identity);
+        }
+        GameObject life = Resources.Load<GameObject>("Lifepod");
+        if (life != null)
+            world.GenerateEntityAtPos(world.BlockToWorldPos(world.WorldToBlockPos(pod)), life);
+        if (FluidManager.main == null)
+            return;
+        Vector2Int cell = world.WorldToBlockPos(pos);
+        for (int i = cell.x - 16; i <= cell.x + 16; i++) {
+            for (int j = cell.y - 16; j <= cell.y + 16; j++) {
+                if (j > 0 && j < world.height - 1)
+                    FluidManager.main.SetLiquid(i, j, 0);
+            }
+        }
     }
 
     static float WORLDCLEAR_MAX_HALT_TIME = 0.04f;
@@ -882,6 +930,37 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 }
                 continue;
             }
+            // ladders: wipe by building id. ObjectShouldNotBeSynced returns true for Climbable and
+            // would KEEP local-worldgen ghosts when the tracker was missing / FixedUpdate-stripped.
+            if (x.TryGetComponent(out BuildingEntity ladderBuild) && ladderBuild.id == "ladder") {
+                try {
+                    Plugin.log.LogWarning("[ladder] join clear destroy pos="
+                        + ((Vector2)x.transform.position).ToString("F1")
+                        + " active=" + x.activeInHierarchy
+                        + " registered=" + registered
+                        + " hasTracker=" + (x.GetComponent<TrackerClimbableEntity>() != null));
+                    if (registered)
+                        DropStaleRegistration(x);
+                    GameObject.Destroy(x);
+                    destroyed++;
+                } catch (Exception ex) {
+                    failed++;
+                    log.error("[join] ladder " + ex.Message);
+                }
+                continue;
+            }
+            // vines from ClimbableStream after FinishedWorldgen. spicevine stays on SyncInfo.
+            if (x.TryGetComponent(out TrackerClimbableEntity climb)
+                && TrackerClimbableEntity.IsRopeSynced(climb)) {
+                try {
+                    GameObject.Destroy(x);
+                    destroyed++;
+                } catch (Exception ex) {
+                    failed++;
+                    log.error("[join] climbable " + ex.Message);
+                }
+                continue;
+            }
             // first visit keeps synced objects. a rejoin has to drop the previous world's copies or the new generate stacks onto them.
             if (NetObjectRegistry.ObjectShouldNotBeSynced(x) || onBody || (registered && !rejoin)) {
                 kept++;
@@ -903,6 +982,8 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 time = Time.realtimeSinceStartupAsDouble;
             }
         }
+        // anything that slipped the BuildingEntity pass (or was re-added by ObjectShouldNotBeSynced).
+        LadderStream.SweepGhostLadders("join-clear");
         log.l("[join] world clear rejoin=" + rejoin + " kept=" + kept + " destroyed=" + destroyed + " failed=" + failed);
 
         yield break;
@@ -990,11 +1071,12 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
                 // ask the host to teleport me to spawn point
                 Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_FinishedWorldgen, ChipChoiceForSpawn(), true);
+                ProfileConsent.PublishLocal();
                 log.l("CLIENT: Finished worldgen, sending message to server.");
 
 
                 world.loadingText.text = Lang.Get("worldgen_waitforserver");
-                while (Multiplayer.IsNetworkActiveAndIsClient() && (ClientMain.ServerIsGeneratingWorld || !ClientMain._last_reminderpack_while_generating_received)) { // wait until client receives the world state packet
+                while (Multiplayer.IsNetworkActiveAndIsClient() && !AbortClientWorldgenWait && (ClientMain.ServerIsGeneratingWorld || !ClientMain._last_reminderpack_while_generating_received)) { // wait until client receives the world state packet
                     WorldChunkSync.TilemapSyncUpdate();
                     yield return new WaitForSecondsRealtime(0.01f);
                     NetObjectRegistry._ObjectSyncUpdateLoopUniversal(false);
@@ -1003,6 +1085,10 @@ public class WorldMP : CasualtiesTogetherSingleton {
                     yield return new WaitForSecondsRealtime(0.3334f);
                     NetObjectRegistry._ObjectSyncUpdateLoopUniversal(false);
                     yield return new WaitForSecondsRealtime(0.3334f);
+                }
+                if (AbortClientWorldgenWait) {
+                    log.l("CLIENT: left worldgen because the host returned to the menu.");
+                    yield break;
                 }
                 yield return new WaitForSecondsRealtime(1f);
 
@@ -1053,6 +1139,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
                     plr.ServerPlayerState.OnWorldGenerate();
                 }
                 WorldChunkSync.FluidTilemapSyncUpdate();
+                ProfileConsent.PublishLocal();
             }
             WorldChunkSync.TilemapSyncUpdate();
         }
@@ -1108,6 +1195,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 #if FULLGAME
             BlueHeartMp.CargoUnlocked = false;
             BlueHeartMp.ClientCutsceneFromHost = false;
+            BlueHeartMp.CutsceneSpent = false;
             BlueHeartMp.ResetCargoEnsureState();
 #endif
             if (PlayerCamera.main != null) {
@@ -1316,14 +1404,21 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 }
                 if (plr.body != null && plr.body.TryGetNetBody(out NetBody crafted))
                     PlayerCheckpoint.SendCrafted(crafted);
+                PlayerCheckpoint.SendBlueprints(new System.Collections.Generic.List<knetid> { clientId }, false, -1);
                 // the client builds each trader with a fresh roll. this is the host list, reputation, and allotment.
                 TraderSync.SendTraderState(clientId);
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
+                ClimbableStream.QueueFor(clientId);
+                LadderStream.QueueFor(clientId);
+                ProfileConsent.AskClient(plr);
             } else if (ScavPlayer.TryGetPlayerFromClientId(clientId, out plr)) {
                 TraderSync.SendTraderState(clientId);
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
+                ClimbableStream.QueueFor(clientId);
+                LadderStream.QueueFor(clientId);
+                ProfileConsent.AskClient(plr);
             }
         } finally {
             KrokV5Optimization.FixRejoinBaseline.After(clientId, queueBaseline);

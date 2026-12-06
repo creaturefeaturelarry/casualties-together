@@ -254,13 +254,15 @@ public static class Body_UseItem_MultiplayerPatch {
         ) {
 
             if (
-                (giver == target_nb || !MedicalSync.IsRefusingHelp(target_nb.body))
+                (giver == target_nb || !MedicalSync.IsRefusingHelp(target_nb.body) || si.item.Stats.ignoreDepression)
                 && (giver == target_nb || Util.CanHandOff(giver.body, target_nb.body, out _))
                 && (si.item.Stats.usable || si.item.Stats.wearable)
                 && ItemSync.CheckIfBodyReachThisItem(si, giver.body)
                 && !CombatStuff.ItemIsUsedForAttacking(si.item)
                 // queued use requests can arrive after a one-bite food already hit 0.
                 && (si.item.Stats.wearable || !ItemSync.TooSpentToUse(si.item))
+                && (giver == target_nb || target_nb.plr == null || giverPlr == null
+                    || ProfileConsent.May(giverPlr, target_nb.plr, d => d.FeedBlood, alert: false))
             ) {
                 var useItemFunc = () => {
                     if (giver == target_nb && giver.IsLocal) {
@@ -1297,7 +1299,10 @@ public static class Body_Attack_MultiplayerPatch {
             Plugin.log.LogWarning($"COPYING atkinfo {LastAttackInfo?.damage} ");
 #endif
             var atkinfo = LastAttackInfo.CloneViaSerialization();
-
+            // host replay skips vanilla Body.Attack's run-setting multiply (Paradise 29 vs Relax 19, etc.)
+            float attackDamageMultiplier = WorldGeneration.GetRunSettingFloat("attackdamage");
+            atkinfo.damage *= attackDamageMultiplier;
+            atkinfo.structuralDamage *= attackDamageMultiplier;
 
             var atkdir = KM.NormalTo(limb1pos, targetlookpos);
             var attackpower = CalculateAttackPower(pb.body, atkinfo);
@@ -1610,6 +1615,11 @@ public class TrackerGunScript : BaseComponentTracker<GunScript> {
     public Vector2 override_shoot_trajectory_origin = Vector2.left;
     public Vector2 override_shoot_trajectory_direction = Vector2.left;
 
+    // world-space aim of each pellet from the client that fired. null while this machine is rolling its own shot.
+    public float[] replayAngles;
+    public Vector2 replayOrigin;
+    public List<float> firedAngles;
+
     public bool send_racked_state = false; // queue to send a racked state, set from TryRack 
 
 
@@ -1836,6 +1846,7 @@ public class TrackerGunScript : BaseComponentTracker<GunScript> {
 public static class GunScript_Fire_MultiplayerPatch {
 
     public static int MAX_HITS_PER_LIMB_AT_ONCE = 4;
+    public const int MaxPellets = 32;
 
 
 
@@ -1926,12 +1937,17 @@ public static class GunScript_Fire_MultiplayerPatch {
         var gst = gun.GetOrAddComponent<TrackerGunScript>();
 
         var shotsPerFire = gun.shotsPerFire;
+        bool replay = gst.replayAngles != null;
         var body = PlayerCamera.main.body;
         if (gst != null) {
-            gst.ScanForBody();
-            body = gst.body;
+            if (!replay)
+                gst.ScanForBody();
+            if (gst.body != null)
+                body = gst.body;
             shotsPerFire = gst.shotsPerFire;
         }
+        if (body == null)
+            return;
         var npc = body.GetNetBody();
         var islocal = Util.IsBodyLocal(body);
 
@@ -1944,41 +1960,46 @@ public static class GunScript_Fire_MultiplayerPatch {
         }
 
 
-        //OG: GunScript.Fire  V5t4
+        // the firing client rolls spread once. everyone else is handed those angles.
         float rightorleft = (body.isRight ? 1f : (-1f));
-        for (int i = 0; i < shotsPerFire; i++) {
+        int pelletCount = replay ? gst.replayAngles.Length : shotsPerFire;
+        if (pelletCount > MaxPellets)
+            pelletCount = MaxPellets;
+        List<float> firedAngles = (!replay && islocal && !suicide) ? new List<float>(pelletCount) : null;
+        for (int i = 0; i < pelletCount; i++) {
             TurretScript_Shoot_MultiplayerPatch.LastActiveShooterIsSuicide = suicide;
             TurretScript_Shoot_MultiplayerPatch.LastActiveShooter = body.GetNetBody();
             TurretScript_Shoot_MultiplayerPatch.LastActiveShooterGun = gst;
 
-            if (gst.override_shoot_trajectory) {
-
-                TurretScript.Shoot(new FireInfo {
-                    pos = (gst.override_shoot_trajectory_origin), // i changed this to be only barrel position
-                    dir = ((((gst.override_shoot_trajectory_direction) + RollVerticalSpread(gun) * rightorleft))),
-                    doTinnitus = false,
-                    ignoreBody = false, // always false, my transpiled hooks will handle the suicide condition
-                    structureDamage = gun.structureDamage,
-                    animalDamage = gun.animalDamage,
-                    forceHead = false // suicide is handled differently here
-                });
+            Vector2 pos;
+            Vector2 dir;
+            if (replay) {
+                pos = gst.replayOrigin;
+                float angle = gst.replayAngles[i];
+                dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+            } else if (suicide) {
+                pos = gun.barrel.position;
+                dir = KM.NormalTo(gun.barrel.position, body.limbs[(int)Body.LimbNum.Head].rb.position);
             } else {
-
-                TurretScript.Shoot(new FireInfo {
-                    pos = (gun.barrel.position), // i changed this to be only barrel position
-                    dir = (suicide ? KM.NormalTo(gun.barrel.position, body.limbs[(int)Body.LimbNum.Head].rb.position) :  // this is my addition, to avoid forceHead
-                        ((((Vector2)gun.transform.right) + RollVerticalSpread(gun)) * rightorleft)),
-                    doTinnitus = false,
-                    ignoreBody = false, // always false, my transpiled hooks will handle the suicide condition
-                    structureDamage = gun.structureDamage,
-                    animalDamage = gun.animalDamage,
-                    forceHead = false // suicide is handled differently here
-                });
+                pos = gun.barrel.position;
+                dir = (((Vector2)gun.transform.right) + RollVerticalSpread(gun)) * rightorleft;
+                firedAngles?.Add(Mathf.Atan2(dir.y, dir.x));
             }
+
+            TurretScript.Shoot(new FireInfo {
+                pos = pos,
+                dir = dir,
+                doTinnitus = false,
+                ignoreBody = false, // always false, my transpiled hooks will handle the suicide condition
+                structureDamage = gun.structureDamage,
+                animalDamage = gun.animalDamage,
+                forceHead = false // suicide is handled differently here
+            });
 
             hitBuildings.AddRange(TurretScript_Shoot_MultiplayerPatch.JustHitBuildings);
             hitLimbs.AddRange(TurretScript_Shoot_MultiplayerPatch.JustHitLimbs);
         }
+        gst.firedAngles = firedAngles;
 
         hitLimbs = Util.LimitMaxRepeats(hitLimbs, Math.Min(gst.shotsPerFire, MAX_HITS_PER_LIMB_AT_ONCE)); // limit it so the server wouldnt get mad 
 
@@ -1991,10 +2012,12 @@ public static class GunScript_Fire_MultiplayerPatch {
         }).ToList();
 
         gst.override_shoot_trajectory = false;
-        gst.send_racked_state = true; // idk man, the jamming mechanic will be hard to sync but whatever  
+        // a replay is only the picture. the rack key is what reports a real pump, and the shot packet carries the bolt.
+        if (!replay && islocal)
+            gst.send_racked_state = true;
 
 
-        if (Multiplayer.IsNetworkActiveAndIsClient()) { // server will handle the damage in its validator
+        if (!replay && Multiplayer.IsNetworkActiveAndIsClient()) { // server will handle the damage in its validator
             // apply all the damage
             TurretScript_Shoot_MultiplayerPatch.ApplyShootDamages(gst, hitLimbs, hitBuildings);
         }
@@ -2032,6 +2055,7 @@ public static class GunScript_Fire_MultiplayerPatch {
                     writer.Put((Vector2)gun.barrel.position);
                     writer.Put((Vector2)(gun.transform.right * rightorleft));
                     writer.Put((bool)(gun.racked)); // if it jammed or not
+                    WritePelletAngles(writer, gst.firedAngles);
 
 
                     byte hitlimbsamount = (byte)Math.Min(hitLimbs.Count, 40);
@@ -2109,7 +2133,7 @@ public static class GunScript_Fire_MultiplayerPatch {
         if (
             Util.IsWorldGenerated() &&
             ScavPlayer.TryGetPlayerAndNetBodyFromClientId(clientId, out var plr, out var shooter) && shooter.body.conscious &&
-            ItemSync.TryGetItemSyncInfo(gun_syncid, out var gun_si) && gun_si.IsGun() && (gun_si.gun.roundsInMag > 0 || gun_si.gun.roundInChamber == RoundInChamber.Round || shooter.IsLocal) &&
+            ItemSync.TryGetItemSyncInfo(gun_syncid, out var gun_si) && gun_si.IsGun() && GunCanAcceptShot(gun_si.gun, shooter.IsLocal) &&
             ItemSync.CheckIfBodyReachThisItem(gun_si, shooter.body)
         ) {
             var gst = gun_si.go.GetOrAddComponent<TrackerGunScript>();
@@ -2119,6 +2143,8 @@ public static class GunScript_Fire_MultiplayerPatch {
             reader.Get(out Vector2 gun_barrelpos);
             reader.Get(out Vector2 gun_direction);
             reader.Get(out bool _new_racked_prob_ignore);
+            if (!TryReadPelletAngles(reader, out float[] pelletAngles))
+                return;
             gun_direction.Normalize();
 
             if (gun_direction == Vector2.zero || !gun_direction.IsFinite()) {
@@ -2194,27 +2220,16 @@ public static class GunScript_Fire_MultiplayerPatch {
 
             writer.Put(gun_barrelpos);
             writer.Put(gun_direction);
+            WritePelletAngles(writer, pelletAngles);
 
             Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: ServerMain.GetListOfClientIdsExceptThisAndHost(clientId));
 
             // WRITER END;
 
-            GunScript_JamChance_MultiplayerPatch.ForceJam = gun_si.gun.racked == false;
-
-            // do the visuals (and debuffs for the shooter ) it for the server
+            // the shooter's own gun already ran Fire. doing it again here spends a second shell or wipes the pump.
             if (!Util.IsBodyLocal(shooter.body)) {
-                PlayerBodyShoot_VisualsTypeShit(clientId, gst.si, gun_barrelpos, gun_direction);
-            }
-
-            GunScript_JamChance_MultiplayerPatch.ForceJam = false;
-
-            gun_si.gun.racked = _new_racked_prob_ignore;
-            gun_si.gun.lastRacked = false; // gun only shoots if its not racked
-
-            if (gun_si.gun.firingMode != FiringMode.Pump) {
-                if (_new_racked_prob_ignore) {
-                    gst.og.gasTime = gun_si.gun.desiredGasTime;
-                }
+                PlayerBodyShoot_VisualsTypeShit(clientId, gst.si, gun_barrelpos, pelletAngles);
+                ApplyFiredRound(gun_si.gun, _new_racked_prob_ignore);
             }
 
 
@@ -2233,48 +2248,138 @@ public static class GunScript_Fire_MultiplayerPatch {
         reader.Get(out knetid gun_syncid);
 
         reader.Get(out Vector2 gun_barrel_origin);
-        reader.Get(out Vector2 gun_barrel_direction);
+        reader.Get(out Vector2 _);
+        if (!TryReadPelletAngles(reader, out float[] pelletAngles))
+            return;
 
         if (ItemSync.TryGetItemSyncInfo(gun_syncid, out var gun_si) && gun_si.IsGun()) {
 
             if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(gun_si.transformPosition, $"C: PlayerBodyShoot_Relay {DebugHelp.GetPlayerFullDebugString(shooter_clientid)}");
 
-            PlayerBodyShoot_VisualsTypeShit(shooter_clientid, gun_si, gun_barrel_origin, gun_barrel_direction);
+            PlayerBodyShoot_VisualsTypeShit(shooter_clientid, gun_si, gun_barrel_origin, pelletAngles);
         }
 
     }
-    static void PlayerBodyShoot_VisualsTypeShit(knetid shooter_clientid, SyncInfo gun_si, Vector2 gun_barrel_origin, Vector2 gun_barrel_direction) {
+    static void PlayerBodyShoot_VisualsTypeShit(knetid shooter_clientid, SyncInfo gun_si, Vector2 gun_barrel_origin, float[] pelletAngles) {
 
         var gun = gun_si.gun;
         var gst = gun_si.go.GetOrAddComponent<TrackerGunScript>();
+        if (ScavPlayer.TryGetPlayerFromClientId(shooter_clientid, out var shooter) && shooter?.body != null)
+            gst.body = shooter.body;
 
-        gst.override_shoot_trajectory = true;
-        gst.override_shoot_trajectory_origin = gun_barrel_origin;
-        gst.override_shoot_trajectory_direction = gun_barrel_direction;
+        if (gun.muzzleParticle != null)
+            gun.muzzleParticle.Play();
+        // the shooter's own Fire stays 2D. everyone else hears this copy, so it has to fall off with distance.
+        if (gun.fireSound != null)
+            Sound.Play(gun.fireSound, gun_barrel_origin, twoDimensional: false, pitchShift: false);
+        gst.ApplyRecoil();
 
-        // set necessary booleans to force the gun to shoot
-        gun.triggerPressed = true;
-        gun.firingPinStruck = false;
+        // picture only. chamber and the tube are applied by the server, then synced.
+        gst.replayOrigin = gun_barrel_origin;
+        gst.replayAngles = pelletAngles ?? Array.Empty<float>();
+        bool prevStatic = TurretScript_Shoot_MultiplayerPatch.HitOnlyStatic;
+        TurretScript_Shoot_MultiplayerPatch.HitOnlyStatic = true;
+        try {
+            if (gst.body != null)
+                _GunFirePostfix_CheckForHitsAndTellServer(gun, false);
+        } finally {
+            gst.replayAngles = null;
+            TurretScript_Shoot_MultiplayerPatch.HitOnlyStatic = prevStatic;
+        }
+    }
 
-        if (gun.roundInChamber != RoundInChamber.Round) {
-            if (gun.roundInChamber == RoundInChamber.Casing) { // force eject the casing , because the gun didnt  jam on their end
-                (UnityEngine.Object.Instantiate(Resources.Load("casing"), gun.transform.position, gun.transform.rotation) as GameObject).GetComponent<Rigidbody2D>().velocity = gun.transform.up * 12f;
+    static bool GunCanAcceptShot(GunScript gun, bool hostShooter) {
+        if (hostShooter)
+            return true;
+        if (gun.roundInChamber == RoundInChamber.Round)
+            return true;
+        // the pump that loaded this round has not been applied yet. the tube still holds it.
+        return gun.roundInChamber == RoundInChamber.None && gun.roundsInMag > 0;
+    }
+
+    // one accepted shot. the mag drops on the bolt close, matching GunScript.Update, unless the chamber was never loaded here.
+    static void ApplyFiredRound(GunScript gun, bool cycled) {
+        if (gun == null)
+            return;
+        Item item = gun.GetComponent<Item>();
+        if (item != null)
+            item.condition = Mathf.Max(0f, item.condition - gun.conditionLossPerShot * 0.01f);
+
+        bool hadLiveRound = gun.roundInChamber == RoundInChamber.Round;
+        if (!hadLiveRound && gun.roundsInMag > 0)
+            gun.roundsInMag--;
+
+        bool pump = gun.firingMode == FiringMode.Pump;
+        if (pump || !cycled) {
+            gun.roundInChamber = RoundInChamber.Casing;
+            return;
+        }
+
+        if (gun.roundInChamber != RoundInChamber.None)
+            SpawnEjectedRound(gun, gun.roundInChamber);
+        gun.roundInChamber = RoundInChamber.None;
+        gun.racked = true;
+        gun.lastRacked = true;
+        gun.gasTime = gun.desiredGasTime;
+    }
+
+    // player pressed rack. apply the open or close once and seal lastRacked so a shot cannot erase it.
+    internal static void ApplyRack(GunScript gun, bool racked) {
+        if (gun == null)
+            return;
+        if (gun.racked == racked) {
+            gun.lastRacked = racked;
+            return;
+        }
+        if (racked) {
+            if (gun.roundInChamber != RoundInChamber.None) {
+                SpawnEjectedRound(gun, gun.roundInChamber);
+                gun.roundInChamber = RoundInChamber.None;
             }
-
+        } else if (gun.roundsInMag > 0 && gun.roundInChamber == RoundInChamber.None) {
             gun.roundInChamber = RoundInChamber.Round;
             gun.roundsInMag--;
         }
+        gun.racked = racked;
+        gun.lastRacked = racked;
+    }
 
-        gun.lastRacked = false;
-        gun.racked = false;
-        gun.safe = false;
+    internal static void SpawnEjectedRound(GunScript gun, RoundInChamber what) {
+        if (gun == null || what == RoundInChamber.None)
+            return;
+        string res = what == RoundInChamber.Casing ? "casing" : AmmoScript.AmmoTypeToItem(gun.ammoType);
+        var spawned = UnityEngine.Object.Instantiate(Resources.Load(res), gun.transform.position, gun.transform.rotation) as GameObject;
+        if (spawned != null && spawned.TryGetComponent(out Rigidbody2D rb))
+            rb.velocity = gun.transform.up * 12f;
+    }
 
+    static void WritePelletAngles(LiteNetLib.Utils.NetDataWriter writer, List<float> angles) {
+        int count = angles == null ? 0 : Math.Min(angles.Count, MaxPellets);
+        writer.Put((byte)count);
+        for (int i = 0; i < count; i++)
+            writer.Put(angles[i]);
+    }
 
-        gst.ApplyRecoil();
+    static void WritePelletAngles(LiteNetLib.Utils.NetDataWriter writer, float[] angles) {
+        int count = angles == null ? 0 : Math.Min(angles.Length, MaxPellets);
+        writer.Put((byte)count);
+        for (int i = 0; i < count; i++)
+            writer.Put(angles[i]);
+    }
 
-        // force run the update ig
-        gun_si.gun.Update();
-
+    static bool TryReadPelletAngles(LiteNetLib.Utils.NetDataReader reader, out float[] angles) {
+        angles = Array.Empty<float>();
+        byte count = reader.GetByte();
+        if (count > MaxPellets)
+            return false;
+        angles = new float[count];
+        for (int i = 0; i < count; i++) {
+            float angle = reader.GetFloat();
+            if (float.IsNaN(angle) || float.IsInfinity(angle))
+                return false;
+            angles[i] = angle;
+        }
+        return true;
     }
 
 
@@ -3005,15 +3110,14 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
                     return false;
                 }
 
-                if (limb.isVital) { // is UpTorso
-                    if (!limb.body.limbs[(int)Body.LimbNum.Head].dismembered) {// only allow if head is removed 
-                        return false;
-                    }
-                } else { // is DownTorso 
-                    if (!limb.body.limbs[(int)Body.LimbNum.UpTorso].dismembered) {// only allow if uptorso is removed (but by then it will be already gone because of how Dismember works)
-                        return false;
-                    }
-                }
+                var prerequisite = limb.isVital ? Body.LimbNum.Head : Body.LimbNum.UpTorso;
+#if FULLGAME
+                // a harvested head or torso stays attached, so the next part would otherwise stay locked.
+                if (limb.body.TryGetComponent(out NetBody harvested)
+                    && (harvested.harvestedVitalParts & (1 << (int)prerequisite)) != 0)
+                    return true;
+#endif
+                return limb.body.limbs[(int)prerequisite].dismembered;
             }
         }
         return true;
@@ -3076,11 +3180,26 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
             }
         }
 
-        if (limb.body.TryGetComponent(out NetBody npc)) {
+        if (Net.IsServer && limb.body.TryGetComponent(out NetBody npc)) {
 
             var notaccidental = limb.body.IsDeadOrCriticallyDying();
-
-            foreach (Limb lowerLimb in TourniquetScript.GetLowerLimbs(limb)) {
+            IEnumerable<Limb> dropLimbs;
+#if FULLGAME
+            byte vitalBit = 0;
+            bool spendVital = false;
+            // these parts stay attached, so a second cut would drop another organ. one yield each.
+            // a skipped alternating drop does not spend the part, or the corpse can yield nothing.
+            if (limb.isHead || limb.isVital || limb.isAbdomen) {
+                vitalBit = (byte)(1 << Util.GetLimbIndex(limb));
+                bool canHarvest = !limb.body.alive && (npc.harvestedVitalParts & vitalBit) == 0;
+                spendVital = canHarvest;
+                dropLimbs = canHarvest ? new[] { limb } : Array.Empty<Limb>();
+            } else
+#endif
+            {
+                dropLimbs = TourniquetScript.GetLowerLimbs(limb);
+            }
+            foreach (Limb lowerLimb in dropLimbs) {
                 lowerLimb.shrapnel = 0;// original does not do that lol 
 
                 if (lowerLimb.dismembered) {
@@ -3107,6 +3226,10 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
 
                 if (!limb.body.alive) {
                     npc.butchering_dropmeat_skip_counter++;
+#if FULLGAME
+                    if (spendVital)
+                        npc.harvestedVitalParts |= vitalBit;
+#endif
                 }
             }
         }
@@ -3150,7 +3273,7 @@ internal class CombatStuff : CasualtiesTogetherSingleton {
         if (
             ScavPlayer.TryGetPlayerFromClientId(clientId, out var gunner) && gunner.HasGunEquipped(out var gun)
         ) {
-            gun.racked = racked;
+            GunScript_Fire_MultiplayerPatch.ApplyRack(gun, racked);
             NetObjectRegistry.SafeNewGO(gun.gameObject);
         }
 

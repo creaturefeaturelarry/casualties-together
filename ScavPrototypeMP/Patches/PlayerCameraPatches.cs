@@ -177,6 +177,24 @@ static class GlobalDark_Update_DontEatClicks {
     }
 }
 
+// fullgame forceDisable also gates on body.alive, which kills every tooltip while dead
+// (spectator moodles, settings, etc.). keep minigame/cutscene suppression only.
+[HarmonyPatch(typeof(GlobalDark), "get_forceDisable")]
+static class GlobalDarkDeceasedTooltipPatch {
+    static bool Prefix(ref bool __result) {
+        if (MinigameBase.main != null && MinigameBase.main.currentMinigame != null) {
+            __result = true;
+            return false;
+        }
+        if (WorldGeneration.world != null && WorldGeneration.world.cutsceneActive) {
+            __result = true;
+            return false;
+        }
+        __result = false;
+        return false;
+    }
+}
+
 #endregion // tOOLTIP_OVERRIDES
 
 
@@ -277,8 +295,8 @@ public static class PlayerCamera_Update_MultiplayerPatch {
                     }
                 }
 
-                // dune: K attempts bite on hovered player (consent skipped if they are unconscious)
-                if (Input.GetKeyDown(KeyCode.K)) {
+                // dune bite. consent is skipped when the target cannot answer.
+                if (Input.GetKeyDown(KeyBinds.GetBind(CoopKeybinds.dunebite))) {
                     NetBody.TryDuneKeybindBite();
                 }
 
@@ -562,7 +580,8 @@ public static class PlayerCamera_SetTimeScale_MultiplayerPatch {
             }
 
             // together-sleep owns timescale; don't let DisableTimeManipulation snap it back to 1
-            bool lobbySleeping = ServerMain.CheckIfEveryoneIsSleeping() && !Multiplayer.rules.DisableSleep;
+            // CheckIfEveryoneIsSleeping already honors profile Sleep (Disabled sits out; Enabled opts in).
+            bool lobbySleeping = ServerMain.CheckIfEveryoneIsSleeping();
             if (lobbySleeping) {
                 num = ServerMain.SleepEnergySpeedMult;
             }
@@ -997,6 +1016,7 @@ public static class PlayerCamera_HandleInput_MultiplayerPatch {
 
         return
             !Chat.CHAT_textbox_input_focused
+            && !ItemChat.LinkClickThisFrame // We don't use the item when ctrl-clicking it :)
             //&& !Con._DEV_FREECAM_CONTROL 
             ;
     }

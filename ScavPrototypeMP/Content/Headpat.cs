@@ -77,6 +77,9 @@ namespace Together {
             if (_open || self == null || other == null || self == other || self.plr == null || other.plr == null) {
                 return;
             }
+            if (!ProfileConsent.May(self.plr, other.plr, d => d.Pat)) {
+                return;
+            }
             if (!Pattable(self.body) || !Pattable(other.body) || Tied(self, other)) {
                 return;
             }
@@ -216,7 +219,8 @@ namespace Together {
             // the body under the hand. the patter's player record can point at the wrong body.
             if (body != from.body && BuffReady(victim.plr.playerId.id, now)) {
                 body.traumaAmount = Mathf.Max(0f, body.traumaAmount - TraumaRelief);
-                body.happiness = Mathf.Clamp(body.happiness + MoodGain, -100f, 100f);
+                float span = body.charType == 2 ? 151.51515f : 100f;
+                body.happiness = Mathf.Clamp(body.happiness + MoodGain, -span, span);
                 victim.last_mood = body.happiness;
                 BuffReadyAt[victim.plr.playerId.id] = now;
                 MedicalSync.Server_QueueSendCharacterHealth(victim, true);

@@ -368,6 +368,10 @@ public class NetBody : MonoBehaviour {
         return null;
     }
     public void OnDamageEvent(BodyDamageEvent dmg) {
+#if FULLGAME
+        if (dmg.type == BodyDamageEvent.DamageEventType.Revive)
+            harvestedVitalParts = 0;
+#endif
         DamageHistory.Enqueue(dmg);
 #if !RELEASE
         log.l($"DAMAGE LOG: EVENT: {dmg}");
@@ -969,6 +973,10 @@ public class NetBody : MonoBehaviour {
 
 
     public byte butchering_dropmeat_skip_counter = 0;
+#if FULLGAME
+    // head, upper torso, lower torso. each can drop once per corpse while it stays attached.
+    internal byte harvestedVitalParts;
+#endif
 
     #region NET_STUFF
 
@@ -1431,6 +1439,9 @@ public class NetBody : MonoBehaviour {
 
         if (body.alive != last_alive) {
             butchering_dropmeat_skip_counter = 0;
+#if FULLGAME
+            harvestedVitalParts = 0;
+#endif
 
             if (head.TryGetComponent(out FacialExpression face)) {
                 face.eyeLight.enabled = body.alive
@@ -1864,10 +1875,9 @@ public class NetBody : MonoBehaviour {
         if (carrying_person != null) {
             body.idleTime = 0f; // disable idle animations
 
-            if (Net.IsServer) {
-                if (!IsPiggybackable()) {  // drop the carried person cuz i ragdolled
-                    carrying_person.StopPiggyback();
-                }
+            // a stack still counts as piggybackable while someone is riding. a body on the ground is not.
+            if (Net.IsServer && (!body.standing || !IsPiggybackable())) {
+                carrying_person.StopPiggyback();
             }
         }
 
@@ -1877,7 +1887,7 @@ public class NetBody : MonoBehaviour {
             body.Ragdoll();
 
             var targetbody = piggybacking_on.body;
-            if (!piggybacking_on.IsPiggybackable()) { // if carrier ragdolled, cancel piggyback now
+            if (targetbody == null || !targetbody.standing || !piggybacking_on.IsPiggybackable()) {
                 StopPiggyback();
                 return;
             }
@@ -2013,6 +2023,11 @@ public class NetBody : MonoBehaviour {
             }// if im cliend im letting that slide 
         }
 
+        if (plr != null && target.plr != null
+            && !ProfileConsent.May(plr, target.plr, d => d.Pickup, alert: IsLocal && !force)) {
+            return false;
+        }
+
         if (IsLocal && !force) {
             if (Util.QuickRaycastInteractionCheck(body.transform.position, target.body.transform.position, true)) {
                 // continue to the return true;  :)
@@ -2086,6 +2101,7 @@ public class NetBody : MonoBehaviour {
 
             if (IsPlayer) {
                 if (!isinternal) {
+                    FriendThrow.Release(this);
                     if (IsBodyLocal()) {
                         Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_RequestStopCarryPiggyback);
                     }
@@ -2120,6 +2136,11 @@ public class NetBody : MonoBehaviour {
             return false;
         }
 
+        if (plr != null && victim != null && victim.plr != null
+            && !ProfileConsent.May(plr, victim.plr, d => d.Push, alert: false)) {
+            return false;
+        }
+
         return true;
     }
 
@@ -2131,6 +2152,8 @@ public class NetBody : MonoBehaviour {
     public void Push(NetBody victim) {
 
         if (!CanPush(victim)) {
+            if (plr != null && victim != null && victim.plr != null)
+                ProfileConsent.May(plr, victim.plr, d => d.Push);
             return;
         }
         {
@@ -2315,6 +2338,9 @@ public class NetBody : MonoBehaviour {
             if (from.netBody == null || target.netBody == null) {
                 return;
             }
+            if (!ProfileConsent.May(from, target, d => d.Hug)) {
+                return;
+            }
             if (!from.ServerPlayerState.Cooldown("hug", RequestCooldown)) {
                 from.Server_DoAlertSingle("<key:hug_soon>");
                 return;
@@ -2328,6 +2354,10 @@ public class NetBody : MonoBehaviour {
             }
             if (InPose(from.body) || InPose(target.body)) {
                 from.Server_DoAlertSingle("<key:hug_busy>");
+                return;
+            }
+            if (ProfileConsent.IsAlways(from, target, d => d.Hug)) {
+                Start(from, target);
                 return;
             }
             ushort targetId = target.playerId.id;
@@ -2460,8 +2490,11 @@ public class NetBody : MonoBehaviour {
             if (body == null || scale <= 0f) {
                 return;
             }
+            // dune raw mood spans ±151.5 so totalHappiness (x0.66) can still reach ±100.
+            // clamping to ±100 capped displayed mood near 66.7.
             float delta = UnityEngine.Random.Range(1, 6) * scale;
-            body.happiness = Mathf.Clamp(body.happiness + delta, -100f, 100f);
+            float span = body.charType == 2 ? 151.51515f : 100f;
+            body.happiness = Mathf.Clamp(body.happiness + delta, -span, span);
         }
 
         static bool Huggable(Body body) {
@@ -2674,8 +2707,15 @@ public class NetBody : MonoBehaviour {
                 from.Server_DoAlertSingle("<key:interact_obstructed>");
                 return;
             }
+            if (!ProfileConsent.May(from, target, d => d.DuneBite)) {
+                return;
+            }
             // asleep / KO / low consciousness cannot consent - feed immediately
             if (seenUnconscious || CannotConsent(target.body)) {
+                ApplyBite(from.netBody, target.netBody);
+                return;
+            }
+            if (ProfileConsent.IsAlways(from, target, d => d.DuneBite)) {
                 ApplyBite(from.netBody, target.netBody);
                 return;
             }

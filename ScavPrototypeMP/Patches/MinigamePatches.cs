@@ -855,9 +855,36 @@ namespace Together {
             plr.minigame_currentItem = null;
             plr.minigame_targetobject = new AnyObjectNetId(); // null object
 
+            Server_RemoveFromSessions(plr);
+        }
+
+        // remaining players draw hands from the last involved list. only a normal MinigameEnd
+        // used to resync that list; force-end / death / leave left the leaver's hand frozen.
+        static void Server_RemoveFromSessions(ScavPlayer plr) {
             foreach (MinigameSession sess in active_sessions) {
-                sess.involved_players.Remove(plr);
+                if (sess.involved_players.Remove(plr)) {
+                    Server_SendInvolvedToRemaining(sess);
+                }
             }
+        }
+
+        static void Server_SendInvolvedToRemaining(MinigameSession sess) {
+            if (sess.minigame_ended) {
+                return;
+            }
+            sess.involved_players.RemoveWhere(p => p == null);
+            if (sess.involved_players.Count == 0) {
+                return;
+            }
+            Server_SendCurrentInvolved(sess.involved_players.First(), sess);
+        }
+
+        // player left the lobby while still in a session
+        public static void Server_ForgetLeavingPlayer(ScavPlayer plr) {
+            if (!Net.IsRunning || !Net.IsServer || plr == null) {
+                return;
+            }
+            Server_RemoveFromSessions(plr);
         }
 
         public static void Server_ForceEndMinigameForPlayer(ScavPlayer plr) {
@@ -907,7 +934,8 @@ namespace Together {
             }
 
 
-            Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: plrids.ToList());
+            // ordered so a quick restart can't get the "with me" list before the "without me" list
+            Net.Server_SendToClients(DeliveryMethod.ReliableOrdered, writer, clientIds: plrids.ToList());
             // WRITER END;
 
 
@@ -1294,12 +1322,12 @@ namespace Together {
 
                 MinigameSession sess = GetSessionThisPlayerIsInvolvedIn(plr);
 
+                // RemoveFromSessions already sends the remaining players their new list
                 Server_PlayerExitedMinigame(plr);
                 if (sess != null) {
 #if !RELEASE
                     Plugin.log.LogWarning($"SERVER: MinigameEnd PROPERLY :) {DebugHelp.GetPlayerFullDebugString(clientId)} ");
 #endif
-                    Server_SendCurrentInvolved(plr, sess);
                 } else {
                     // yes this happens and its not sus 
                 }

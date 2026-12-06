@@ -28,6 +28,7 @@ public static class CoopKeybinds {
     public const string woundview = prefix + "woundview"; //, KeyCode.R 
     public const string push = prefix + "push"; // keyCode.F
     public const string throwfriend = prefix + "throwfriend"; // keyCode.F, only while carrying
+    public const string dunebite = prefix + "dunebite"; // keyCode.K
     public const string hug = prefix + "hug"; // keyCode.H 
     public const string carry = prefix + "carry";  // keyCode.O 
     public const string inventory = prefix + "inventory"; // keyCode.I 
@@ -41,6 +42,7 @@ public static class CoopKeybinds {
         { CoopKeybinds.woundview , KeyCode.R },
         { CoopKeybinds.push, KeyCode.F },
         { CoopKeybinds.throwfriend, KeyCode.F },
+        { CoopKeybinds.dunebite, KeyCode.K },
         { CoopKeybinds.hug, KeyCode.H },
         { CoopKeybinds.piggyback, KeyCode.P },
         { CoopKeybinds.carry, KeyCode.O },
@@ -201,6 +203,9 @@ public class ClientMain : MonoBehaviour {
         return d;
     }
     void Start() {
+
+        ProfileConsent.RegisterNet();
+        LadderStream.RegisterNet();
 
         Multiplayer.RegisterCustomClientReceiver("CustomCommand", RunCustomCommand);
 
@@ -878,13 +883,22 @@ public class ClientMain : MonoBehaviour {
 
 
 
+    // host left the world. a start packet already in flight must not load that world.
+    // the window is short on purpose: once the client is sitting on the menu, the next start is a new game.
+    internal static float DropStartAfterHostMenuUntil;
+
     [ClientReceiver((byte)NetmsgId.CLIENT_GoBackToMainMenu)]
     static void ClientReceiver__GoBackToMainMenu(knetid _, LiteNetLib.Utils.NetDataReader reader) {
 
         Multiplayer.DoMultiplayerStatusMessageLog("Received announcement to go to main menu.");
 
         Multiplayer.showMultiplayerMenu = true;
-        PlayerCamera.main.ToMainMenu();
+        DropStartAfterHostMenuUntil = Time.unscaledTime + 1f;
+        WorldMP.AbortClientWorldgenWait = true;
+        // species select has no player camera. ToMainMenu would throw and the following start would still load.
+        PlayerCamera cam = PlayerCamera.main;
+        if (cam != null)
+            cam.ToMainMenu();
 
     }
 
@@ -1151,6 +1165,15 @@ public class ClientMain : MonoBehaviour {
 #if FULLGAME
         AchievementBreakSync.ReadAnnouncementFlag(reader);
 #endif
+
+        if (DropStartAfterHostMenuUntil > Time.unscaledTime && !Util.IsInWorld()) {
+            DropStartAfterHostMenuUntil = 0f;
+            WorldMP.AbortClientWorldgenWait = false;
+            Multiplayer.DoMultiplayerStatusMessageLog("Host returned to the menu. Staying on the character screen.");
+            return;
+        }
+        DropStartAfterHostMenuUntil = 0f;
+        WorldMP.AbortClientWorldgenWait = false;
 
         Multiplayer.rules = sgap.rules;
         Multiplayer.ApplyGameRules();

@@ -146,6 +146,7 @@ static class ConsoleScript_TryExecuteCommand_MultiplayerPatch {
 static class ConsoleScript_LogToConsole_MultiplayerPatch {
     static bool Prefix(ConsoleScript __instance, string text) {
 
+        DedicatedConsole.Mirror(text);
         if (Multiplayer.IsNetworkActiveAndIsServer()) {
             if (text.StartsWith("The character with Unicode value \\u")) { // cuz it spams ts
                 return true;
@@ -674,6 +675,12 @@ public class Con : CasualtiesTogetherSingleton {
 
     internal static void _RegisterMultiplayerConsoleCommands() {
         var con = ConsoleScript.instance;
+        try {
+            TpDoors.Register();
+            PlayerProfile.Register();
+        } catch (Exception e) {
+            log.error("tpdoor register\n" + e);
+        }
 
         // patched commands - any missing vanilla SearchExact must not abort MP RegisterCommand (species/tele/admin).
         try {
@@ -2096,15 +2103,16 @@ public class Con : CasualtiesTogetherSingleton {
                 con.CheckArgumentCount(splited, 1);
                 var plrname = splited[1];
 
+                var plainReason = splited.Count() > 2 ? string.Join(" ", splited.Skip(2)) : "";
                 var reason = Lang.MarkMsgAsLocaleKey("ban_reason_default");
                 if (splited.Count() > 2) {
-                    reason = Lang.FormatMsg("ban_reason_custom", string.Join(" ", splited.Skip(2)));
+                    reason = Lang.FormatMsg("ban_reason_custom", plainReason);
                 }
 
                 var res = PerformActionOnPlayersByName(plrname, (ScavPlayer plr) => {
                     if (!plr.IsLocal) {
                         Plugin.log.LogInfo($"Server entered command to ban: {plr}");
-                        BanList.Add("NULL", plr.playerName, plr.SteamId);
+                        BanList.Add("NULL", plr.playerName, plr.SteamId, plainReason);
                         plr.Server_Kick(reason);
                         if (plrname != "@a") {
                             plrname = plr.playerName;
@@ -2115,7 +2123,7 @@ public class Con : CasualtiesTogetherSingleton {
                     log.l($"Banned: {plrname} - {Lang.ParseTaggedString(reason)}");
                 } else {
                     if (ulong.TryParse(plrname, out var parsed_as_steamid) && parsed_as_steamid != 0 && plrname.StartsWith("7656119")) {
-                        BanList.Add("NULL", "", parsed_as_steamid);
+                        BanList.Add("NULL", "", parsed_as_steamid, plainReason);
                         log.l($"Banned Steam ID: {parsed_as_steamid} ");
                     } else {
                         log.l($"Failed to Ban: {plrname} {res.Item2}");
@@ -2135,9 +2143,10 @@ public class Con : CasualtiesTogetherSingleton {
                 }
 
 
+                var plainReason = splited.Count() > 2 ? string.Join(" ", splited.Skip(2)) : "";
                 var reason = Lang.MarkMsgAsLocaleKey("ban_reason_default");
                 if (splited.Count() > 2) {
-                    reason = Lang.FormatMsg("ban_reason_custom", string.Join(" ", splited.Skip(2)));
+                    reason = Lang.FormatMsg("ban_reason_custom", plainReason);
                 }
 
                 var res = PerformActionOnPlayersByName(plrname, (ScavPlayer plr) => {
@@ -2147,7 +2156,7 @@ public class Con : CasualtiesTogetherSingleton {
                             throw new Exception($"{plr} does not have net peer object ????");
                         }
                         Plugin.log.LogInfo($"Server entered command to IP ban: {plr}");
-                        BanList.Add(peer.Address.ToString(), plr.playerName, plr.SteamId);
+                        BanList.Add(peer.Address.ToString(), plr.playerName, plr.SteamId, plainReason);
                         plr.Server_Kick(reason);
                         if (plrname != "@a") {
                             plrname = plr.playerName;
@@ -2159,7 +2168,7 @@ public class Con : CasualtiesTogetherSingleton {
                     log.l($"Banned: {plrname} - {Lang.ParseTaggedString(reason)}");
                 } else {
                     if (Net.TryParseIPPORT(plrname, out var realip, out var _)) {
-                        BanList.Add(realip, "", 0);
+                        BanList.Add(realip, "", 0, plainReason);
                         log.l($"Banned IP: {realip} ");
                     } else {
                         log.l($"Failed to Ban: {plrname} {res.Item2}");

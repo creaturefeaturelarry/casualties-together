@@ -12,6 +12,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Unity.VisualScripting;
@@ -42,18 +43,36 @@ namespace Together {
         public static bool IS_IN_LOBBY { get; private set; }
         public static bool IS_IN_STEAMOVERLAY { get; private set; }
 
-        public static readonly string Filename_steam_appid_txt = "steam_appid.txt";
+        public static string steam_appid_path => System.IO.Path.Combine(BepInEx.Paths.GameRootPath, "steam_appid.txt");
 
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO = 4576510;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST = 4584420;
         public const uint CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL = 4576490;
 
-
-
-        public static bool APP_IS_PIRATE { get; private set; }//    480
-        public static bool APP_IS_DEMO { get; private set; }//      4576510
-        public static bool APP_IS_PLAYTEST { get; private set; }//  4584420
-        public static bool APP_IS_FULL { get; private set; }//      4576490
+        public static bool APP_IS_PIRATE {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return Util.GameIsFull() && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && STEAM_APPID != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
+            }
+        }// 480
+        public static bool APP_IS_DEMO {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO;
+            }
+        }// 4576510
+        public static bool APP_IS_PLAYTEST {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST;
+            }
+        }// 4584420
+        public static bool APP_IS_FULL {
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            get {
+                return STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
+            }
+        }// 4576490
 
 
 
@@ -403,17 +422,15 @@ namespace Together {
     static void InitSteam() {
 
             try {
-                string path = System.IO.Path.Combine(BepInEx.Paths.GameRootPath, Filename_steam_appid_txt);
-
-                if (!File.Exists(path)) {
-                    File.WriteAllText(path, (Util.GameIsFull() ?
+                if (!File.Exists(steam_appid_path)) {
+                    File.WriteAllText(steam_appid_path, (Util.GameIsFull() ?
                         CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL // kinda useless?
                         : CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO // demo doesn't have steam_appid.txt bundled
                         ).ToString());
                 }
             } catch (Exception e) {
 #if TESTING
-                Together.log.error($"Failed to get or create {Filename_steam_appid_txt} {e}");
+                Together.log.error($"Failed to get or create {steam_appid_path} {e}");
 #endif
                 //don't return yet, let Init crash and say what's wrong
             }
@@ -449,16 +466,17 @@ namespace Together {
                 Together.log.error($"Fatally failed to initialize Steam: {e}");
                 return;
             }
+            log.LogInfo($"Steam loaded! Appid: {SteamUtils.GetAppID().m_AppId}");
             STEAM_APPID = SteamUtils.GetAppID().m_AppId;
 
-
-
-            APP_IS_DEMO = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_DEMO;
-            APP_IS_PLAYTEST = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST;
-            APP_IS_FULL = STEAM_APPID == CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL;
-            APP_IS_PIRATE = Util.GameIsFull() && !(APP_IS_PLAYTEST || APP_IS_FULL);
-
-
+            if (Util.GameIsFull() && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_PLAYTEST && SteamUtils.GetAppID().m_AppId != CONST_STEAMAPPID_CASUALTIESUNKNOWN_FULL) {
+                SteamAPI.Shutdown();
+                PlayerPrefsExtended.SetBool(Plugin.FORCEDISABLE_PLAYERPREF_KEY, true);
+                PlayerPrefs.Save();
+                File.Delete(steam_appid_path);
+                Plugin.RestartGame();
+                return;
+            }
 
             Loaded = true;
             try {
@@ -757,6 +775,7 @@ namespace Together {
         public const string LOBBYDATAKEY_MODS = _LOBBYDATAKEYPREFIX + "MODS";
         public const string LOBBYDATAKEY_LANGUAGE = _LOBBYDATAKEYPREFIX + "LANGUAGE";
         public const string LOBBYDATAKEY_CONNECT_TIMEOUT = _LOBBYDATAKEYPREFIX + "CONNECTTIMEOUT";
+        public const string LOBBYDATAKEY_PUBLIC = GlobalBanList.LobbyDataKeyPublic;
         static string GetMyModListAsString() {
             return String.Join(":", Multiplayer.GetModGUIDs().Select(x => x.Replace(":", "")));
         }
@@ -764,7 +783,8 @@ namespace Together {
         public static void Server_UpdateLobbyData() {
             Net.MyServerInfo.SetValues();
             CURRENT_LOBBY.locked = Net.MyServerInfo.haspassword;
-            if (KSteam.NumToLobbyType(UIMainMenu._STEAM_CHOSEN_LOBBYTYPE) != ELobbyType.k_ELobbyTypePublic) {
+            bool isPublic = KSteam.NumToLobbyType(UIMainMenu._STEAM_CHOSEN_LOBBYTYPE) == ELobbyType.k_ELobbyTypePublic;
+            if (!isPublic) {
                 CURRENT_LOBBY.locked = true;
             }
 
@@ -790,6 +810,7 @@ namespace Together {
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_LANGUAGE, Locale.currentLangName);
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_CONNECT_TIMEOUT, TransportSteamworks.LobbyTimeoutMs().ToString());
             SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_MODS, GetMyModListAsString());
+            SteamMatchmaking.SetLobbyData(LobbyId, LOBBYDATAKEY_PUBLIC, isPublic ? "1" : "0");
 
             SteamMatchmaking.SetLobbyData(LobbyId, "bucket", bucket.ToString());
 
@@ -1236,6 +1257,8 @@ namespace Together {
 
                 IS_IN_LOBBY = true;
 
+                if (Net.IsClient && GlobalBanList.TryLeaveIfBannedPublicHost())
+                    return;
 
 #if TESTING
                 Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("steam_onlobbyenter_id"), LobbyId));
@@ -1299,6 +1322,8 @@ namespace Together {
             UpdateLobbyInfo(lobbyId, ref CURRENT_LOBBY);
             CURRENT_LOBBY.ownerID = ooo;
 
+            if (Net.IsClient)
+                GlobalBanList.TryLeaveIfBannedPublicHost();
         }
 
 
@@ -1352,6 +1377,10 @@ namespace Together {
                     } else {
                         if (tsteam.i_am_owner_of_this_lobby && BanList.IsBanned(pCallback.m_ulSteamIDUserChanged)) {
                             tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, "<key:steam_banned>");
+                            tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
+                        } else if (tsteam.i_am_owner_of_this_lobby && GlobalBanList.ShouldKickBannedJoiner()
+                            && KnownPersons.IsSteamUserBanned(pCallback.m_ulSteamIDUserChanged)) {
+                            tsteam.KickMember((CSteamID)pCallback.m_ulSteamIDUserChanged, GlobalBanList.KickReasonKey);
                             tsteam.RemoveSteamUser(pCallback.m_ulSteamIDUserChanged);
                         } else {
                             SteamFriends.RequestUserInformation((CSteamID)pCallback.m_ulSteamIDUserChanged, true);
@@ -2307,6 +2336,8 @@ namespace Together {
             if (!is_steamserver) {
                 BrowserSteamPing.EnsureHostListen();
             }
+            if (Net.IsDedicatedServer)
+                OwnerPipe.Listen();
 
             log.l("[steam] listen role=host socket=" + listenSocket.m_HSteamListenSocket
                 + " ok=" + (listenSocket != HSteamListenSocket.Invalid ? 1 : 0)
@@ -2504,6 +2535,15 @@ namespace Together {
                 return false;
             }
 
+            if (lobbyType == ELobbyType.k_ELobbyTypePublic) {
+                
+                if (!GlobalBanList.MayHostPublic(out string denyKey)) {
+                    Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get(denyKey));
+                    Util.PlayUISound(PlayerCamera.UISoundType.Deny);
+                    return false;
+                }
+            }
+
             if (!Net.VerifyMyServerName()) {
                 if (!NsfwContentFilter.LastCreateWasRejected) {
                     Multiplayer.DoMultiplayerStatusMessageLog(Lang.Get("net_invalid_server_name"));
@@ -2585,6 +2625,7 @@ namespace Together {
 
             // callbacks are run by the singleton
 
+            OwnerPipe.Poll(this);
             EnsureIo();
             LogSendFails();
             UpdateTheIDDicts();
@@ -2753,7 +2794,10 @@ namespace Together {
             foreach (KeyValuePair<knetid, ScavPlayer> item in ScavPlayer.ClientIdToPlayerDict) {
                 SteamIDToNetPlayerDict[item.Value.SteamId] = item.Value;
                 SteamIDToClientIDDict[item.Value.SteamId] = item.Value.playerId;
-                item.Value.IsHost = item.Value.SteamId == KSteam.CURRENT_LOBBY.ownerID.m_SteamID;
+                // the owner pipe carries this SteamID, but that player is a real client of this process.
+                // marking them host drops ready-count and world-start packets (those skip the host).
+                item.Value.IsHost = !OwnerPipe.IsBound(item.Value.playerId)
+                    && item.Value.SteamId == KSteam.CURRENT_LOBBY.ownerID.m_SteamID;
             }
         }
         void _Update_PollMessages() {
@@ -2796,12 +2840,15 @@ namespace Together {
                 }
             }
 
-            bool validated = Net.ValidateNewClientHandshake(reader, false, privileged_user, out Multiplayer.IntroductionPlayerInfo userInfo, out string reject_reason);
+            bool validated = Net.ValidateNewClientHandshake(reader, false, privileged_user, out Multiplayer.IntroductionPlayerInfo userInfo, out string reject_reason, steamID);
             if (validated) {
                 if (KnownPersons.IsSteamUserPrivileged(steamID)) { // privileged users
                 } else if (BanList.IsBanned(steamID)) {
                     validated = false;
                     reject_reason = "Banned";
+                } else if (GlobalBanList.ShouldKickBannedJoiner() && KnownPersons.IsSteamUserBanned(steamID)) {
+                    validated = false;
+                    reject_reason = GlobalBanList.KickReasonKey;
                 }
             }
             if (!validated) {
@@ -3025,8 +3072,56 @@ namespace Together {
             }
             BrowserSteamPing.CloseHostListen();
         }
+        internal bool TryAcceptOwner(byte[] data) {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            NetDataReader reader = new NetDataReader(data);
+            if (!Net.ValidateNewClientHandshake(reader, true, false, out Multiplayer.IntroductionPlayerInfo userInfo, out string reject)) {
+                log.l("[owner] pipe rejected: " + reject);
+                return false;
+            }
+            string joined = userInfo.userName;
+            if (string.IsNullOrEmpty(joined) || joined == "EMPTY_STRING")
+                joined = steamId.ToString();
+            // player creation sends the ready-up screen. the pipe has to accept that before BindPlayer runs.
+            OwnerPipe.ArmNextSend();
+            BasePlayer playerEntity = BasePlayer.ServerCreatePlayer(joined, steamId, userInfo.color, false);
+            if (playerEntity == null || playerEntity.player == null) {
+                log.l("[owner] pipe player was not created");
+                return false;
+            }
+            SteamIDToNetPlayerDict[steamId] = playerEntity.player;
+            SteamIDToClientIDDict[steamId] = playerEntity.player.playerId;
+            OwnerPipe.BindPlayer(playerEntity.player.playerId);
+            playerEntity.player.IsHost = false;
+            CharacterSelectWait.SendGateTo(playerEntity.player);
+            log.l("[owner] local player is " + playerEntity.player);
+            return true;
+        }
+
+        internal void DeliverOwner(byte[] data) {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            if (!SteamIDToClientIDDict.TryGet(steamId, out knetid clientId))
+                return;
+            Net.InvokeServerMessage(clientId, new NetDataReader(data));
+        }
+
+        internal void DropOwnerPlayer() {
+            ulong steamId = KSteam.GetLocalUserSteamID().m_SteamID;
+            if (SteamIDToNetPlayerDict.TryGetValue(steamId, out ScavPlayer player) && player != null) {
+                try {
+                    UnityEngine.Object.DestroyImmediate(player.gameObject);
+                } catch (Exception e) {
+                    log.error(e);
+                }
+            }
+            SteamIDToNetPlayerDict.Remove(steamId);
+            SteamIDToClientIDDict.Remove(steamId);
+            log.l("[owner] local player left the pipe");
+        }
+
         internal void Shutdown(bool reset_net) {
 
+            OwnerPipe.Stop();
             CloseListenSocket();
 
             CloseP2PSessions();
@@ -3378,6 +3473,8 @@ namespace Together {
 
 
         public void Server_SendTo(in int steam_sendFlags, in NetDataWriter writer, in knetid clientid) {
+            if (OwnerPipe.TrySend(clientid, writer.AsReadOnlySpan()))
+                return;
             if (SteamIDToClientIDDict.TryGet(clientid, out ulong user_steamid)) {
                 SendThroughSteamSocket(user_steamid, writer.AsReadOnlySpan(), steam_sendFlags);
             } else {
@@ -3398,6 +3495,8 @@ namespace Together {
 
 
         public void Server_SendTo(in DeliveryMethod delivery, in ReadOnlySpan<byte> data, in knetid clientid) {
+            if (OwnerPipe.TrySend(clientid, data))
+                return;
             if (SteamIDToClientIDDict.TryGet(clientid, out ulong user_steamid)) {
                 SendThroughSteamSocket(user_steamid, data, delivery);
             } else {

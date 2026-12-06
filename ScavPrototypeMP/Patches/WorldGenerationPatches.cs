@@ -470,14 +470,10 @@ public static class RegenerateWorldPatch {
 // create my own special ids for certain objects to sync it properly 
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GenerateEntityAtPos))]
 public static class WorldGeneration_GenerateEntityAtPos_MultiplayerPatch {
-    public static void Prefix(WorldGeneration __instance, Vector2 pos, GameObject basObj) {
+    public static void Prefix(WorldGeneration __instance, GameObject basObj) {
         foreach (Transform ch in basObj.transform) {
             ScavMPBuildingSynchronizer.RegisterNonUniqueIdBg(ch, false);
         }
-#if FULLGAME
-        if (basObj != null && basObj.name.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0)
-            BlueHeartMp.NoteAnchor(pos);
-#endif
     }
 }
 
@@ -603,6 +599,18 @@ static class WorldGeneration_Update_EarthquakeBlocksPatch {
                 return true;
         }
         return false;
+    }
+}
+
+// debug maps begin as a depth-0 run, so canStartMercRun latches on before the override flips to Debug.
+// stock then drops a techball once you walk down. that run is not a merc run.
+[HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.Update))]
+static class WorldGeneration_Update_NoTechballDebugMap {
+    static void Prefix(WorldGeneration __instance) {
+        if (__instance == null)
+            return;
+        if (SavesystemPatch.InDebugMap || __instance.biomeOverride == WorldGeneration.OverrideSceneType.Debug)
+            __instance.canStartMercRun = false;
     }
 }
 
@@ -797,7 +805,10 @@ public static class WorldGenerationDamageBlockAnnouncePatch {
 
     // a ragdoll on a pure client breaks the cell, then the host chunk snapshot puts it back.
     // swings still predict. the host relay is what breaks a cell this client did not swing at.
-    public static bool Prefix() {
+    // loot rolls are local Random. a client spawn flashes, then the host deletes it when that roll did not happen there.
+    public static bool Prefix(ref bool ignoreLoot) {
+        if (Net.IsRunning && !Net.IsServer)
+            ignoreLoot = true;
         if (!Net.IsRunning || Net.IsServer || BlockDamageAuthority.ApplyingRelayedDamage || BlockDamageAuthority.InSwing)
             return true;
         return false;

@@ -78,24 +78,39 @@ internal static class FriendThrow {
     }
 
     // a snapshot that still has them carried is from before the host threw.
+    // the spawn teleport can land on the local body before its SyncBody is linked.
+    // netId throws in that window, and that throw was aborting WorldPlacePlayer.
+    static bool TryId(NetBody nb, out ushort id) {
+        id = 0;
+        if (nb == null || nb.syncBody == null)
+            return false;
+        id = nb.netId.id;
+        return true;
+    }
+
     internal static bool StaleCarry(NetBody nb) {
-        if (nb == null || !LooseUntil.TryGetValue(nb.netId.id, out float until))
+        if (!TryId(nb, out ushort id) || !LooseUntil.TryGetValue(id, out float until))
             return false;
         if (Time.unscaledTime > until) {
-            LooseUntil.Remove(nb.netId.id);
+            LooseUntil.Remove(id);
             return false;
         }
         return true;
     }
 
     internal static void NoteServerReleased(NetBody nb) {
-        if (nb != null)
-            LooseUntil.Remove(nb.netId.id);
+        if (TryId(nb, out ushort id))
+            LooseUntil.Remove(id);
+    }
+
+    // a real drop. the next snapshot can still say they are on the back.
+    internal static void Release(NetBody victim) {
+        NoteLoose(victim);
     }
 
     static void NoteLoose(NetBody victim) {
-        if (victim != null)
-            LooseUntil[victim.netId.id] = Time.unscaledTime + LooseFor;
+        if (TryId(victim, out ushort id))
+            LooseUntil[id] = Time.unscaledTime + LooseFor;
     }
 
     static void Register() {
@@ -123,6 +138,10 @@ internal static class FriendThrow {
             return false;
         if (!Held(self, out NetBody carried) || carried != victim)
             return false;
+        if (self.plr != null && victim.plr != null
+            && !ProfileConsent.May(self.plr, victim.plr, d => d.Throw)) {
+            return false;
+        }
         if (!Reserve(ThrowerId(self)))
             return false;
         Launch(self, victim, Mathf.Clamp(aim, AimDown, AimUp));

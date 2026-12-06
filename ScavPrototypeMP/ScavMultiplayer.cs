@@ -52,6 +52,7 @@ public class MultiplayerRuleByteAttribute : Attribute {
         postfix = unit;
     }
     public MultiplayerRuleByteAttribute(byte min, byte max, string unit = "") {
+        this.min = min;
         limit = max;
         postfix = unit;
     }
@@ -195,6 +196,9 @@ public partial struct MultiplayerGameRules : INetSerializeByMemcpy {
     public bool SpawnOnPlayer = true;
 
     public bool AmputateHealthyPlayers = true;
+
+    // Public lobbies kick global-ban list IDs unless the host opts in.
+    public bool AllowGloballyBannedPlayers = false;
 
     public float AdditionalBrainRegen = 1f;
     public float AdditionalHealthRegen = 1f; // DONE  // speed up for broken bones, dislocations and shit like that (but except skin and muscle on thorax+head)
@@ -455,6 +459,7 @@ public class Multiplayer : MonoBehaviour {
     public static bool SERVER_TOGGLE_CHECK_GAME_HASH = true;
     public static bool SERVER_TOGGLE_ENFORCE_MODLIST = false;
     public static bool SERVER_TOGGLE_SHOULD_HOST_DEDICATED = false;
+    public static bool SERVER_TOGGLE_HEADLESS = false;
 
     public static MultiplayerGameRules rules = new MultiplayerGameRules();
     public static readonly JsonPresetsSaver<MultiplayerGameRules> RulesSaver = new("mp_rule_presets.json");
@@ -1472,6 +1477,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
         GoBackToMainMenuIfImClientAndInGame();
 
         WorldMP.RunUnchippedLock.Clear();
+        WorldMP.AbortClientWorldgenWait = false;
+        ClientMain.DropStartAfterHostMenuUntil = 0f;
         Net.ShutdownReset();
     }
 
@@ -1479,6 +1486,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
         UIInGame.StopSpectatorMode();
 
         WorldMP.RunUnchippedLock.Clear();
+        WorldMP.AbortClientWorldgenWait = false;
+        ClientMain.DropStartAfterHostMenuUntil = 0f;
         Net.ShutdownReset();
     }
 
@@ -1961,7 +1970,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
 
 
             if (Net.IsDedicatedServer) {
-                UIInGame.StartSpectatorMode();
+                if (!Application.isBatchMode && PlayerCamera.main != null)
+                    UIInGame.StartSpectatorMode();
             } else {
                 // and add the player body tracker to local body!
                 var pb = PlayerCamera.main.body.GetOrAddComponent<NetBody>();
@@ -2122,6 +2132,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
     }
 
 
+    static int _ladderCustomMissLogs;
+
     [ClientReceiver((byte)NetmsgId.CustomMessage, false)]
     static void ClientReceiver__CustomMessage(knetid _, LiteNetLib.Utils.NetDataReader reader) {
         reader.Get(out uint hash);
@@ -2132,6 +2144,15 @@ S_LerpFactor: {_entityManager.LerpFactor}";
                 var s = new StackTrace(e, 0);
                 var messageStr = _ReceiversOriginalNames.GetValueSafe(hash) ?? hash.ToString();
                 log.error($"ClientCustomReceiver: \"{messageStr}\": {e.Message}\n{s}");
+            }
+        } else {
+            // ladder probe: silent drops here mean the client never registered together.ladder
+            uint ladderHash = (uint)"together.ladder".StableHash();
+            if (hash == ladderHash && _ladderCustomMissLogs < 20) {
+                _ladderCustomMissLogs++;
+                Plugin.log.LogWarning("[ladder] client CustomMessage hash miss #" + _ladderCustomMissLogs
+                    + " hash=" + hash + " registered=" + _ClientReceivers.Count
+                    + " avail=" + reader.AvailableBytes);
             }
         }
     }

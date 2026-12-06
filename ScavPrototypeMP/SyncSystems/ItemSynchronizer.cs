@@ -218,7 +218,9 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
                         if (__instance.transform.childCount > 0) {
                             Light2D beam = __instance.transform.GetChild(0).GetComponent<Light2D>();
                             if (beam is not null) {
-                                beam.intensity = held switch {
+                                // belt/trauma/hands only. backpack copies used to keep the beam on.
+                                bool allow = LightAllowedOnBody(item);
+                                beam.intensity = (!allow || held == 0) ? 0f : held switch {
                                     1 => 1f,
                                     2 => 0.5f,
                                     3 => (((int)(Time.time * 18f) % 2) == 0) ? 1f : 0f,
@@ -232,6 +234,24 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
 
             }
         }
+    }
+
+    // hands, belt, trauma rig. not backpack / pouch / closed containers.
+    static bool LightAllowedOnBody(Item item) {
+        if (item == null || item.transform.parent == null)
+            return true;
+        if (item.transform.parent.TryGetComponent(out InventorySlot slot) && slot.body != null) {
+            InventorySlot[] slots = slot.body.slots;
+            if (slots != null) {
+                for (int i = 0; i < slots.Length && i < 3; i++) {
+                    if (slot == slots[i])
+                        return true;
+                }
+            }
+        }
+        if (item.transform.parent.TryGetComponent(out Container box))
+            return BagSleep.WornShow(box);
+        return item.GetComponentInParent<Body>() == null;
     }
 }
 
@@ -300,16 +320,10 @@ public static class Item_Update_MultiplayerPatch {
                 box.ContainerBroke();
             return false;
         }
-        // the host still has a sliver. deleting the mesh here makes the next packet build it again.
-        if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject)) {
-            if (NetObjectRegistry.TryGetSyncInfo(__instance, out SyncInfo kept) && kept != null)
-                ItemSync.Bug1(kept.syncId, "client keep zero " + __instance.id
-                    + " local=" + __instance.condition.ToString("0.###")
-                    + " host=" + kept.condition.Value.ToString("0.###")
-                    + " parent=" + (__instance.transform.parent != null ? __instance.transform.parent.name : "none")
-                    + " active=" + __instance.gameObject.activeInHierarchy);
+        // the host still has the entity. deleting the mesh here makes the next packet build it again.
+        // the host breaks it once the synced step reaches 0.01, which used to sit there forever.
+        if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject))
             return false;
-        }
         // held or bagged, nothing to rot, and it cannot get wet. the range test is the rest of the method.
         if (IdleCarried(__instance))
             return false;
@@ -423,7 +437,7 @@ public static class Item_Update_MultiplayerPatch {
 
 }
 
-// one WorldInSimRange per chunk per frame, and a still item keeps that answer until the sim window moves.
+// a still item keeps the last WorldInSimRange answer until it moves a unit or the sim window moves.
 static class ItemSimRange {
     sealed class Slot {
         internal Item Item;
@@ -437,8 +451,6 @@ static class ItemSimRange {
     }
 
     static readonly Dictionary<int, Slot> ByItem = new Dictionary<int, Slot>();
-    static readonly Dictionary<long, bool> ByChunk = new Dictionary<long, bool>();
-    static int _frame = -1;
 
     internal static bool Query(Item item) {
         if (item == null)
@@ -446,26 +458,13 @@ static class ItemSimRange {
         Vector2 pos = item.transform.position;
         Vector2Int chunk = ChunkStamp.ChunkOf(pos);
         int gen = BuildingEntity_Update_MultiplayerPatch.WindowGeneration;
-        bool cpu = CpuAdvConfig.Enabled != null && CpuAdvConfig.Enabled.Value;
-        int qx = cpu ? (int)Mathf.Floor(pos.x) : 0;
-        int qy = cpu ? (int)Mathf.Floor(pos.y) : 0;
+        int qx = (int)Mathf.Floor(pos.x);
+        int qy = (int)Mathf.Floor(pos.y);
         int id = item.GetInstanceID();
-        if (ByItem.TryGetValue(id, out Slot slot) && slot.Have && slot.Item == item && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == gen && (!cpu || (slot.Qx == qx && slot.Qy == qy)))
+        if (ByItem.TryGetValue(id, out Slot slot) && slot.Have && slot.Item == item && slot.Cx == chunk.x && slot.Cy == chunk.y && slot.Gen == gen && slot.Qx == qx && slot.Qy == qy)
             return slot.In;
 
-        int frame = Time.frameCount;
-        if (_frame != frame) {
-            _frame = frame;
-            ByChunk.Clear();
-        }
-        long key = ChunkStamp.Pack(chunk);
-        bool inRange;
-        if (!cpu && ByChunk.TryGetValue(key, out inRange)) {
-        } else {
-            inRange = SharedMain.WorldInSimRange(pos);
-            if (!cpu)
-                ByChunk[key] = inRange;
-        }
+        bool inRange = SharedMain.WorldInSimRange(pos);
         if (slot == null || slot.Item != item) {
             slot = new Slot();
             ByItem[id] = slot;
@@ -587,6 +586,9 @@ static class WaterContainerItem_UpdateCondition_Clamp {
 
 [HarmonyPatch(typeof(Item), nameof(Item.HandleDecay))]
 static class Item_HandleDecay_MultiplayerPatch {
+    // BagSleep passes the seconds since the last rot. below zero means this frame's deltaTime.
+    internal static float Step = -1f;
+
     // copypasted code cuz patcher breaks it for some reason,  i only needed to add the bodygetteroverrider
     static bool Prefix(Item __instance) {
         // the host float is the condition. a client that also rots crosses zero while that float is still above it.
@@ -596,6 +598,7 @@ static class Item_HandleDecay_MultiplayerPatch {
         if (__instance.Stats == null || __instance.Stats.rotSpeed == 0f)
             return false;
 
+        float dt = Step >= 0f ? Step : Time.deltaTime;
         float decMultiplier = __instance.decayMultiplier * (__instance.isWet ? 6f : 1f) * WorldGeneration.globalDecayRate;
         if ((__instance.Stats.decayInfo & (byte)ItemInfo.DecayType.NoDecayWithoutContainerItem) != 0 && __instance.cont.itemCount == 0) {
             decMultiplier *= 0f;
@@ -614,9 +617,9 @@ static class Item_HandleDecay_MultiplayerPatch {
 
         if ((__instance.Stats.decayInfo & (byte)ItemInfo.DecayType.BatteryDecay) != 0) {
             float mult = ((__instance.battery.preset == BatteryItem.BatteryPreset.Large) ? 3f : ((__instance.battery.preset == BatteryItem.BatteryPreset.Medium) ? 1f : 0.5f));
-            __instance.battery.DrainCharge(__instance.Stats.rotSpeed * 0.01f * mult * decMultiplier * Time.deltaTime);
+            __instance.battery.DrainCharge(__instance.Stats.rotSpeed * 0.01f * mult * decMultiplier * dt);
         } else {
-            __instance.condition -= __instance.Stats.rotSpeed * decMultiplier * Time.deltaTime * 0.01f;
+            __instance.condition -= __instance.Stats.rotSpeed * decMultiplier * dt * 0.01f;
         }
 
         __instance.condition = Mathf.Clamp01(__instance.condition);
@@ -830,6 +833,19 @@ public static class Item_SetupItems_Listener {
                 Util.PlayWorldSoundOnScreenIfInRange("flashlighttoggle", item.transform.position, 0.7f, 1);
             }
         };
+#if FULLGAME
+        ReplaceItemUseAction("nanotechscanner", (body, item, ogAction) => {
+            bool wasMerc = WorldGeneration.world != null && WorldGeneration.world.isMercRun;
+            ogAction(body, item);
+            if (!Net.IsRunning || !Net.IsServer)
+                return;
+            if (WorldGeneration.world == null || !WorldGeneration.world.isMercRun || wasMerc)
+                return;
+            PlayerCheckpoint.ApplyMercScarfRecipe();
+            PlayerCheckpoint.WriteRules(false);
+            FullgameWorldCompat.HostIsMercRun = true;
+        });
+#endif
         ReplaceItemUseAction("epda", (body, item, ogAction) => {
             if (body.IsBodyLocal()) {
                 ogAction(body, item);
@@ -920,12 +936,12 @@ public static class Item_SetupItems_Listener {
             Recipe recipe = Recipes.recipes[recipeindex];
             if (Net.IsRunning) {
                 if (Net.IsServer) {
-                    recipe.INT = 0;
+                    PlayerCheckpoint.NoteBlueprint(recipeindex);
                     string other = Locale.GetOther("learnedrecipe");
                     other = other.Replace("r1", Locale.GetItem(recipe.simpleName));
                     PlayerCamera.main.DoAlert(other);
 
-                    Multiplayer.Server_SendRelayMessageToClients((byte)NetmsgId.CLIENT_BlueprintThing, (knetid)recipeindex, true, false);
+                    PlayerCheckpoint.SendBlueprints(ServerMain.AllClientIdsExceptHost, true, recipeindex);
                 }
             } else {
                 recipe.INT = 0;
@@ -1039,10 +1055,20 @@ public static class Item_SetupItems_Listener {
     [ClientReceiver((byte)NetmsgId.CLIENT_BlueprintThing)]
     static void ClientReceiver_BlueprintThing(knetid _, LiteNetLib.Utils.NetDataReader reader) {
 
-        reader.Get(out knetid recipeindex);
-
-        Recipe recipe = Recipes.recipes[(int)recipeindex];
-        recipe.INT = 0;
+        reader.Get(out ushort count);
+        for (int i = 0; i < count; i++) {
+            reader.Get(out ushort index);
+            PlayerCheckpoint.NoteBlueprint(index);
+        }
+        bool alert = !reader.EndOfData && reader.GetBool();
+        ushort alertIndex = 0;
+        if (alert && !reader.EndOfData)
+            reader.Get(out alertIndex);
+        if (!alert || Recipes.recipes == null || alertIndex >= Recipes.recipes.Count)
+            return;
+        Recipe recipe = Recipes.recipes[alertIndex];
+        if (recipe == null || PlayerCamera.main == null)
+            return;
         string other = Locale.GetOther("learnedrecipe");
         other = other.Replace("r1", Locale.GetItem(recipe.simpleName));
         PlayerCamera.main.DoAlert(other);
@@ -1578,12 +1604,6 @@ public static class Body_CombineItems_MultiplayerPatch {
         float took = Mathf.Min(a, it2.condition);
         it1.condition += took;
         it2.condition -= took;
-        if (it2.condition <= 0f && ItemSync.TryGetSyncInfo(it2, out SyncInfo emptied) && emptied != null)
-            ItemSync.Bug1(emptied.syncId, "combine emptied " + it2.id
-                + " into " + it1.id
-                + " side=" + (Net.IsServer ? "host" : "client")
-                + " destroyAtZero=" + (it2.Stats != null && it2.Stats.destroyAtZeroCondition)
-                + " active=" + it2.gameObject.activeInHierarchy);
         combinerguy.CreateCloudMini(it1.transform.position);
         Util.PlayWorldSoundOnScreenIfInRange("combine", combinerguy.transform.position);
         if (it1.TryGetParentContainer(out var cont) && (cont.AboveHoldingWeight() || it1.totalWeight > cont.maxWeightPerItem)) {
@@ -2304,9 +2324,13 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 #endif
         }
 
+        if (!item.TryGetComponent<Wearable>(out _)) {
+            ItemSkins.Apply(body, item);
+        }
     }
 
     public static void Container_ForceLoadItem(Item item, Container container) {
+        ItemSkins.Release(item);
         //OG: Container.LoadItem V6.1
         if (BrokenContainer(container))
             ParentTestChest("chest FAIL load", item, container != null ? container.gameObject : null);
@@ -2402,6 +2426,20 @@ internal class ItemSync : CasualtiesTogetherSingleton {
     // the draw already happened. publish the new blood and the donor's volume.
     [HarmonyPatch(typeof(Item), nameof(Item.DrawBlood))]
     static class Item_DrawBlood_MultiplayerPatch {
+        static bool Prefix(Limb limb) {
+            if (!Net.IsRunning || limb == null || limb.body == null)
+                return true;
+            Body donor = limb.body;
+            Body drawer = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+            if (drawer == null || drawer == donor)
+                return true;
+            if (!drawer.TryGetNetBody(out NetBody drawerNb) || !donor.TryGetNetBody(out NetBody donorNb))
+                return true;
+            if (drawerNb.plr == null || donorNb.plr == null || drawerNb.plr == donorNb.plr)
+                return true;
+            return ProfileConsent.May(drawerNb.plr, donorNb.plr, d => d.FeedBlood);
+        }
+
         static void Postfix(WaterContainerItem wat, Limb limb) {
             if (!Net.IsServer || wat == null) {
                 return;
@@ -2481,9 +2519,14 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 
     internal static void SpentDestroy(Item item) {
         // disconnect used to leave Type as Host, and this ran on the old world with nobody hosting.
-        if (!Net.IsRunning || !Net.IsServer || item == null || item.condition > 0f)
+        if (!Net.IsRunning || !Net.IsServer || item == null)
             return;
         if (item.Stats == null || !item.Stats.destroyAtZeroCondition)
+            return;
+        // the sync step is 0.01. a tool that had already reached 0 stayed on that last step and never broke.
+        if (item.id != "gravbag" && item.condition <= 0.0101f)
+            item.condition = 0f;
+        if (item.condition > 0f)
             return;
         // an empty battery grav bag still rots. one with a cell detonates in GravBagBoom.
         if (GravBagBoom.Armed(item, item.condition))
@@ -2505,7 +2548,6 @@ internal class ItemSync : CasualtiesTogetherSingleton {
             return;
         }
         try {
-            Bug1(item.GetInstanceID(), "host destroy zero " + item.id + " parent=" + (item.transform.parent != null ? item.transform.parent.name : "none"));
             UnityEngine.Object.Destroy(item.gameObject);
         } catch (Exception ex) {
             log.error("[join] spent item " + item.id + " " + ex.Message);
@@ -3379,6 +3421,42 @@ internal class ItemSync : CasualtiesTogetherSingleton {
     }
 
 
+    // stock ThrowItem only reads the active hand. point that hand at the named item, then throw.
+    // a tool that already left the slot is dropped from the body and given the same shove.
+    static void ThrowNamedItem(Body body, Item item, float force) {
+        if (body == null || item == null)
+            return;
+        if (body.slots != null) {
+            int n = body.slots.Length < 2 ? body.slots.Length : 2;
+            for (int i = 0; i < n; i++) {
+                if (body.GetItem(i) != item)
+                    continue;
+                body.handSlot = i;
+                body.ThrowItem(force);
+                return;
+            }
+        }
+        if (item.transform.parent != null) {
+            Limb limb = item.transform.parent.GetComponentInParent<Limb>();
+            if (limb != null && limb.body == body) {
+                if (item.GetComponent<Wearable>() != null)
+                    body.DropWearable(item);
+                else
+                    body.DropItem(item);
+            }
+        }
+        if (item.rb == null || item.transform.parent != null)
+            return;
+        Vector2 dir = (Vector2)body.targetLookPos - (Vector2)body.transform.position;
+        if (dir.sqrMagnitude < 0.0001f)
+            dir = body.isRight ? Vector2.right : Vector2.left;
+        else
+            dir.Normalize();
+        item.rb.simulated = true;
+        item.rb.velocity = dir * Mathf.Lerp(5f, 15f, force) + (body.rb != null ? body.rb.velocity * 0.5f : Vector2.zero);
+        SimKeep.Arm(item.gameObject);
+    }
+
     [ServerReceiver((byte)NetmsgId.SERVER_ThrowItem)]
     static void ServerReceiver__ThrowItem(knetid clientId, LiteNetLib.Utils.NetDataReader reader) {
 
@@ -3397,22 +3475,17 @@ internal class ItemSync : CasualtiesTogetherSingleton {
 
                 var person_is_host = Util.IsBodyLocal(body);
 
-                // assuming Throw will always be from handSlot
-                if (person_is_host || body.GetItem(body.handSlot) == isi.item) {
-                    force = Mathf.Clamp01(force);
+                force = Mathf.Clamp01(force);
+                // the hand slot can already have moved by the time this arrives. the thrown item is the one they named.
+                if (!person_is_host)
+                    ThrowNamedItem(body, isi.item, force);
+                isi.SetIgnoreTimeForRoundTrip(1);
 
-                    // in the hand is enough. a blank container note is byte 0, which also means not ready,
-                    // and that used to skip the drop while the thrower already let go locally.
-                    if (!person_is_host)
-                        body.ThrowItem(force);
+                if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(body.transform.position, $"S: ThrowItem {clientId} {isi} {force} ");
 
+                NetObjectRegistry.SafeNewGO(isi.go);
 
-                    if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(body.transform.position, $"S: ThrowItem {clientId} {isi} {force} ");
-
-                    NetObjectRegistry.SafeNewGO(isi.go);
-
-                    return;
-                }
+                return;
             }
             if (verbose) Plugin.log.LogWarning($"Server declines ThrowItem: {syncid} {isi}  {force} ");
         }

@@ -15,6 +15,8 @@ internal sealed partial class MpSkinPackage {
     internal byte[] Zip;
     internal Dictionary<string, Sprite> Sprites;
     internal readonly HashSet<string> ColoredWoundSprites = new HashSet<string>();
+    // worn only. a dropped item never reads this.
+    internal readonly Dictionary<string, Sprite> ItemSprites = new Dictionary<string, Sprite>(StringComparer.Ordinal);
     internal readonly List<Texture2D> Textures = new List<Texture2D>();
 
     internal static MpSkinPackage FromSlot(string slot) {
@@ -32,11 +34,13 @@ internal sealed partial class MpSkinPackage {
                 // sent as PNGs, so peers need no json reader.
                 AddJsonEntries(zip, root, content);
             } else {
-                // head files win when the same name sits in both folders, matching the local loader.
-                AddFolder(zip, Path.Combine(root, "Head"), "Head", content);
-                AddFolder(zip, Path.Combine(root, "Body"), "Body", content);
-                AddFolder(zip, Path.Combine(root, "WoundView"), "WoundView", content);
+                // a custom head that still lives in Body wins over a vanilla copy written into Head.
+                AddFolder(zip, Path.Combine(root, "Head"), "Head", content, root);
+                AddFolder(zip, Path.Combine(root, "Body"), "Body", content, root);
+                AddFolder(zip, Path.Combine(root, "WoundView"), "WoundView", content, root);
             }
+
+            AddItemFolder(zip, Path.Combine(root, ItemSkins.FolderName), content);
         }
 
         byte[] bytes = memory.ToArray();
@@ -96,13 +100,18 @@ internal sealed partial class MpSkinPackage {
                 }
 
                 string folder = parts[0];
-                if (folder != "Body" && folder != "Head" && folder != "WoundView") {
+                bool isItem = folder == ItemSkins.FolderName;
+                if (!isItem && folder != "Body" && folder != "Head" && folder != "WoundView") {
                     continue;
                 }
 
                 string name = Path.GetFileNameWithoutExtension(parts[1]);
                 // older saves put head pngs in the Body folder. the sprite name is what the body looks up.
-                if (!SkinImporter.IsPackableSpriteName(name)) {
+                if (isItem) {
+                    if (!ItemSkins.IsName(name) || package.ItemSprites.ContainsKey(name)) {
+                        continue;
+                    }
+                } else if (!SkinImporter.IsPackableSpriteName(name)) {
                     continue;
                 }
 
@@ -157,6 +166,16 @@ internal sealed partial class MpSkinPackage {
                     continue;
                 }
 
+                if (isItem) {
+                    Sprite itemSprite = Sprite.Create(texture,
+                        new Rect(0, 0, texture.width, texture.height),
+                        new Vector2(0.5f, 0.5f), 8f);
+                    itemSprite.name = name;
+                    package.Textures.Add(texture);
+                    package.ItemSprites[name] = itemSprite;
+                    continue;
+                }
+
                 if (isLeft) {
                     package.AddLeftSprite(name, texture);
                     continue;
@@ -181,7 +200,7 @@ internal sealed partial class MpSkinPackage {
         package.LinkLeftSprites();
         content.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
         package.ContentHash = Hex(content.Hash);
-        return package.Sprites.Count == 0 ? Reject(package) : package;
+        return package.Sprites.Count == 0 && package.ItemSprites.Count == 0 ? Reject(package) : package;
     }
 
     internal void Dispose() {
@@ -197,6 +216,13 @@ internal sealed partial class MpSkinPackage {
         }
 
         ColoredWoundSprites.Clear();
+        foreach (Sprite itemSprite in ItemSprites.Values) {
+            if (itemSprite != null) {
+                UnityEngine.Object.Destroy(itemSprite);
+            }
+        }
+
+        ItemSprites.Clear();
 
         foreach (Texture2D texture in Textures) {
             if (texture != null) {

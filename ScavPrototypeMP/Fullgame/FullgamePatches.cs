@@ -196,6 +196,8 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         return BodyGetterOverrider.TranspileAll(instructions, generator, __originalMethod.DeclaringType);
     }
 
+    static int _cryoTargetLogs;
+
     static void Prefix(CustomItemBehaviour __instance) {
         _didSpend = false;
         if (!Net.IsRunning || __instance == null) {
@@ -204,11 +206,19 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         Item item = __instance.GetComponent<Item>();
         _didSpend = item != null && item.condition > 0f;
         BodyGetterOverrider bgo = __instance.GetOrAddComponent<BodyGetterOverrider>();
-        Body hot = Hottest(item != null ? (Vector2)item.transform.position : (Vector2)__instance.transform.position, Heat);
-        if (hot != null) {
-            bgo.SetBody(hot);
+        Vector2 at = item != null ? (Vector2)item.transform.position : (Vector2)__instance.transform.position;
+        // stacked players: prefer whoever is holding/carrying the core, then nearest hot body.
+        Body target = CryoTarget(item, at);
+        if (target != null) {
+            bgo.SetBody(target);
         } else {
             bgo.SetNearestBody();
+        }
+        if (_cryoTargetLogs < 10 && target != null) {
+            _cryoTargetLogs++;
+            Plugin.log.LogWarning("[cryo] target=" + target.GetInstanceID()
+                + " temp=" + target.temperature.ToString("0.#")
+                + " holder=" + (item != null && item.GetComponentInParent<Body>() == target));
         }
     }
 
@@ -313,20 +323,32 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         }
     }
 
+    static Body CryoTarget(Item item, Vector2 pos) {
+        Body holder = item != null ? item.GetComponentInParent<Body>() : null;
+        if (holder != null && holder.alive && holder.temperature > Heat
+            && Vector2.Distance(pos, holder.transform.position) <= Reach) {
+            return holder;
+        }
+        return HottestClosest(pos, Heat);
+    }
+
     static Body Hottest(Vector2 pos, float minTemp) {
+        return HottestClosest(pos, minTemp);
+    }
+
+    // among overheating bodies in range, closest wins (not hottest) so stacks don't mis-aim.
+    static Body HottestClosest(Vector2 pos, float minTemp) {
         Body best = null;
-        float bestTemp = minTemp;
+        float bestSqr = float.MaxValue;
         foreach (Body body in ScavPlayer.BodyToPlayerDict.Keys) {
-            if (body == null || !body.alive) {
+            if (body == null || !body.alive || body.temperature <= minTemp) {
                 continue;
             }
-            if (Vector2.Distance(pos, body.transform.position) > Reach) {
+            float sqr = ((Vector2)body.transform.position - pos).sqrMagnitude;
+            if (sqr > Reach * Reach || sqr >= bestSqr) {
                 continue;
             }
-            if (body.temperature <= bestTemp) {
-                continue;
-            }
-            bestTemp = body.temperature;
+            bestSqr = sqr;
             best = body;
         }
         return best;
@@ -1289,142 +1311,9 @@ static class BlueHeartMp {
         _nextEnsureAll = 0f;
     }
 
-    public static Vector2 Anchor;
-    public static bool HasAnchor;
-    static float _nextHeartEnsure;
-
-    public static void ClearAnchor() {
-        HasAnchor = false;
-    }
-
-    public static void NoteAnchor(Vector2 pos) {
-        Anchor = pos;
-        HasAnchor = true;
-    }
-
-    // layer 9 is the only layer that places this. the glue tilemap can exist, and the shared pulse
-    // material can still glow, while the heart object itself was never instantiated or was left inactive.
-    public static void EnsurePresent() {
-        if (!Net.IsRunning)
-            return;
-        WorldGeneration world = WorldGeneration.world;
-        if (world == null || !world.worldExists || world.generatingWorld || world.biomeDepth != 9)
-            return;
-        if (Time.unscaledTime < _nextHeartEnsure)
-            return;
-        _nextHeartEnsure = Time.unscaledTime + 1f;
-
-        BlueHeart[] all = UnityEngine.Object.FindObjectsOfType<BlueHeart>(true);
-        BlueHeart real = null;
-        BlueHeart standIn = null;
-        for (int i = 0; i < all.Length; i++) {
-            BlueHeart heart = all[i];
-            if (heart == null)
-                continue;
-            if (heart.GetComponent<BlueHeartStandIn>() != null) {
-                standIn = heart;
-                continue;
-            }
-            real = heart;
-        }
-        if (real != null) {
-            Wake(real);
-            BlueHeart.main = real;
-            if (Net.IsServer)
-                ArmSync(real);
-            if (standIn != null)
-                UnityEngine.Object.Destroy(standIn.gameObject);
-            return;
-        }
-        if (standIn != null) {
-            Wake(standIn);
-            return;
-        }
-        Spawn(!Net.IsServer);
-    }
-
-    static void Wake(BlueHeart heart) {
-        Transform node = heart.transform;
-        while (node != null) {
-            if (!node.gameObject.activeSelf)
-                node.gameObject.SetActive(true);
-            node = node.parent;
-        }
-        ChunkSleep.Ignore(heart.gameObject);
-        Renderer[] renderers = heart.GetComponentsInChildren<Renderer>(true);
-        for (int i = 0; i < renderers.Length; i++) {
-            if (renderers[i] != null && !renderers[i].enabled)
-                renderers[i].enabled = true;
-        }
-    }
-
-    static void ArmSync(BlueHeart heart) {
-        GameObject go = heart.gameObject;
-        BuildingEntity parent = heart.GetComponentInParent<BuildingEntity>();
-        if (parent != null && parent.gameObject != go && NetObjectRegistry.IsRegistered(parent.gameObject))
-            return;
-        BuildingEntity build = go.GetComponent<BuildingEntity>();
-        if (build == null)
-            build = go.AddComponent<BuildingEntity>();
-        if (string.IsNullOrEmpty(build.id) || build.id == "background")
-            build.id = "KMPSR_BlueHeart";
-        go.GetOrAddComponent<KeepForJoiners>();
-        ChunkSleep.Ignore(go);
-        if (!NetObjectRegistry.IsRegistered(go))
-            NetObjectRegistry.NewGO(go);
-    }
-
-    static void Spawn(bool standIn) {
-        if (!HasAnchor && !TryRecoverAnchor())
-            return;
-        GameObject cont = Resources.Load<GameObject>("Structures/BlueHeartCont");
-        if (cont == null)
-            return;
-        BlueHeart src = cont.GetComponentInChildren<BlueHeart>(true);
-        if (src == null)
-            return;
-        Transform direct = src.transform;
-        while (direct.parent != null && direct.parent != cont.transform)
-            direct = direct.parent;
-        Vector3 rel = Vector3.zero;
-        Transform walk = src.transform;
-        while (walk != null && walk != direct) {
-            rel += walk.localPosition;
-            walk = walk.parent;
-        }
-        Vector3 at = (Vector3)(Anchor - Vector2.one * 0.5f) + direct.localPosition + rel;
-        GameObject go = UnityEngine.Object.Instantiate(src.gameObject, at, src.transform.rotation);
-        go.SetActive(true);
-        BlueHeart heart = go.GetComponentInChildren<BlueHeart>(true);
-        if (heart == null)
-            heart = go.GetComponent<BlueHeart>();
-        if (heart == null) {
-            UnityEngine.Object.Destroy(go);
-            return;
-        }
-        Wake(heart);
-        if (standIn)
-            go.AddComponent<BlueHeartStandIn>();
-        else
-            ArmSync(heart);
-        Together.log.l("[BlueHeart] layer 9 ensured side=" + (Net.IsServer ? "host" : "client")
-            + " pos=" + at.x.ToString("0.0") + "," + at.y.ToString("0.0"));
-    }
-
-    static bool TryRecoverAnchor() {
-        GameObject cont = Resources.Load<GameObject>("Structures/BlueHeartCont");
-        if (cont == null)
-            return false;
-        foreach (Transform child in cont.transform) {
-            GameObject scene = GameObject.Find(child.name);
-            if (scene == null || scene.transform.IsChildOf(cont.transform))
-                continue;
-            Anchor = (Vector2)scene.transform.position - (Vector2)child.localPosition + Vector2.one * 0.5f;
-            HasAnchor = true;
-            return true;
-        }
-        return false;
-    }
+    // set when the host starts the stab. a replacement heart on this same layer must not stab again.
+    // the next worldgen clears it, which is what endless needs for the following loop.
+    public static bool CutsceneSpent;
 
     public static bool IsHeartPiece(BuildingEntity be) {
         if (be == null)
@@ -1434,9 +1323,6 @@ static class BlueHeartMp {
         string id = be.id;
         return !string.IsNullOrEmpty(id) && id.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0;
     }
-}
-
-sealed class BlueHeartStandIn : MonoBehaviour {
 }
 
 [HarmonyPatch(typeof(BlueHeart))]
@@ -1558,10 +1444,11 @@ static class BlueHeart_MultiplayerPatch {
         }
 
         bool cutsceneStarted = tr.Field<bool>("cutsceneStarted").Value;
-        if (!cutsceneStarted && Net.IsServer) {
+        if (!cutsceneStarted && Net.IsServer && !BlueHeartMp.CutsceneSpent) {
             Body trigger = BlueHeartMp.FindTriggerBody(__instance.transform.position);
             if (trigger != null) {
                 tr.Field<bool>("cutsceneStarted").Value = true;
+                BlueHeartMp.CutsceneSpent = true;
                 List<Body> nearby = BlueHeartMp.CollectAllBodies();
                 if (nearby.Count == 0) {
                     nearby.Add(trigger);
@@ -1619,13 +1506,15 @@ static class BlueHeart_MultiplayerPatch {
             tr.Field<float>("pulseTime").Value = pulseTime;
             bool pulsed = false;
             if (pulseTime < 0f) {
-                __instance.Pulse();
                 pulsed = true;
                 timeSincePulsed = 0f;
-                Sound.Play("blueheartbeat", __instance.transform.position, twoDimensional: true, pitchShift: false, null, 1f - num);
+                tr.Field<float>("timeSincePulsed").Value = timeSincePulsed;
             }
             shownTime = timeSincePulsed;
+            // the ring is not this machine's clock. the packet carries the hint, and every peer plays that.
             HostSendPulse(shownTime, num3, pulsed, origPos);
+            if (pulsed)
+                PlayPulse(__instance, origPos, 1f - num);
         } else if (_clientHasPulse) {
             if (_clientHasHeartPos && !cutsceneStarted) {
                 origPos = _clientHeartPos;
@@ -1634,10 +1523,11 @@ static class BlueHeart_MultiplayerPatch {
             shownTime = _clientTime + (Time.time - _clientRecvAt) * _clientRate;
             if (_clientHeartbeat) {
                 _clientHeartbeat = false;
-                Sound.Play("blueheartbeat", __instance.transform.position, twoDimensional: true, pitchShift: false, null, 1f - num);
+                PlayPulse(__instance, _clientHasHeartPos ? _clientHeartPos : origPos, 1f - num);
             }
         } else {
-            shownTime = timeSincePulsed;
+            // no host pulse yet. a local clock would draw the ring at this machine's own heart.
+            shownTime = 10f;
         }
         float value = shownTime * 50f;
         float value2 = 0.5f + num * 8f;
@@ -1650,6 +1540,15 @@ static class BlueHeart_MultiplayerPatch {
         __instance.transform.position = origPos + UnityEngine.Random.insideUnitCircle * 0.1f;
         __instance.transform.localScale = new Vector2(1f + Mathf.Sin(Time.time * 3f) * 0.25f + UnityEngine.Random.value * pulseSpeedAdd, 1f);
         return false;
+    }
+
+    // one play path. the host calls it when it sends the bang, clients when that packet arrives.
+    static void PlayPulse(BlueHeart heart, Vector2 hint, float volume) {
+        if (heart != null)
+            heart.transform.position = hint;
+        if (heart != null)
+            heart.Pulse();
+        Sound.Play("blueheartbeat", hint, twoDimensional: true, pitchShift: false, null, volume);
     }
 
     // the prefab material is one asset. the host's distance was writing its alpha,

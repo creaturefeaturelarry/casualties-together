@@ -163,7 +163,7 @@ static class LiquidAffect_StreamWash_MultiplayerPatch {
 [HarmonyPatch(typeof(ElderThornbackBehaviour), nameof(ElderThornbackBehaviour.Update))]
 static class ElderThornbackBehaviour_Update_MultiplayerPatch {
     static ElderThornbackBehaviour_Update_MultiplayerPatch() {
-        // stays awake outside the 3x3, so the opt out can be checked in game
+        // stays awake outside the camera range, so the opt out can be checked in game
         ChunkSleep.Ignore(typeof(ElderThornbackBehaviour));
     }
 
