@@ -2490,8 +2490,11 @@ public class NetBody : MonoBehaviour {
             if (body == null || scale <= 0f) {
                 return;
             }
+            // dune raw mood spans ±151.5 so totalHappiness (x0.66) can still reach ±100.
+            // clamping to ±100 capped displayed mood near 66.7.
             float delta = UnityEngine.Random.Range(1, 6) * scale;
-            body.happiness = Mathf.Clamp(body.happiness + delta, -100f, 100f);
+            float span = body.charType == 2 ? 151.51515f : 100f;
+            body.happiness = Mathf.Clamp(body.happiness + delta, -span, span);
         }
 
         static bool Huggable(Body body) {

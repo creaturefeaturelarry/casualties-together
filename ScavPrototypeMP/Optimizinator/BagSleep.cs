@@ -324,11 +324,16 @@ public static class BagSleep
 
 	static bool KeepAwake(Item item)
 	{
-		return item != null && item.GetComponent<GeigerCounterAudio>() != null;
+		if (item == null)
+			return false;
+		if (item.GetComponent<GeigerCounterAudio>() != null)
+			return true;
+		// mp3 AudioSource cannot play while BagSleep has the mesh off.
+		return item.id == "mp3player";
 	}
 
 	// belt and trauma rig draw their contents on the body. a backpack does not.
-	static bool WornShow(Container box)
+	internal static bool WornShow(Container box)
 	{
 		if (box == null || !box.TryGetComponent(out Item bag) || bag.id == null)
 			return false;
@@ -429,12 +434,12 @@ public static class BagSleep
 		return cam != null && cam.currentContainer == box;
 	}
 
-	// a glowstick on a belt is still in a closed bag. turning the object off kills the light.
+	// belt/trauma rig only. backpack lights stay off like stock.
 	static bool KeepLit(Item item, Container box)
 	{
 		if (item == null || box == null || !Emits(item))
 			return false;
-		return box.GetComponentInParent<Body>() != null;
+		return WornShow(box) && box.GetComponentInParent<Body>() != null;
 	}
 
 	static bool Emits(Item item)
@@ -460,7 +465,7 @@ public static class BagSleep
 	}
 }
 
-// stock turns the light off for anything sitting in a container. a worn belt or rig is still inventory.
+// stock turns the light off for anything sitting in a container. belt / trauma rig stay lit.
 [HarmonyPatch(typeof(LightItem), "Update")]
 static class LightItem_Update_KeepWorn
 {
@@ -468,7 +473,10 @@ static class LightItem_Update_KeepWorn
 	{
 		if (__instance == null || !__instance.inContainer || __instance.light == null)
 			return;
-		if (__instance.transform.parent == null || __instance.transform.parent.GetComponentInParent<Body>() == null)
+		Transform parent = __instance.transform.parent;
+		if (parent == null || !parent.TryGetComponent(out Container box) || !BagSleep.WornShow(box))
+			return;
+		if (box.GetComponentInParent<Body>() == null)
 			return;
 		__instance.inContainer = false;
 		if (__instance.shouldEnable)

@@ -2880,10 +2880,16 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         Vector2 at = nb.body.transform.position;
         knetid owner = nb.plr != null ? nb.plr.playerId : default;
         bool haveOwner = nb.plr != null;
+        // lab disables CullWorld; camera/view circles are unreliable there. send near health to everyone.
+        bool lab = WorldGeneration.world != null && WorldGeneration.world.biomeDepth == 11;
         IReadOnlyList<knetid> clients = ServerMain.AllClientIdsExceptHost;
         for (int i = 0; i < clients.Count; i++) {
             knetid id = clients[i];
             if (haveOwner && id.id == owner.id) {
+                _healthNear.Add(id);
+                continue;
+            }
+            if (lab) {
                 _healthNear.Add(id);
                 continue;
             }

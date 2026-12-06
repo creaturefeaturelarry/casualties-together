@@ -205,6 +205,7 @@ public class ClientMain : MonoBehaviour {
     void Start() {
 
         ProfileConsent.RegisterNet();
+        LadderStream.RegisterNet();
 
         Multiplayer.RegisterCustomClientReceiver("CustomCommand", RunCustomCommand);
 

@@ -82,6 +82,7 @@ internal static class EnemyMoveProbe
 	static readonly List<int> Drop = new List<int>(32);
 	static float _next = -1f;
 	static int _window;
+	static int _jitterLogs;
 	static int _notes;
 	static int _interp, _ragdollSnap, _ragdollHold, _simOut, _flat;
 	static int _rawChanges;
@@ -280,6 +281,19 @@ internal static class EnemyMoveProbe
 		if (_notes > 0 && Plugin.log != null)
 		{
 			float hz = bodies > 0 ? _notes / (float)bodies : 0f;
+			int players = bodies - npcs;
+			// side-to-side jitter: frequent tiny interp steps with a non-zero gap to raw.
+			if (players > 0 && (_maxStep > 0.04f || _maxGap > 0.05f) && _jitterLogs < 20) {
+				_jitterLogs++;
+				Plugin.log.LogWarning(
+					"[jitter] remotePlayers=" + players
+					+ " hz=" + hz.ToString("0.0")
+					+ " interp=" + _interp
+					+ " maxStep=" + _maxStep.ToString("0.00")
+					+ " maxGap=" + _maxGap.ToString("0.00")
+					+ " maxPhys=" + _maxPhys.ToString("0.00")
+					+ " worst=" + _worst);
+			}
 			if (log.verbose)
 				Plugin.log.LogDebug(
 					"[enemy move] remote=" + bodies

@@ -2118,7 +2118,9 @@ namespace Together {
 
             } else if (_buildLive && _build != null) {
                 BuildingEntity b = _build;
-                float stepped = SyncStep.StepBuilding(ref _conditionPeak, b.GetHealth());
+                // spiders/traps need accurate hp; 1% steps made small hits invisible.
+                float health = b.GetHealth();
+                float stepped = b.animal ? health : SyncStep.StepBuilding(ref _conditionPeak, health);
                 bool condWrote = condition.Value != stepped;
                 condition.Value = stepped;
                 SyncStep.Cond(condWrote);
@@ -3366,7 +3368,11 @@ namespace Together {
             IsChatFocused = Chat.CHAT_textbox_input_focused;
             IsInCraftingMenu = Util.IsInCraftingMenu();
             IsInTradingMenu = Util.IsInTradingMenu();
-            IsInInventory = PlayerCamera.main != null && PlayerCamera.main.radialOpen;
+            // radialOpen alone missed backpack / container UI — remotes never saw the inventory icon fill.
+            IsInInventory = PlayerCamera.main != null && (
+                PlayerCamera.main.radialOpen
+                || PlayerCamera.main.currentContainer != null
+                || (PlayerCamera.main.containerMenu != null && PlayerCamera.main.containerMenu.activeSelf));
             IsInPauseMenu = Util.IsInPauseMenu() || UIMainMenu.IsOpen();
 
             ButtonAttack = Input.GetKey(KeyBinds.GetBind("attack")) && !HeadpatSession.Open;

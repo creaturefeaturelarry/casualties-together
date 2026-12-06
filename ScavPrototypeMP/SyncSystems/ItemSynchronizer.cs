@@ -218,7 +218,9 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
                         if (__instance.transform.childCount > 0) {
                             Light2D beam = __instance.transform.GetChild(0).GetComponent<Light2D>();
                             if (beam is not null) {
-                                beam.intensity = held switch {
+                                // belt/trauma/hands only. backpack copies used to keep the beam on.
+                                bool allow = LightAllowedOnBody(item);
+                                beam.intensity = (!allow || held == 0) ? 0f : held switch {
                                     1 => 1f,
                                     2 => 0.5f,
                                     3 => (((int)(Time.time * 18f) % 2) == 0) ? 1f : 0f,
@@ -232,6 +234,24 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
 
             }
         }
+    }
+
+    // hands, belt, trauma rig. not backpack / pouch / closed containers.
+    static bool LightAllowedOnBody(Item item) {
+        if (item == null || item.transform.parent == null)
+            return true;
+        if (item.transform.parent.TryGetComponent(out InventorySlot slot) && slot.body != null) {
+            InventorySlot[] slots = slot.body.slots;
+            if (slots != null) {
+                for (int i = 0; i < slots.Length && i < 3; i++) {
+                    if (slot == slots[i])
+                        return true;
+                }
+            }
+        }
+        if (item.transform.parent.TryGetComponent(out Container box))
+            return BagSleep.WornShow(box);
+        return item.GetComponentInParent<Body>() == null;
     }
 }
 
@@ -813,6 +833,19 @@ public static class Item_SetupItems_Listener {
                 Util.PlayWorldSoundOnScreenIfInRange("flashlighttoggle", item.transform.position, 0.7f, 1);
             }
         };
+#if FULLGAME
+        ReplaceItemUseAction("nanotechscanner", (body, item, ogAction) => {
+            bool wasMerc = WorldGeneration.world != null && WorldGeneration.world.isMercRun;
+            ogAction(body, item);
+            if (!Net.IsRunning || !Net.IsServer)
+                return;
+            if (WorldGeneration.world == null || !WorldGeneration.world.isMercRun || wasMerc)
+                return;
+            PlayerCheckpoint.ApplyMercScarfRecipe();
+            PlayerCheckpoint.WriteRules(false);
+            FullgameWorldCompat.HostIsMercRun = true;
+        });
+#endif
         ReplaceItemUseAction("epda", (body, item, ogAction) => {
             if (body.IsBodyLocal()) {
                 ogAction(body, item);
