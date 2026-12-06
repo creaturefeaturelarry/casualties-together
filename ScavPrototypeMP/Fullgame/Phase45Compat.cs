@@ -110,6 +110,9 @@ public static class FullgameWorldCompat {
             WorldGeneration.world.endlessLoops = endless;
             WorldGeneration.world.allowEarthquakes = allowQuakes;
         }
+        // stock sets specialKnown when loading a merc save. reconnect was clearing the scarf recipe.
+        if (merc)
+            PlayerCheckpoint.ApplyMercScarfRecipe();
         WorldMP.earthquake_enabled = allowQuakes;
 
         if (reader.EndOfData)

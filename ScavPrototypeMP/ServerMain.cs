@@ -1208,6 +1208,7 @@ public class ServerMain : MonoBehaviour {
         };
 
         ProfileConsent.RegisterNet();
+        LadderStream.RegisterNet();
         Multiplayer.RegisterCustomServerReceiver("CustomCommand", RunClientCustomCommand);
         LayerExitWhenHostDead.Register();
 

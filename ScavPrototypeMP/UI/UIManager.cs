@@ -505,6 +505,12 @@ public class UIManager : CasualtiesTogetherSingleton {
         }
 
 
+        try {
+            MenuBigpackHotspot.Ensure();
+        } catch (System.Exception bigpackEx) {
+            log.error("Menu bigpack hotspot: " + bigpackEx);
+        }
+
         main.SendMessage("UIManager_OnMainMenuLoad", SendMessageOptions.DontRequireReceiver);
 
     }

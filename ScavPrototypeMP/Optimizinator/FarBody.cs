@@ -74,6 +74,9 @@ static class FarBody
 			return false;
 		if (UIInGame.SpectatorModeActive && UIInGame.SpectatorCurrentTarget == nb.transform)
 			return false;
+		// End Lab: CullWorld is off and health already fans out; parking remotes still stalls Body.Update.
+		if (WorldGeneration.world != null && WorldGeneration.world.biomeDepth == 11)
+			return false;
 		bool parked = Held.ContainsKey(nb);
 		return !SyncStep.NearAny(at, parked ? -Band : Band);
 	}

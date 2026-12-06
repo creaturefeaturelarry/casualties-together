@@ -104,6 +104,8 @@
 		<EmbeddedResource Include="assets\name-filter-words.txt" />
 		<EmbeddedResource Include="assets\retrogaming.bundle" />
 		<EmbeddedResource Include="assets\textures\dune_stare.png" />
+		<EmbeddedResource Include="assets\textures\menu-bigpack.png" />
+		<EmbeddedResource Include="assets\textures\menu-bigpack-hover.png" />
 		<EmbeddedResource Include="assets\textures\alertthing.png" />
 		<EmbeddedResource Include="assets\textures\alttab.png" />
 		<EmbeddedResource Include="assets\textures\arrow.png" />

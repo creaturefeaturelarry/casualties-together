@@ -584,7 +584,9 @@ namespace Together {
             }
             int slot = 0;
             if (body != null && body.maxEncumberance > 0.01f) {
-                float fill = body.totalEncumberance / body.maxEncumberance;
+                // remotes skip Body.Update, so totalEncumberance stays stale/zero.
+                float enc = body.GetTotalEncumberance();
+                float fill = enc / body.maxEncumberance;
                 if (fill > 1f) {
                     slot = 5;
                 } else if (fill >= 0.75f) {
