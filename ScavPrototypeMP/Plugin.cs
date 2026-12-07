@@ -310,6 +310,12 @@ namespace Together {
                 log.LogError("Sprite replacer boot: " + e);
             }
 
+            try {
+                SkinEditorBridge.Start();
+            } catch (Exception e) {
+                log.LogWarning("Skin editor bridge boot: " + e);
+            }
+
 
 
 
@@ -464,6 +470,9 @@ namespace Together {
         }
 
         private void OnDestroy() {
+            try {
+                SkinEditorBridge.Stop();
+            } catch (Exception e) { }
             try {
                 OptimizerMain.Shutdown();
             } catch (Exception e) { }
@@ -1353,6 +1362,7 @@ namespace Together {
             HeadlessLaunch.Tick();
             DedicatedConsole.Tick();
             AudioMute.Tick();
+            SkinEditorBridge.PumpMainThread();
             long t = Stopwatch.GetTimestamp();
             Profiler.BeginSample("Together.Update/CatchUp");
             try {

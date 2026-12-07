@@ -17,7 +17,15 @@ internal static class ItemSkins {
         "limbwrapsarm", "limbwraphandf", "limbwraphandb", "limbwrapfoot",
         "tornshirttop", "tornshirtbottom", "sneakers",
         "hoodiedown", "hoodieup", "hoodiearmup", "hoodiearmdown", "hoodiehand", "hoodiethigh",
-        "bandolierup", "bandolierdown", "kneepad", "belt", "holidayhat", "holidayhatmilky"
+        "bandolierup", "bandolierdown", "kneepad", "belt", "holidayhat", "holidayhatmilky",
+        "machete",
+        "autopump", "smallPack", "duffelbag", "slingbag", "waterpouch1",
+        "riothelmet", "makeshifthelmet", "headlamp", "makeshiftheadlamp",
+        "autozoomgoggles", "earmuffs", "scarf", "scarfline", "mercscarf", "tacticalgloves",
+        "scubatorso", "scubapelvis", "scubahead", "scubaarm", "scubafoot",
+        "tacticalboots", "woodsandals", "striderpeltup", "striderpeltdown",
+        "striderpeltleg", "striderpelthead", "climbingclaws", "jetpack",
+        "bellyarmor", "carapace", "traumarig"
     };
 
     private static readonly List<Sprite> OwnedSprites = new List<Sprite>();
@@ -89,8 +97,9 @@ internal static class ItemSkins {
             return;
         }
 
+        // Loose / world / inventory art stays vanilla. Custom PNGs only while worn locally
+        // (or on a remote body that sent item sprites).
         if (!WornBy(body, item)) {
-            // a failed wear must not strip a sprite that is still on somebody else.
             if (item.transform.parent == null || item.transform.parent.GetComponent<Limb>() == null) {
                 Release(item);
             }
@@ -98,30 +107,17 @@ internal static class ItemSkins {
         }
 
         IReadOnlyDictionary<string, Sprite> sprites = ForBody(body);
+        if (sprites == null || sprites.Count == 0) {
+            Release(item);
+            return;
+        }
+
         SpriteRenderer renderer = item.GetComponent<SpriteRenderer>();
         if (renderer != null) {
             ApplyMain(item, renderer, sprites);
         }
 
-        if (!item.TryGetComponent<Wearable>(out Wearable wearable) || wearable.secondaryObjects == null) {
-            return;
-        }
-
-        foreach (GameObject extra in wearable.secondaryObjects) {
-            if (extra == null) {
-                continue;
-            }
-
-            SpriteRenderer piece = extra.GetComponent<SpriteRenderer>();
-            if (piece == null || piece.sprite == null) {
-                continue;
-            }
-
-            Sprite custom = Find(sprites, piece.sprite.name);
-            if (custom != null && piece.sprite.texture != custom.texture) {
-                piece.sprite = MatchPivot(custom, piece.sprite);
-            }
-        }
+        ApplySecondaries(item, sprites);
     }
 
     internal static void Release(Item item) {
@@ -135,11 +131,30 @@ internal static class ItemSkins {
         }
 
         SpriteRenderer renderer = item.GetComponent<SpriteRenderer>();
-        if (renderer != null && state.Stock != null) {
+        if (renderer != null && Alive(state.Stock)) {
             renderer.sprite = state.Stock;
         }
 
+        if (state.SecondaryStock != null) {
+            for (int i = 0; i < state.SecondaryStock.Count; i++) {
+                SecondaryStock entry = state.SecondaryStock[i];
+                if (entry.Renderer != null && Alive(entry.Stock))
+                    entry.Renderer.sprite = entry.Stock;
+            }
+        }
+
         UnityEngine.Object.Destroy(state);
+    }
+
+    // Call before destroying OwnedSprites / Matched so world items are not left on freed textures.
+    internal static void ReleaseAllCustom() {
+        WornItemSkin[] states = UnityEngine.Object.FindObjectsOfType<WornItemSkin>();
+        for (int i = 0; i < states.Length; i++) {
+            WornItemSkin state = states[i];
+            if (state == null)
+                continue;
+            Release(state.GetComponent<Item>());
+        }
     }
 
     internal static void ReleaseWorn(Body body) {
@@ -205,32 +220,79 @@ internal static class ItemSkins {
 
     private static void ApplyMain(Item item, SpriteRenderer renderer, IReadOnlyDictionary<string, Sprite> sprites) {
         WornItemSkin state = item.GetComponent<WornItemSkin>();
-        bool showingCustom = state != null && state.Applied != null && renderer.sprite == state.Applied;
-        Sprite basis = showingCustom ? state.Stock : renderer.sprite;
-        Sprite custom = basis == null ? null : Find(sprites, basis.name);
-        if (custom != null && showingCustom && state.Applied == custom) {
+        // Prefer the remembered vanilla sprite so we never re-capture a custom/matched texture as Stock.
+        Sprite basis = state != null && Alive(state.Stock) ? state.Stock : renderer.sprite;
+        if (!Alive(basis)) {
+            Release(item);
             return;
         }
 
-        if (custom != null) {
-            if (state == null) {
-                state = item.gameObject.AddComponent<WornItemSkin>();
+        Sprite custom = Find(sprites, basis.name);
+        if (custom == null) {
+            if (state != null)
+                Release(item);
+            return;
+        }
+
+        if (state != null && state.Applied == custom && renderer.sprite == state.Applied)
+            return;
+
+        if (state == null)
+            state = item.gameObject.AddComponent<WornItemSkin>();
+        if (!Alive(state.Stock))
+            state.Stock = basis;
+
+        Sprite worn = MatchPivot(custom, state.Stock);
+        state.Applied = worn;
+        renderer.sprite = worn;
+    }
+
+    private static void ApplySecondaries(Item item, IReadOnlyDictionary<string, Sprite> sprites) {
+        if (!item.TryGetComponent<Wearable>(out Wearable wearable) || wearable.secondaryObjects == null)
+            return;
+
+        WornItemSkin state = item.GetComponent<WornItemSkin>();
+        if (state == null)
+            return;
+
+        if (state.SecondaryStock == null)
+            state.SecondaryStock = new List<SecondaryStock>();
+
+        foreach (GameObject extra in wearable.secondaryObjects) {
+            if (extra == null)
+                continue;
+            SpriteRenderer piece = extra.GetComponent<SpriteRenderer>();
+            if (piece == null || !Alive(piece.sprite))
+                continue;
+
+            SecondaryStock entry = FindSecondary(state.SecondaryStock, piece);
+            Sprite stock = entry.Renderer != null && Alive(entry.Stock) ? entry.Stock : piece.sprite;
+            Sprite custom = Find(sprites, stock.name);
+            if (custom == null)
+                continue;
+
+            if (entry.Renderer == null) {
+                state.SecondaryStock.Add(new SecondaryStock { Renderer = piece, Stock = stock });
+            } else if (!Alive(entry.Stock)) {
+                entry.Stock = stock;
             }
 
-            state.Stock = basis;
-            Sprite worn = MatchPivot(custom, basis);
-            state.Applied = worn;
-            renderer.sprite = worn;
-            return;
+            if (piece.sprite.texture != custom.texture)
+                piece.sprite = MatchPivot(custom, stock);
         }
+    }
 
-        if (showingCustom && state.Stock != null) {
-            renderer.sprite = state.Stock;
+    private static SecondaryStock FindSecondary(List<SecondaryStock> list, SpriteRenderer renderer) {
+        for (int i = 0; i < list.Count; i++) {
+            if (list[i].Renderer == renderer)
+                return list[i];
         }
+        return default;
+    }
 
-        if (state != null) {
-            UnityEngine.Object.Destroy(state);
-        }
+    private static bool Alive(Sprite sprite) {
+        // Unity fake-null for destroyed textures/sprites.
+        return sprite != null;
     }
 
     private static IReadOnlyDictionary<string, Sprite> ForBody(Body body) {
@@ -334,6 +396,9 @@ internal static class ItemSkins {
     }
 
     private static void ClearOwned() {
+        // World/worn items must be back on vanilla before we free custom textures.
+        ReleaseAllCustom();
+
         foreach (Sprite sprite in OwnedSprites) {
             if (sprite != null) {
                 UnityEngine.Object.Destroy(sprite);
@@ -358,10 +423,16 @@ internal static class ItemSkins {
     }
 }
 
+struct SecondaryStock {
+    internal SpriteRenderer Renderer;
+    internal Sprite Stock;
+}
+
 // remembers the vanilla worn sprite so a drop, a trade, or another wearer can have it back.
 internal sealed class WornItemSkin : MonoBehaviour {
     internal Sprite Stock;
     internal Sprite Applied;
+    internal List<SecondaryStock> SecondaryStock;
 }
 
 internal static class ItemSkinWearPatch {

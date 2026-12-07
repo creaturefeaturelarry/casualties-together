@@ -86,6 +86,12 @@ internal static partial class SkinJson {
         }
     }
 
+    // Editor save.json "items": { "scarf": [[...]] or {"w","h","c"} }.
+    internal static bool TryReadGrid(JToken token, out SkinGrid grid) {
+        grid = ReadGrid(token, new SkinJsonSet());
+        return grid != null && grid.Width > 0 && grid.Height > 0 && grid.Rgba != null;
+    }
+
     // rows of "#rrggbb", "#rrggbbaa" or null, or the packed {"w","h","c"} form.
     private static SkinGrid ReadGrid(JToken token, SkinJsonSet counters) {
         if (token is JArray rows) {

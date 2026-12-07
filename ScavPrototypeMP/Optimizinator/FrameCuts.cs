@@ -54,6 +54,11 @@ static class RunSettingFloatCache {
     static bool _haveChance;
 
     static bool Prefix(string name, ref float __result) {
+        // main-menu skin preview / Limb.Start can hit this with no run yet
+        if (WorldGeneration.runSettings == null) {
+            __result = 1f;
+            return false;
+        }
         int frame = Time.frameCount;
         if (frame != _frame) {
             _frame = frame;
@@ -87,6 +92,26 @@ static class RunSettingFloatCache {
             _infectChance = __result;
             _haveChance = true;
         }
+    }
+}
+
+[HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GetRunSettingBool))]
+static class RunSettingBoolMenuGuard {
+    static bool Prefix(string name, ref bool __result) {
+        if (WorldGeneration.runSettings != null)
+            return true;
+        __result = false;
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.GetRunSettingInt))]
+static class RunSettingIntMenuGuard {
+    static bool Prefix(string name, ref int __result) {
+        if (WorldGeneration.runSettings != null)
+            return true;
+        __result = 0;
+        return false;
     }
 }
 

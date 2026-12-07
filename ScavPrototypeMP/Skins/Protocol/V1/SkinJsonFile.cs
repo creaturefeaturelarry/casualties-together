@@ -32,6 +32,20 @@ internal static partial class SkinJsonFile {
         return info.Exists ? path + "|" + species + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.Length : null;
     }
 
+    internal static void InvalidatePreview(string slotRoot) {
+        if (string.IsNullOrEmpty(slotRoot))
+            return;
+        string path = SlotPath(slotRoot);
+        if (!Previews.TryGetValue(path, out PreviewEntry entry))
+            return;
+        if (entry.Sprite != null) {
+            if (entry.Sprite.texture != null)
+                UnityEngine.Object.Destroy(entry.Sprite.texture);
+            UnityEngine.Object.Destroy(entry.Sprite);
+        }
+        Previews.Remove(path);
+    }
+
     // the eyes drawn over the first of these head sprites that a slot's skin.json holds, for the menu cards.
     // built once per file version.
     internal static Sprite PreviewSprite(string slotRoot, int species, string[] names, string[] eyeNames) {
@@ -273,6 +287,23 @@ internal static partial class SkinJsonFile {
 
     private static string EntryFolder(string name) {
         return IsWoundName(name) ? "WoundView" : "Body";
+    }
+
+    internal static byte[] EncodePng(SkinGrid grid) {
+        return Encode(grid);
+    }
+
+    internal static bool TryWritePng(string path, SkinGrid grid) {
+        if (string.IsNullOrEmpty(path) || grid == null)
+            return false;
+        byte[] png = Encode(grid);
+        if (png == null || png.Length == 0)
+            return false;
+        string dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir))
+            Directory.CreateDirectory(dir);
+        File.WriteAllBytes(path, png);
+        return true;
     }
 
     private static byte[] Encode(SkinGrid grid) {
