@@ -25,9 +25,12 @@ public static class SaveSystem_HasSave_MultiplayerPatch {
             force = false;
             return false;
         }
-        // vanilla path is the save.sv the menu reads, so only that file counts.
-        string path = SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile();
-        SavesystemPatch.savedatapathreplacement = path;
+        // do not write savedatapathreplacement here. a per-player load has already
+        // aimed it at that player's folder, and this used to point the read back
+        // at mp_save/save.sv, which is a copy of the host.
+        string path = string.IsNullOrEmpty(SavesystemPatch.savedatapathreplacement)
+            ? SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile()
+            : SavesystemPatch.savedatapathreplacement;
         if (path == SavesystemPatch.vanillasavefolder) {
             __result = SavesystemPatch.HasVanillaSaveFile();
         } else {
@@ -59,11 +62,13 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
         var camera = PlayerCamera.main;
         Body previous = camera != null ? camera.body : null;
         force = true;
+        SavesystemPatch.PinFolder(SavesystemPatch.savedatapathreplacement);
         try {
             if (camera != null)
                 camera.body = body;
             SaveSystem.SaveGame();
         } finally {
+            SavesystemPatch.UnpinFolder();
             force = false;
             if (camera != null)
                 camera.body = previous;
@@ -81,7 +86,7 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
         }
         if (!force) {
             SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
-            var OG_LOCAL_BODY = Util.GetLocalBody();
+            var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
 
             try {
 
@@ -110,7 +115,7 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
                                     if (!midlevel) { // saved on finish, must respawn characters
                                         if (!bodyplr.Key.alive) {
 
-                                            if (Multiplayer.rules.CanReviveOnNextLevel()) {
+                                            if (Multiplayer.rules.CanReviveOnNextLevel() && OG_LOCAL_BODY != null) {
                                                 //bodyplr.Value.Server_RespawnCharacter(PlayerCamera.main.body.transform.position, !Multiplayer.rules.RespawnKeepInventory);
                                                 bodyplr.Value.Server_RespawnCharacter(OG_LOCAL_BODY.transform.position, !midlevel);
                                             }
@@ -129,14 +134,23 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
                                 }
 
                                 force = true;
-                                PlayerCamera.main.body = bodyplr.Key;
-                                SaveSystem.SaveGame();
+                                if (PlayerCamera.main != null)
+                                    PlayerCamera.main.body = bodyplr.Key;
+                                SavesystemPatch.PinFolder(SavesystemPatch.savedatapathreplacement);
+                                try {
+                                    SaveSystem.SaveGame();
+                                } finally {
+                                    SavesystemPatch.UnpinFolder();
+                                    // stock SaveGame replaces the file and drops ggUnchipped. put it back.
+                                    PlayerCheckpoint.RememberChip(bodyplr.Value.GetPersistentId(), bodyplr.Value.unchipped);
+                                }
                             } catch (Exception e) {
                                 log.error($"SaveGame_MultiplayerPatch: SAVING {bodyplr.Value.ToString()}:\n{e.ToString()}");
                             }
                         }
 
-                        PlayerCamera.main.body = OG_LOCAL_BODY;
+                        if (PlayerCamera.main != null)
+                            PlayerCamera.main.body = OG_LOCAL_BODY;
                         SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
                         force = false;
                         if (SavesystemPatch.InDebugMap)
@@ -156,11 +170,12 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
                         dict["hello"] = "Multiplayer Mod created by Krokosha666";
                         dict["MPVERSION"] = Plugin.MOD_VERSION;
                         dict["GAMEVERSION"] = Application.version;
-                        dict["SAVEID"] = WoundView.view.cInfo[2];
+                        dict["SAVEID"] = (WoundView.view != null && WoundView.view.cInfo != null && WoundView.view.cInfo.Length > 2) ? WoundView.view.cInfo[2] : 0;
                         dict["LEVEL"] = midlevel;
                         dict["RULES"] = Multiplayer.rules;
                         dict["MODIFIER"] = midlevel ? (WorldMP.GetLayerModifier()?.modifierIndex ?? -1) : -1;
                         dict["PLRPOS"] = ScavPlayer.BodyToPlayerDict.ToDictionary(x => x.Value.GetPersistentId(), x => (x.Key.transform.position.x, x.Key.transform.position.y));
+                        PlayerCheckpoint.WriteBlueprintList(dict);
 #if FULLGAME
                         dict[AchievementBreakSync.SaveHeaderKey] = SteamManager.disableAchievements;
                         dict["PLRCHARS"] = ScavPlayer.BodyToPlayerDict.ToDictionary(
@@ -214,7 +229,8 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
             SaveSystem_HasSave_MultiplayerPatch.force = false;
             SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetPersistentDataPathToSave();
             force = false;
-            PlayerCamera.main.body = OG_LOCAL_BODY;
+            if (PlayerCamera.main != null)
+                PlayerCamera.main.body = OG_LOCAL_BODY;
 
         }
         log.l($"SAVING TO FILE: {SavesystemPatch.savedatapathreplacement}");
@@ -284,9 +300,10 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
         }
 
         if (!force) {
-            var OG_LOCAL_BODY = Util.GetLocalBody();
+            var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
             SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile();
-            PlayerCamera.main.body = OG_LOCAL_BODY;
+            if (PlayerCamera.main != null)
+                PlayerCamera.main.body = OG_LOCAL_BODY;
 
         }
 
@@ -334,7 +351,7 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
             SaveSystem.loadedRun = __state;
 
             SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
-            var OG_LOCAL_BODY = Util.GetLocalBody();
+            var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
             try {
 
                 var mpsavedir = SavesystemPatch.SessionSaveFolder;
@@ -362,6 +379,7 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                                 var text = File.ReadAllText(rulespath);
 
                                 var jObject = JObject.Parse(text);
+                                PlayerCheckpoint.ReadBlueprintList(jObject);
                                 var MPVERSION = (string)jObject.GetValue("MPVERSION");
                                 var GAMEVERSION = (string)jObject.GetValue("GAMEVERSION");
 
@@ -459,16 +477,23 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                                     }
 #endif
                                     
-                                    if (Directory.Exists(SavesystemPatch.savedatapathreplacement)) {
+                                    string playerFile = Path.Combine(SavesystemPatch.savedatapathreplacement, "save.sv");
+                                    if (File.Exists(playerFile)) {
                                         try {
                                             SaveSystem_HasSave_MultiplayerPatch.force = true;
                                             SaveSystem.loadedRun = true;
                                             force = true;
-                                            PlayerCamera.main.body = bodyplr.Key;
+                                            if (PlayerCamera.main != null)
+                                                PlayerCamera.main.body = bodyplr.Key;
 #if !RELEASE 
                                             log.l("PATH BEFORE CALLING TryLoadGame: " + SavesystemPatch.savedatapathreplacement);
 #endif
-                                            SaveSystem.TryLoadGame();
+                                            SavesystemPatch.PinFolder(SavesystemPatch.savedatapathreplacement);
+                                            try {
+                                                SaveSystem.TryLoadGame();
+                                            } finally {
+                                                SavesystemPatch.UnpinFolder();
+                                            }
 
                                             // immidiately register allat
                                             foreach (var item in bodyplr.Key.GetAllItemsThorough()) {
@@ -480,6 +505,8 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                                             }
 
                                             bodyplr.Value.ServerPlayerState.loaded_save = true;
+                                            PlayerCheckpoint.RestoreChip(bodyplr.Value);
+                                            PlayerCheckpoint.HarvestZeroIntRecipes();
                                         } catch (Exception e) {
                                             log.error($"LoadGame_MultiplayerPatch: READING {bodyplr.Value.ToString()}:\nPATH: {SavesystemPatch.savedatapathreplacement}\n{e.ToString()}");
                                         }
@@ -500,7 +527,9 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                             SaveSystem_HasSave_MultiplayerPatch.force = false;
                             SavesystemPatch.savedatapathreplacement = mpsavedir;
                             force = false;
-                            PlayerCamera.main.body = OG_LOCAL_BODY;
+                            if (PlayerCamera.main != null)
+                                PlayerCamera.main.body = OG_LOCAL_BODY;
+                            PlayerCheckpoint.ApplyBlueprints();
                             PlayerCheckpoint.ApplyLocalCraftMarkers();
 
 
@@ -530,7 +559,8 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                     SaveSystem_HasSave_MultiplayerPatch.force = false;
                     SavesystemPatch.savedatapathreplacement = SavesystemPatch.vanillasavefolder;
                     force = false;
-                    PlayerCamera.main.body = OG_LOCAL_BODY;
+                    if (PlayerCamera.main != null)
+                        PlayerCamera.main.body = OG_LOCAL_BODY;
                 }
             } catch (Exception e) {
                 log.error($"LoadGame_MultiplayerPatch\n{e.ToString()}");
@@ -538,7 +568,8 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
             SaveSystem_HasSave_MultiplayerPatch.force = false;
             SavesystemPatch.savedatapathreplacement = SavesystemPatch.vanillasavefolder;
             force = false;
-            PlayerCamera.main.body = OG_LOCAL_BODY;
+            if (PlayerCamera.main != null)
+                PlayerCamera.main.body = OG_LOCAL_BODY;
         }
     }
 }
@@ -716,6 +747,7 @@ public static class SavesystemPatch {
             if (FluidManager.main != null)
                 File.WriteAllBytes(Path.Combine(folder, "world_fluid.bin"), SerializeWorldFluids());
             MapPoses.Write(folder);
+            TpDoors.Write(folder);
             log.l("Debug map saved to " + folder);
         } catch (Exception e) {
             log.error($"WriteDebugWorld\n{e}");
@@ -732,6 +764,7 @@ public static class SavesystemPatch {
             if (File.Exists(fluids))
                 WorldMP.ccccccccccccccccccccccccccc = File.ReadAllBytes(fluids);
             MapPoses.Read(folder);
+            TpDoors.Read(folder);
             log.l("Debug map read from " + folder);
         } catch (Exception e) {
             log.error($"ReadDebugWorld\n{e}");
@@ -810,7 +843,29 @@ public static class SavesystemPatch {
             world.trapRarityMultiplier = peek.trapRarity;
     }
 
+    static int _folderPin;
+    static string _pinnedFolder;
+
+    // held across one vanilla SaveGame or TryLoadGame so HasSave and the menu
+    // path cannot retarget the file while that player's body is on the camera.
+    internal static void PinFolder(string folder) {
+        if (string.IsNullOrEmpty(folder))
+            return;
+        _folderPin++;
+        _pinnedFolder = folder;
+        savedatapathreplacement = folder;
+    }
+
+    internal static void UnpinFolder() {
+        if (_folderPin > 0)
+            _folderPin--;
+        if (_folderPin == 0)
+            _pinnedFolder = null;
+    }
+
     public static string ReplacementFor_Application_persistentDataPath() {
+        if (_folderPin > 0 && !string.IsNullOrEmpty(_pinnedFolder))
+            return _pinnedFolder;
         return savedatapathreplacement;
     }
 
@@ -868,6 +923,7 @@ public static class SavesystemPatch {
     }
     internal static void DeleteMPSave() {
         PendingLoadMpSave = false;
+        PlayerCheckpoint.ClearBlueprints();
         if (Directory.Exists(mpsavefolder)) {
             try {
                 Directory.Delete(mpsavefolder, true);
