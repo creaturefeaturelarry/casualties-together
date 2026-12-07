@@ -12,6 +12,7 @@ using System.Text;
 using System.Threading.Tasks;
 using TMPro;
 using Together;
+using Unity.Mathematics;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.U2D.IK;
@@ -111,8 +112,13 @@ public static class Util_UnityExtensions {
             GameObject.Destroy(uo.GameObject());
     }
     public static void DestroyGameObjectImmediate(this UnityEngine.Object uo) {
-        if (uo != null)
-            GameObject.DestroyImmediate(uo.GameObject());
+        if (uo != null) {
+            try {
+                GameObject.DestroyImmediate(uo.GameObject());
+            } catch (Exception e) {
+                log.error(e);
+            }
+        }
     }
 
     public static Component GetOrAddComponent(this UnityEngine.Object uo, Type componentType) {
@@ -134,6 +140,16 @@ public static class Util_UnityExtensions {
 }
 
 public static class Util_MiscSystemExtensions {
+    public static object SafeDynamicInvoke(this Delegate d, params object[] args) {
+        if (d != null) {
+            try {
+                d.DynamicInvoke(args);
+            } catch (Exception e) {
+
+            }
+        }
+        return null;
+    }
 
     public static void AddIfNotPresent<T>(this List<T> list, T value) {
         if (!list.Contains(value))
@@ -164,6 +180,10 @@ public static class Util_MiscSystemExtensions {
 
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float ToFloat(this bool b) {
+        return b ? 1f : 0f;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int ToInt32(this bool b) {
         return b ? 1 : 0;
     }
@@ -178,6 +198,14 @@ public static class Util_MiscSystemExtensions {
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool ToBool(this int i) {
         return i != 0;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool ToBool(this float i) {
+        return i != 0f;
+    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool ToBoolApprox(this float i) {
+        return !Mathf.Approximately(i, 0f);
     }
 
 
@@ -197,6 +225,7 @@ public static class Util_MiscSystemExtensions {
     public static Vector2 Max(this Vector2 v2, in Vector2 other) {
         return new Vector2(Math.Max(v2.x, other.x), Math.Max(v2.y, other.y));
     }
+    
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector2 Min(this Vector2 v2, in Vector2 other) {
         return new Vector2(Math.Min(v2.x, other.x), Math.Min(v2.y, other.y));
@@ -319,7 +348,7 @@ public static class Util_MiscSystemExtensions {
         return false;
     }
     public static bool TryTrimStart(this string source, string value, out string trimmed, bool ignoreCase) {
-        if (source.StartsWith(value, ignoreCase, CultureInfo.InvariantCulture)) {
+        if (source.StartsWith(value, ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) {
             trimmed = source.Substring(value.Length);
             return true;
         }
@@ -333,6 +362,9 @@ public static class Util_MiscSystemExtensions {
         }
         trimmed = source;
         return false;
+    }
+    public static Vector2 GetSize(this Texture2D t) {
+        return new Vector2(t.width, t.height);
     }
 
     public static Texture2D Clone(this Texture2D s) {
@@ -489,6 +521,15 @@ public static class Util_BodyExtensions {
     }
     public static bool IsBodyLocal(this Body body) {
         return PlayerCamera.main.body == body;
+    }
+    public static bool IsCharDune(this Body body) {
+        return body != null && body.charType == 2;
+    }
+    public static bool IsCharMilky(this Body body) {
+        return body != null && body.charType == 1;
+    }
+    public static bool IsCharExperiment(this Body body) {
+        return body != null && body.charType == 0;
     }
     public static Vector2 GetPosition(this Body body) {
         return body.transform.position;
@@ -771,6 +812,17 @@ public static class Util_BodyExtensions {
         return sb.ToString();
     }
 
+    public static bool IsAtLayerFinish(this Body body) {
+        if (body == null) return false;
+        // OG: WorldGeneration.Update V1.0.2 the part where it opens savepanel but added fullgame and tutorial check
+        var world = Util.world;
+        if (Util.GameIsFull() && world.biomeDepth == 10 && !Util.IsTutorialWorld()) {
+            return (body.transform.position.y > (float)world.halfHeight - 5f);
+        } else {
+            return (body.transform.position.y < (float)(0L - (long)world.halfHeight) + 3.1f);
+        }
+        return false;
+    }
 
 
 }
@@ -843,7 +895,7 @@ public static class Util {
         StartCoroutine(_CoroutineCallLambdaWhen(Util.IsWorldGenerated, func));
     }
 
-    //  util.CallLambdaWhen(() => { return true; }, () => { });
+    //  Util.CallLambdaWhen(() => { return true; }, () => { });
     public static void CallLambdaWhen(Func<bool> condition, Delegate func) {
         StartCoroutine(_CoroutineCallLambdaWhen(condition, func));
     }
@@ -980,13 +1032,17 @@ public static class Util {
         return false;
     }
 
-    [Obsolete("Use OpenPauseMenu")]
-    public static void OpenBrightnessPanel(bool open_or_nah) => OpenPauseMenu(open_or_nah);
-    public static void OpenPauseMenu(bool open_or_nah) {
+    public static void OpenPauseMenu(bool open_or_nah) => OpenPauseMenu(open_or_nah, false);
+    public static void OpenPauseMenu(bool open_or_nah, bool instant) {
         if (PauseHandler.main != null && PauseHandler.main.isPaused != open_or_nah) {
             PauseHandler.TogglePause();
+            if (instant) {
+                PauseHandler.main.pauseProgress = open_or_nah.ToFloat();
+            }
         }
     }
+    [Obsolete("Use OpenPauseMenu")]
+    public static void OpenBrightnessPanel(bool open_or_nah) => OpenPauseMenu(open_or_nah);
 
     public static void OpenSettingsPanel(bool open_or_nah) {
         OpenSettingsPanel(open_or_nah, 0);
@@ -1396,6 +1452,9 @@ public static class Util {
     }
     public static Vector2 GetCursorPos() {
         return (UnityEngine.Input.mousePosition);
+    }
+    public static Vector2 GetCameraPos() {
+        return Camera.main.transform.position;
     }
 
 

@@ -45,14 +45,6 @@ namespace Together.UI.TeammateList {
             }
         }
 
-        [HarmonyPatch(typeof(Locale), nameof(Locale.GetOther))]
-        private static class LabelPatch {
-            private static void Postfix(string str, ref string __result) {
-                if (str == "gameset" + Id) {
-                    __result = "Teammate list";
-                }
-            }
-        }
 
         public static void EnsureRow() {
             Add(Settings.settings, applyNow: true);

@@ -7,12 +7,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection.Emit;
+using System.Security.Cryptography;
 using Together;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering.Universal;
-using static UnityEngine.GraphicsBuffer;
+using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
 
 namespace Together;
@@ -259,36 +260,24 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
 [HarmonyPatch(typeof(Item), nameof(Item.Awake))]
 static class Item_Awake_MultiplayerPatch {
     static void Prefix(Item __instance) {
-
+        
+    }
+    static void Postfix(Item __instance) {
+        if (!Net.IsRunning) return;
+        __instance.AddComponent<ItemMP>();
     }
 }
-
-
-
 [HarmonyPatch(typeof(Item), nameof(Item.Start))]
 static class Item_Start_MultiplayerPatch {
     static void Postfix(Item __instance) {
         if (!Net.IsRunning) return;
 
-        if (__instance.id == "campfire") {
-            __instance.GetOrAddComponent<HeaterMultiplayerRewrite>();
-        }
-
-        bool watch = EvidenceBag.WatchingItem(__instance);
-        if (Multiplayer.IsNetworkActiveAndIsWorldGenerated()) {
-            var np = ScavPlayer.GetDistanceToNearestLivingPlayer(__instance.transform.position);
-
-            if (np.Item2 < 64f * 64f) {
-                NetObjectRegistry.NewGO(__instance.gameObject);
-            }
-        }
-        // craft parents the result first and registers it here, a frame later. the menu refresh during the craft ran before this id existed.
-        if (__instance != null)
-            CraftCommit.NoteCarriedSync(__instance);
-        if (watch)
-            EvidenceBag.AfterItemStart(__instance);
     }
 }
+
+
+
+
 
 [HarmonyPatch(typeof(Item), nameof(Item.Update))]
 public static class Item_Update_MultiplayerPatch {
@@ -1016,7 +1005,10 @@ public static class Item_SetupItems_Listener {
             }
         };
 
-
+        {
+            var aa = Resources.Load("plushie") as GameObject;
+            if (aa != null && aa.TryGetComponent(out PlushScript ps)) j.Prefix(ps);
+        }
 
         // FLUIDS:
 
@@ -1958,7 +1950,36 @@ static class PlayerCamera_TryPerformWorldActions_MultiplayerPatch {
 
 
 
+public class ItemMP : MonoBehaviour {
 
+    public Item item { get; private set; }
+
+    void Awake() {
+        item = GetComponent<Item>();
+    }
+
+    void Start() {
+
+        if (item.id == "campfire") {
+            item.GetOrAddComponent<HeaterMultiplayerRewrite>();
+        }
+
+        bool watch = EvidenceBag.WatchingItem(item);
+        if (Multiplayer.IsNetworkActiveAndIsWorldGenerated()) {
+            var np = ScavPlayer.GetDistanceToNearestLivingPlayer(item.transform.position);
+
+            if (np.Item2 < 64f * 64f) {
+                NetObjectRegistry.NewGO(item.gameObject);
+            }
+        }
+        // craft parents the result first and registers it here, a frame later. the menu refresh during the craft ran before this id existed.
+        if (item != null)
+            CraftCommit.NoteCarriedSync(item);
+        if (watch)
+            EvidenceBag.AfterItemStart(item);
+    }
+
+}
 
 
 
