@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.Tilemaps;
 
 namespace Together;
@@ -559,14 +560,43 @@ internal static class CullWorld
 			}
 		}
 		Vector2 pos = go.transform.position;
+		float hear = 0f;
+		AudioSource[] audios = go.GetComponentsInChildren<AudioSource>(true);
+		for (int i = 0; i < audios.Length; i++)
+		{
+			AudioSource audio = audios[i];
+			if (audio == null || !audio.enabled)
+				continue;
+			float reach = audio.maxDistance;
+			if (reach > hear)
+				hear = reach;
+		}
+		Light2D[] lights = go.GetComponentsInChildren<Light2D>(true);
+		for (int i = 0; i < lights.Length; i++)
+		{
+			Light2D light = lights[i];
+			if (light == null || !light.enabled)
+				continue;
+			float reach = light.pointLightOuterRadius;
+			if (reach > hear)
+				hear = reach;
+		}
 		if (!any)
 		{
 			offset = Vector2.zero;
-			half = new Vector2(0.5f, 0.5f);
+			float pad = hear > 0.5f ? hear : 0.5f;
+			half = new Vector2(pad, pad);
 			return;
 		}
 		offset = (Vector2)box.center - pos;
 		half = box.extents;
+		if (hear > 0f)
+		{
+			if (half.x < hear)
+				half.x = hear;
+			if (half.y < hear)
+				half.y = hear;
+		}
 		if (half.x < 0.25f)
 			half.x = 0.25f;
 		if (half.y < 0.25f)
@@ -1125,7 +1155,9 @@ internal static class CullWorld
 			Entry entry = Entries[_unparkCursor++];
 			if (entry == null || entry.Go == null || entry.Go.activeSelf)
 				continue;
-			if (!Covers(entry.Go.transform.position, entry.Enemy))
+			// root can sit outside the wake while light/sound half still reaches the view.
+			entry.Pos = entry.Go.transform.position;
+			if (!CoversEntry(entry, entry.Enemy))
 				continue;
 			entry.Go.SetActive(true);
 			entry.Parked = false;
@@ -1149,6 +1181,23 @@ internal static class CullWorld
 		for (int i = 0; i < list.Count; i++)
 		{
 			if (list[i].Overlaps(x, y, x, y))
+				return true;
+		}
+		return false;
+	}
+
+	static bool CoversEntry(Entry entry, bool enemy)
+	{
+		EnsureCovers();
+		List<Rect2> list = enemy ? _coverEnemy : _coverProp;
+		Vector2 center = entry.Pos + entry.CenterOffset;
+		float x0 = center.x - entry.Half.x;
+		float y0 = center.y - entry.Half.y;
+		float x1 = center.x + entry.Half.x;
+		float y1 = center.y + entry.Half.y;
+		for (int i = 0; i < list.Count; i++)
+		{
+			if (list[i].Overlaps(x0, y0, x1, y1))
 				return true;
 		}
 		return false;

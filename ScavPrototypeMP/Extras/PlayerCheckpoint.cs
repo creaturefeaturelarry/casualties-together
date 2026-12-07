@@ -158,15 +158,18 @@ public static class PlayerCheckpoint {
                 plr.ServerPlayerState.loaded_save = true;
                 plr.ServerPlayerState.did_give_spawn_location_from_a_save = false;
             }
-            HarvestZeroIntRecipes();
             return true;
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.TryLoadBodyOnly {plr}\n{e}");
             return false;
         } finally {
             EndGearCapture(plr);
-            snap.Restore();
+            // Restore used to paste pre-load recipe INT/hasMadeBefore over the save (merc scarf INT=18).
+            snap.Restore(restoreRecipes: false);
+            HarvestZeroIntRecipes();
             ApplyBlueprints();
+            if (WorldGeneration.world != null && WorldGeneration.world.isMercRun)
+                ApplyMercScarfRecipe();
             ApplyLocalCraftMarkers();
             SaveSystem_HasSave_MultiplayerPatch.force = false;
             SavesystemPatch.savedatapathreplacement = previousPath;
@@ -489,6 +492,23 @@ public static class PlayerCheckpoint {
             if (recipe != null)
                 recipe.INT = 0;
         }
+        if (WorldGeneration.world != null && WorldGeneration.world.isMercRun)
+            ApplyMercScarfRecipe();
+    }
+
+    // nanotech unlock sets INT=18 + specialKnown, not INT=0. do not NoteBlueprint (that zeroes INT).
+    public static void ApplyMercScarfRecipe() {
+        if (Recipes.recipes == null)
+            return;
+        for (int i = 0; i < Recipes.recipes.Count; i++) {
+            Recipe recipe = Recipes.recipes[i];
+            if (recipe == null || recipe.result == null || recipe.result.id != "mercscarf")
+                continue;
+            recipe.specialKnown = true;
+            if (recipe.INT <= 0)
+                recipe.INT = 18;
+            return;
+        }
     }
 
     public static void WriteBlueprintList(IDictionary<string, object> dict) {
@@ -498,17 +518,23 @@ public static class PlayerCheckpoint {
         foreach (int index in _blueprints)
             list.Add(index);
         dict["BLUEPRINTS"] = list;
+        if (WorldGeneration.world != null && WorldGeneration.world.isMercRun)
+            dict["MERC_SCARF"] = true;
     }
 
     public static void ReadBlueprintList(JObject root) {
-        if (root == null || root["BLUEPRINTS"] is not JArray arr)
+        if (root == null)
             return;
-        for (int i = 0; i < arr.Count; i++) {
-            if (arr[i] == null || arr[i].Type != JTokenType.Integer)
-                continue;
-            _blueprints.Add(arr[i].Value<int>());
+        if (root["BLUEPRINTS"] is JArray arr) {
+            for (int i = 0; i < arr.Count; i++) {
+                if (arr[i] == null || arr[i].Type != JTokenType.Integer)
+                    continue;
+                _blueprints.Add(arr[i].Value<int>());
+            }
         }
         ApplyBlueprints();
+        if (root["MERC_SCARF"] != null && root["MERC_SCARF"].Type == JTokenType.Boolean && root["MERC_SCARF"].Value<bool>())
+            ApplyMercScarfRecipe();
     }
 
     public static void SendBlueprints(System.Collections.Generic.IEnumerable<knetid> clients, bool alert, int alertIndex) {
@@ -759,7 +785,7 @@ public static class PlayerCheckpoint {
             return s;
         }
 
-        internal void Restore() {
+        internal void Restore(bool restoreRecipes = true) {
             var world = WorldGeneration.world;
             if (hadWorld && world != null) {
                 world.biomeDepth = biomeDepth;
@@ -778,15 +804,15 @@ public static class PlayerCheckpoint {
                 for (int i = 0; i < 4; i++)
                     WoundView.view.cInfo[i] = woundInfo[i];
             }
-            if (recipes != null && Recipes.recipes != null) {
-                int n = Math.Min(recipes.Length, Recipes.recipes.Count);
-                for (int i = 0; i < n; i++) {
-                    var recipe = Recipes.recipes[i];
-                    if (recipe == null)
-                        continue;
-                    recipe.hasMadeBefore = recipes[i].made;
-                    recipe.INT = recipes[i].intel;
-                }
+            if (!restoreRecipes || recipes == null || Recipes.recipes == null)
+                return;
+            int n = Math.Min(recipes.Length, Recipes.recipes.Count);
+            for (int i = 0; i < n; i++) {
+                var recipe = Recipes.recipes[i];
+                if (recipe == null)
+                    continue;
+                recipe.hasMadeBefore = recipes[i].made;
+                recipe.INT = recipes[i].intel;
             }
         }
     }

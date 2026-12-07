@@ -196,6 +196,8 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         return BodyGetterOverrider.TranspileAll(instructions, generator, __originalMethod.DeclaringType);
     }
 
+    static int _cryoTargetLogs;
+
     static void Prefix(CustomItemBehaviour __instance) {
         _didSpend = false;
         if (!Net.IsRunning || __instance == null) {
@@ -204,11 +206,19 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         Item item = __instance.GetComponent<Item>();
         _didSpend = item != null && item.condition > 0f;
         BodyGetterOverrider bgo = __instance.GetOrAddComponent<BodyGetterOverrider>();
-        Body hot = Hottest(item != null ? (Vector2)item.transform.position : (Vector2)__instance.transform.position, Heat);
-        if (hot != null) {
-            bgo.SetBody(hot);
+        Vector2 at = item != null ? (Vector2)item.transform.position : (Vector2)__instance.transform.position;
+        // stacked players: prefer whoever is holding/carrying the core, then nearest hot body.
+        Body target = CryoTarget(item, at);
+        if (target != null) {
+            bgo.SetBody(target);
         } else {
             bgo.SetNearestBody();
+        }
+        if (_cryoTargetLogs < 10 && target != null) {
+            _cryoTargetLogs++;
+            Plugin.log.LogWarning("[cryo] target=" + target.GetInstanceID()
+                + " temp=" + target.temperature.ToString("0.#")
+                + " holder=" + (item != null && item.GetComponentInParent<Body>() == target));
         }
     }
 
@@ -313,20 +323,32 @@ public static class CustomItemBehaviour_CryoActivate_MultiplayerPatch {
         }
     }
 
+    static Body CryoTarget(Item item, Vector2 pos) {
+        Body holder = item != null ? item.GetComponentInParent<Body>() : null;
+        if (holder != null && holder.alive && holder.temperature > Heat
+            && Vector2.Distance(pos, holder.transform.position) <= Reach) {
+            return holder;
+        }
+        return HottestClosest(pos, Heat);
+    }
+
     static Body Hottest(Vector2 pos, float minTemp) {
+        return HottestClosest(pos, minTemp);
+    }
+
+    // among overheating bodies in range, closest wins (not hottest) so stacks don't mis-aim.
+    static Body HottestClosest(Vector2 pos, float minTemp) {
         Body best = null;
-        float bestTemp = minTemp;
+        float bestSqr = float.MaxValue;
         foreach (Body body in ScavPlayer.BodyToPlayerDict.Keys) {
-            if (body == null || !body.alive) {
+            if (body == null || !body.alive || body.temperature <= minTemp) {
                 continue;
             }
-            if (Vector2.Distance(pos, body.transform.position) > Reach) {
+            float sqr = ((Vector2)body.transform.position - pos).sqrMagnitude;
+            if (sqr > Reach * Reach || sqr >= bestSqr) {
                 continue;
             }
-            if (body.temperature <= bestTemp) {
-                continue;
-            }
-            bestTemp = body.temperature;
+            bestSqr = sqr;
             best = body;
         }
         return best;

@@ -225,14 +225,14 @@ public class UIManager : CasualtiesTogetherSingleton {
                 tt.localeName = "";
             } else {
                 tt.tipName = translate ? Lang.GetNoError(tooltip) : tooltip;
-                tt.localeName = Lang.LocalPrefixTag + tooltip;
+                tt.localeName = Lang.localePrefixTag + tooltip;
             }
             if (string.IsNullOrEmpty(tooltip_desc)) {
                 tt.tipDesc = "";
                 tt.localeDesc = "";
             } else {
                 tt.tipDesc = translate ? Lang.GetNoError(tooltip_desc) : tooltip_desc;
-                tt.localeDesc = Lang.LocalPrefixTag + tooltip_desc;
+                tt.localeDesc = Lang.localePrefixTag + tooltip_desc;
             }
         }
         if (text.TryGetComponent(out UILocalizer uil)) {
@@ -399,7 +399,7 @@ public class UIManager : CasualtiesTogetherSingleton {
                         rt.SetSiblingIndex(credits.GetSiblingIndex());
 
                         var tt = MP_LINK_BUTTON.GetComponent<UITooltip>();
-                        tt.localeName = Lang.LocalPrefixTag + "mainmenu_mp_button_tooltip";
+                        tt.localeName = Lang.localePrefixTag + "mainmenu_mp_button_tooltip";
                         tt.skipLocale = true;
 
                         tt.tipName = Lang.Get("mainmenu_mp_button_tooltip");
@@ -504,6 +504,12 @@ public class UIManager : CasualtiesTogetherSingleton {
             }
         }
 
+
+        try {
+            MenuBigpackHotspot.Ensure();
+        } catch (System.Exception bigpackEx) {
+            log.error("Menu bigpack hotspot: " + bigpackEx);
+        }
 
         main.SendMessage("UIManager_OnMainMenuLoad", SendMessageOptions.DontRequireReceiver);
 

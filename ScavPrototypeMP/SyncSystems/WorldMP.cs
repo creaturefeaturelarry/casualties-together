@@ -770,6 +770,7 @@ public class WorldMP : CasualtiesTogetherSingleton {
 
         Multiplayer._InvokeOnSceneChangeOrWorldStartGenerate();
         ClimbableStream.Clear();
+        LadderStream.Clear();
 
 
         //if (log.verbose)
@@ -929,9 +930,28 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 }
                 continue;
             }
-            // streamed vines come from ClimbableStream after FinishedWorldgen. drop local copies.
-            // ladders / spicevine stay on local worldgen / SyncInfo.
-            if (x.TryGetComponent(out TrackerClimbableEntity climb) && TrackerClimbableEntity.IsRopeSynced(climb)) {
+            // ladders: wipe by building id. ObjectShouldNotBeSynced returns true for Climbable and
+            // would KEEP local-worldgen ghosts when the tracker was missing / FixedUpdate-stripped.
+            if (x.TryGetComponent(out BuildingEntity ladderBuild) && ladderBuild.id == "ladder") {
+                try {
+                    Plugin.log.LogWarning("[ladder] join clear destroy pos="
+                        + ((Vector2)x.transform.position).ToString("F1")
+                        + " active=" + x.activeInHierarchy
+                        + " registered=" + registered
+                        + " hasTracker=" + (x.GetComponent<TrackerClimbableEntity>() != null));
+                    if (registered)
+                        DropStaleRegistration(x);
+                    GameObject.Destroy(x);
+                    destroyed++;
+                } catch (Exception ex) {
+                    failed++;
+                    log.error("[join] ladder " + ex.Message);
+                }
+                continue;
+            }
+            // vines from ClimbableStream after FinishedWorldgen. spicevine stays on SyncInfo.
+            if (x.TryGetComponent(out TrackerClimbableEntity climb)
+                && TrackerClimbableEntity.IsRopeSynced(climb)) {
                 try {
                     GameObject.Destroy(x);
                     destroyed++;
@@ -962,6 +982,8 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 time = Time.realtimeSinceStartupAsDouble;
             }
         }
+        // anything that slipped the BuildingEntity pass (or was re-added by ObjectShouldNotBeSynced).
+        LadderStream.SweepGhostLadders("join-clear");
         log.l("[join] world clear rejoin=" + rejoin + " kept=" + kept + " destroyed=" + destroyed + " failed=" + failed);
 
         yield break;
@@ -1388,12 +1410,14 @@ public class WorldMP : CasualtiesTogetherSingleton {
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
                 ClimbableStream.QueueFor(clientId);
+                LadderStream.QueueFor(clientId);
                 ProfileConsent.AskClient(plr);
             } else if (ScavPlayer.TryGetPlayerFromClientId(clientId, out plr)) {
                 TraderSync.SendTraderState(clientId);
                 ServerMain.SendRulesTo(new System.Collections.Generic.List<knetid> { clientId });
                 SendStoredBackground(clientId);
                 ClimbableStream.QueueFor(clientId);
+                LadderStream.QueueFor(clientId);
                 ProfileConsent.AskClient(plr);
             }
         } finally {

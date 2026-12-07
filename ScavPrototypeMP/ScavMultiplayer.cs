@@ -2132,6 +2132,8 @@ S_LerpFactor: {_entityManager.LerpFactor}";
     }
 
 
+    static int _ladderCustomMissLogs;
+
     [ClientReceiver((byte)NetmsgId.CustomMessage, false)]
     static void ClientReceiver__CustomMessage(knetid _, LiteNetLib.Utils.NetDataReader reader) {
         reader.Get(out uint hash);
@@ -2142,6 +2144,15 @@ S_LerpFactor: {_entityManager.LerpFactor}";
                 var s = new StackTrace(e, 0);
                 var messageStr = _ReceiversOriginalNames.GetValueSafe(hash) ?? hash.ToString();
                 log.error($"ClientCustomReceiver: \"{messageStr}\": {e.Message}\n{s}");
+            }
+        } else {
+            // ladder probe: silent drops here mean the client never registered together.ladder
+            uint ladderHash = (uint)"together.ladder".StableHash();
+            if (hash == ladderHash && _ladderCustomMissLogs < 20) {
+                _ladderCustomMissLogs++;
+                Plugin.log.LogWarning("[ladder] client CustomMessage hash miss #" + _ladderCustomMissLogs
+                    + " hash=" + hash + " registered=" + _ClientReceivers.Count
+                    + " avail=" + reader.AvailableBytes);
             }
         }
     }

@@ -62,9 +62,6 @@ internal static class Keep
 			return true;
 		if (go.GetComponent<GunmineScript>() != null)
 			return true;
-		// climbables keep their own announce path; cull still uses the enemy wake.
-		if (IsClimbable(go))
-			return true;
 		if (HazardName(go.name))
 			return true;
 		BuildingEntity build = go.GetComponent<BuildingEntity>();

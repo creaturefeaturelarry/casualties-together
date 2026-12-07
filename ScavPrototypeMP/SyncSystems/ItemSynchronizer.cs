@@ -7,12 +7,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using System.Reflection.Emit;
+using System.Security.Cryptography;
 using Together;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering.Universal;
-using static UnityEngine.GraphicsBuffer;
+using Object = UnityEngine.Object;
 using Random = UnityEngine.Random;
 
 namespace Together;
@@ -218,7 +219,9 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
                         if (__instance.transform.childCount > 0) {
                             Light2D beam = __instance.transform.GetChild(0).GetComponent<Light2D>();
                             if (beam is not null) {
-                                beam.intensity = held switch {
+                                // belt/trauma/hands only. backpack copies used to keep the beam on.
+                                bool allow = LightAllowedOnBody(item);
+                                beam.intensity = (!allow || held == 0) ? 0f : held switch {
                                     1 => 1f,
                                     2 => 0.5f,
                                     3 => (((int)(Time.time * 18f) % 2) == 0) ? 1f : 0f,
@@ -233,42 +236,48 @@ public static class CustomItemBehaviour_Update_MultiplayerPatch {
             }
         }
     }
+
+    // hands, belt, trauma rig. not backpack / pouch / closed containers.
+    static bool LightAllowedOnBody(Item item) {
+        if (item == null || item.transform.parent == null)
+            return true;
+        if (item.transform.parent.TryGetComponent(out InventorySlot slot) && slot.body != null) {
+            InventorySlot[] slots = slot.body.slots;
+            if (slots != null) {
+                for (int i = 0; i < slots.Length && i < 3; i++) {
+                    if (slot == slots[i])
+                        return true;
+                }
+            }
+        }
+        if (item.transform.parent.TryGetComponent(out Container box))
+            return BagSleep.WornShow(box);
+        return item.GetComponentInParent<Body>() == null;
+    }
 }
 
 
 [HarmonyPatch(typeof(Item), nameof(Item.Awake))]
 static class Item_Awake_MultiplayerPatch {
     static void Prefix(Item __instance) {
-
+        
+    }
+    static void Postfix(Item __instance) {
+        if (!Net.IsRunning) return;
+        __instance.AddComponent<ItemMP>();
     }
 }
-
-
-
 [HarmonyPatch(typeof(Item), nameof(Item.Start))]
 static class Item_Start_MultiplayerPatch {
     static void Postfix(Item __instance) {
         if (!Net.IsRunning) return;
 
-        if (__instance.id == "campfire") {
-            __instance.GetOrAddComponent<HeaterMultiplayerRewrite>();
-        }
-
-        bool watch = EvidenceBag.WatchingItem(__instance);
-        if (Multiplayer.IsNetworkActiveAndIsWorldGenerated()) {
-            var np = ScavPlayer.GetDistanceToNearestLivingPlayer(__instance.transform.position);
-
-            if (np.Item2 < 64f * 64f) {
-                NetObjectRegistry.NewGO(__instance.gameObject);
-            }
-        }
-        // craft parents the result first and registers it here, a frame later. the menu refresh during the craft ran before this id existed.
-        if (__instance != null)
-            CraftCommit.NoteCarriedSync(__instance);
-        if (watch)
-            EvidenceBag.AfterItemStart(__instance);
     }
 }
+
+
+
+
 
 [HarmonyPatch(typeof(Item), nameof(Item.Update))]
 public static class Item_Update_MultiplayerPatch {
@@ -813,6 +822,19 @@ public static class Item_SetupItems_Listener {
                 Util.PlayWorldSoundOnScreenIfInRange("flashlighttoggle", item.transform.position, 0.7f, 1);
             }
         };
+#if FULLGAME
+        ReplaceItemUseAction("nanotechscanner", (body, item, ogAction) => {
+            bool wasMerc = WorldGeneration.world != null && WorldGeneration.world.isMercRun;
+            ogAction(body, item);
+            if (!Net.IsRunning || !Net.IsServer)
+                return;
+            if (WorldGeneration.world == null || !WorldGeneration.world.isMercRun || wasMerc)
+                return;
+            PlayerCheckpoint.ApplyMercScarfRecipe();
+            PlayerCheckpoint.WriteRules(false);
+            FullgameWorldCompat.HostIsMercRun = true;
+        });
+#endif
         ReplaceItemUseAction("epda", (body, item, ogAction) => {
             if (body.IsBodyLocal()) {
                 ogAction(body, item);
@@ -983,7 +1005,10 @@ public static class Item_SetupItems_Listener {
             }
         };
 
-
+        {
+            var aa = Resources.Load("plushie") as GameObject;
+            if (aa != null && aa.TryGetComponent(out PlushScript ps)) j.Prefix(ps);
+        }
 
         // FLUIDS:
 
@@ -1925,7 +1950,36 @@ static class PlayerCamera_TryPerformWorldActions_MultiplayerPatch {
 
 
 
+public class ItemMP : MonoBehaviour {
 
+    public Item item { get; private set; }
+
+    void Awake() {
+        item = GetComponent<Item>();
+    }
+
+    void Start() {
+
+        if (item.id == "campfire") {
+            item.GetOrAddComponent<HeaterMultiplayerRewrite>();
+        }
+
+        bool watch = EvidenceBag.WatchingItem(item);
+        if (Multiplayer.IsNetworkActiveAndIsWorldGenerated()) {
+            var np = ScavPlayer.GetDistanceToNearestLivingPlayer(item.transform.position);
+
+            if (np.Item2 < 64f * 64f) {
+                NetObjectRegistry.NewGO(item.gameObject);
+            }
+        }
+        // craft parents the result first and registers it here, a frame later. the menu refresh during the craft ran before this id existed.
+        if (item != null)
+            CraftCommit.NoteCarriedSync(item);
+        if (watch)
+            EvidenceBag.AfterItemStart(item);
+    }
+
+}
 
 
 
