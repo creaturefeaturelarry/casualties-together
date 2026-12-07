@@ -36,7 +36,6 @@ namespace Together {
         }
 
         internal static void Sync() {
-            EnsureLabel();
             if (Settings.settings == null)
                 Settings.EnsureLoaded();
             if (Find() == null)
@@ -110,18 +109,7 @@ namespace Together {
             return null;
         }
 
-        static void EnsureLabel() {
-            if (Locale.currentLang?.other == null || Lang.EN == null)
-                return;
-            Copy("gameset_mpmute", "gamesetmpmute");
-            Copy("gameset_mpmutedsc", "gamesetmpmutedsc");
-        }
-
-        static void Copy(string from, string to) {
-            if (!Lang.EN.TryGetValue(from, out string text) || string.IsNullOrEmpty(text))
-                return;
-            Locale.currentLang.other[to] = text;
-        }
+        
 
         [HarmonyPatch(typeof(Settings), nameof(Settings.LoadSettings))]
         static class LoadPatch {
@@ -131,7 +119,6 @@ namespace Together {
                     return;
                 row.value = Headless();
                 row.Apply();
-                EnsureLabel();
             }
         }
 
@@ -185,7 +172,6 @@ namespace Together {
         [HarmonyPatch(typeof(SettingsMenu), nameof(SettingsMenu.SelectTab), new Type[] { typeof(Setting.SettingCategory) })]
         static class TabPatch {
             static void Prefix() {
-                EnsureLabel();
                 if (Settings.settings != null && Find() == null)
                     Include(Settings.settings);
             }

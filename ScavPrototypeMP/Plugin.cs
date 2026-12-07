@@ -1742,7 +1742,7 @@ namespace KrokoshaCasualtiesMP_DISABLED_STATE {
 
                             string tool = ON_CLICK_WILL_ENABLE_THE_MOD ? "mainmenu_mp_button_tooltip_lastresort_enable_mod" : "mainmenu_mp_button_tooltip_lastresort_disable_mod";
 
-                            tt.localeName = Lang.LocalPrefixTag + tool;
+                            tt.localeName = Lang.localePrefixTag + tool;
                             tt.skipLocale = true;
 
                             tt.tipName = Lang.Get(tool);

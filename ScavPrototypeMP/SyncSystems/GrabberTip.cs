@@ -88,8 +88,12 @@ static class GrabberPlant_Update_MultiplayerPatch
 		if (ik != null)
 			ApplyScale(grabber, si, ik);
 		Vector2_4byte_512 raw = si.grabberplant_tipPos.Value;
-		if (!(raw.x == 0 && raw.y == 0))
-			grabber.tipPos = si.grabberplant_tipPos.InterpolatedValue;
+		if (!(raw.x == 0 && raw.y == 0)) {
+			// network interp alone still snaps at packet edges; ease toward the sample.
+			Vector2 want = si.grabberplant_tipPos.InterpolatedValue;
+			float t = 1f - Mathf.Exp(-14f * Time.deltaTime);
+			grabber.tipPos = Vector2.Lerp(grabber.tipPos, want, t);
+		}
 		if (ik == null)
 			return;
 		Rigidbody2D held = GrabBody(grabber);

@@ -80,6 +80,7 @@ public class PlayerRadial {
             group = radial.AddComponent<CanvasGroup>();
         group.blocksRaycasts = false;
         group.interactable = false;
+        RadialPop.Ready = false;
     }
 
     internal static void FinishClose() {
@@ -508,6 +509,9 @@ public class WedgeSlice : MonoBehaviour, ICanvasRaycastFilter, IPointerEnterHand
     }
 
     public void OnPointerEnter(PointerEventData eventData) {
+        // scale-up sweeps the pointer across wedges; wait until fully open.
+        if (!RadialPop.Ready)
+            return;
         Hovered = _id;
         if (_image != null && _hover != null)
             _image.sprite = _hover;
@@ -540,7 +544,18 @@ static class PlayerRadialTex {
 [DefaultExecutionOrder(-10000)]
 sealed class RadialPop : MonoBehaviour {
     public bool Closing;
+    // expand can sweep the cursor across wedges and force a hover/open.
+    public static bool Ready;
     float _t;
+
+    void OnEnable() {
+        Ready = false;
+        _t = 0f;
+    }
+
+    void OnDisable() {
+        Ready = false;
+    }
 
     void Update() {
         if (!Closing && Input.GetKeyDown(KeyCode.Escape)) {
@@ -551,6 +566,7 @@ sealed class RadialPop : MonoBehaviour {
         _t = Mathf.MoveTowards(_t, goal, Time.unscaledDeltaTime / PlayerRadial.PopSeconds);
         float s = _t * _t * (3f - 2f * _t);
         transform.localScale = new Vector3(s, s, 1f);
+        Ready = !Closing && _t >= 1f;
         if (Closing && _t <= 0f)
             PlayerRadial.FinishClose();
     }

@@ -2677,41 +2677,7 @@ public class Con : CasualtiesTogetherSingleton {
 
             }, null, ("player", ""), ("color", "new color")));
 
-            RegisterCommand_LocalOnly(new Command("mpdumplocale", "MP - dump locale of multiplayer mod", (string[] splited) => {
-                var con = ConsoleScript.instance;
-
-                var text = new StringBuilder("// KROKOSHA CO-OP MOD LOCALE DUMP:\n");
-
-
-                if (splited.Length > 1) {
-                    var lang = splited[1];
-
-                    text.AppendLine("\n// " + lang.ToSafeString());
-                    var lan = new Language();
-                    Dictionary<string, string> copy = new(Lang.dict[lang]);
-                    foreach (var i in copy) {
-                        lan.other[(Lang.LocalPrefixTag + i.Key)] = i.Value;
-                    }
-
-                    text.Append(JsonConvert.SerializeObject(lan, Formatting.Indented));
-                } else {
-                    foreach (var item in Lang.dict) {
-                        var lan = new Language();
-                        Dictionary<string, string> copy = new(item.Value);
-                        foreach (var i in copy) {
-                            lan.other[(Lang.LocalPrefixTag + i.Key)] = i.Value;
-                        }
-                        text.AppendLine("\n// " + item.Key);
-
-                        text.Append(JsonConvert.SerializeObject(lan, Formatting.Indented));
-                    }
-                }
-
-
-                text.AppendLine("\n// END\n// COPY IT FROM LOG FILE INSTEAD OF CONSOLE BECAUSE IT CLEARS FORMATTING HERE");
-
-                log.l(text.ToString());
-            }, null));
+            
 
             RegisterCommand_LocalOnly(new Command("mpverbose", "MP dev - Enable verbose logging and debug screens", (string[] splited) => {
                 var target = !Multiplayer.verbose;

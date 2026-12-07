@@ -40,20 +40,6 @@ static class PauseHandler_Update_MultiplayerPatch {
 
 
 
-[HarmonyPatch(typeof(Locale), nameof(Locale.LoadLanguage))]
-static class Locale_LoadLanguage_MultiplayerPatch {
-    static void Postfix() {
-        if (Locale.currentLang?.other == null)
-            return;
-        // make the local text for keybinds work
-        foreach (var keybind_label in Lang.EN.Where(x => x.Key.StartsWith("gameset_"))) {
-            var key = "gameset" + keybind_label.Key.TrimStart("gameset_");
-            if (!Locale.currentLang.other.ContainsKey(key)) {
-                Locale.currentLang.other[key] = Lang.Get(keybind_label.Key);
-            }
-        }
-    }
-}
 
 [HarmonyPatch(typeof(MusicManager), nameof(MusicManager.Start))]
 public static class MusicManager_Start_MultiplayerPatch {
