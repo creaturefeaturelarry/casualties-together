@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using CasualtiesTogetherUtils;
+using HarmonyLib;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
+using UnityEngine.SceneManagement;
 
 namespace Together;
 
@@ -26,11 +30,24 @@ internal sealed class HostTransferUI : CasualtiesTogetherSingleton {
     private double closeAt;
     private double nextButtonSearch;
     private int buttonSearches;
+    private int releaseInputAfterFrame;
+    private GameObject previousSelection;
+    private double quitProtectedUntil;
+    private readonly List<(GraphicRaycaster raycaster, CanvasGroup group, bool addedGroup, bool interactable, bool blocksRaycasts)> blockedInput = new();
     internal static bool SelectingAtExit => instance != null && instance.view == View.Players && instance.atExit;
     internal static bool IsModalOpen => instance != null && instance.canvas != null && instance.canvas.activeInHierarchy;
+    internal static bool QuitProtected => instance != null && Time.realtimeSinceStartupAsDouble < instance.quitProtectedUntil;
 
-    private void Awake() { instance = this; }
-    private void OnDestroy() { if (canvas != null) Destroy(canvas); if (instance == this) instance = null; }
+    private void ProtectQuit() { quitProtectedUntil = Time.realtimeSinceStartupAsDouble + 3; }
+
+    [HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.Quit))]
+    private static class QuitProtection {
+        [HarmonyPrefix] private static bool Prefix() => !QuitProtected;
+    }
+
+    private void Awake() { instance = this; SceneManager.sceneLoaded += OnSceneLoaded; }
+    private void OnDestroy() { SceneManager.sceneLoaded -= OnSceneLoaded; ReleaseBackgroundInput(); if (canvas != null) Destroy(canvas); if (instance == this) instance = null; }
+    private void OnSceneLoaded(Scene scene, LoadSceneMode mode) { if (IsModalOpen) CaptureBackgroundInput(); }
     private void OnGUI() {
         if (canvas != null && canvas.activeInHierarchy) UIBullshit.CheckCursorOverlap(new Rect(0, 0, Screen.width, Screen.height));
     }
@@ -50,23 +67,31 @@ internal sealed class HostTransferUI : CasualtiesTogetherSingleton {
         instance.view = LobbyHostTransfer.HasRequest ? View.Progress : View.Players;
         instance.copySave = layerExit;
         instance.closeAt = Time.realtimeSinceStartupAsDouble + 60;
+        instance.ProtectQuit();
         instance.Render();
     }
 
     internal static void ShowOffer(string token, string host, LobbyHostTransfer.TransferMode mode) {
         if (instance == null) return;
         instance.offerToken = token; instance.offerHost = host; instance.offerMode = mode;
+        instance.ProtectQuit();
         instance.view = View.Offer; instance.error = null; instance.Render();
     }
 
     internal static void NotifyComplete(string message) {
         if (instance == null) return;
         instance.noticeText = message;
+        instance.ProtectQuit();
         instance.view = View.Notice; instance.Render();
         instance.closeAt = Time.realtimeSinceStartupAsDouble + 8;
     }
 
     private void Update() {
+        // Keep the shield through the closing click's frame and the next one.
+        // Otherwise an underlying IMGUI/native button can see the same release.
+        if (view == View.Closed && canvas != null && canvas.activeSelf && Time.frameCount > releaseInputAfterFrame) {
+            canvas.SetActive(false); ReleaseBackgroundInput();
+        }
         if (view == View.Offer && !LobbyHostTransfer.IsCurrentOffer(offerToken)) Close();
         if (view == View.Players && ((!Net.IsRunningSteam || !Net.IsHost) || Time.realtimeSinceStartupAsDouble > closeAt ||
             (atExit ? !Util.IsInWorld() : !Util.IsInMainMenu()))) Close();
@@ -85,22 +110,59 @@ internal sealed class HostTransferUI : CasualtiesTogetherSingleton {
         }
     }
 
-    private void Close() { view = View.Closed; if (canvas != null) canvas.SetActive(false); }
+    private void Close() {
+        view = View.Closed; releaseInputAfterFrame = Time.frameCount + 1;
+        // Disable the dialog, retaining its full-screen shield until input clears.
+        if (panel != null) panel.gameObject.SetActive(false);
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
+    }
+    private void CaptureBackgroundInput() {
+        foreach (var raycaster in FindObjectsOfType<GraphicRaycaster>()) {
+            if (!raycaster.enabled || raycaster.transform.IsChildOf(canvas.transform)) continue;
+            // A modal must not be nested inside a canvas that it disables.
+            if (canvas.transform.IsChildOf(raycaster.transform)) continue;
+            var group = raycaster.GetComponent<CanvasGroup>();
+            bool added = group == null;
+            if (added) group = raycaster.gameObject.AddComponent<CanvasGroup>();
+            blockedInput.Add((raycaster, group, added, group.interactable, group.blocksRaycasts));
+            group.interactable = group.blocksRaycasts = false;
+            raycaster.enabled = false;
+        }
+    }
+    private void ReleaseBackgroundInput() {
+        foreach (var state in blockedInput) {
+            if (state.group != null) {
+                state.group.interactable = state.interactable; state.group.blocksRaycasts = state.blocksRaycasts;
+                if (state.addedGroup) Destroy(state.group);
+            }
+            if (state.raycaster != null) state.raycaster.enabled = true;
+        }
+        blockedInput.Clear();
+        if (EventSystem.current != null && previousSelection != null && previousSelection.activeInHierarchy)
+            EventSystem.current.SetSelectedGameObject(previousSelection);
+        previousSelection = null;
+    }
     private void Try(Action action) {
         try { action(); } catch (Exception ex) { error = ex.Message; Render(); }
     }
 
     private void Render() {
         if (UIManager.template_button == null || UIManager.template_label == null) return;
-        if (canvas != null) Destroy(canvas);
+        bool alreadyOpen = IsModalOpen;
+        if (canvas != null) { canvas.SetActive(false); Destroy(canvas); }
         canvas = new GameObject("Together Host Transfer", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
         canvas.transform.SetParent(transform, false);
+        canvas.layer = UIManager.template_button.layer;
+        if (!alreadyOpen && EventSystem.current != null) previousSelection = EventSystem.current.currentSelectedGameObject;
+        if (EventSystem.current != null) EventSystem.current.SetSelectedGameObject(null);
         var uiCanvas = canvas.GetComponent<Canvas>(); uiCanvas.renderMode = RenderMode.ScreenSpaceOverlay; uiCanvas.sortingOrder = 32000;
         var scaler = canvas.GetComponent<CanvasScaler>(); scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
         scaler.referenceResolution = new Vector2(1920, 1080); scaler.matchWidthOrHeight = 0.5f;
         var shade = new GameObject("Input shield", typeof(RectTransform), typeof(Image)); shade.transform.SetParent(canvas.transform, false);
         var shadeRect = (RectTransform)shade.transform; shadeRect.anchorMin = Vector2.zero; shadeRect.anchorMax = Vector2.one; shadeRect.offsetMin = shadeRect.offsetMax = Vector2.zero;
+        shade.layer = canvas.layer;
         shade.GetComponent<Image>().color = new Color(0, 0, 0, 0.78f);
+        shade.GetComponent<Image>().raycastTarget = true;
         var block = UIManager.CreateBlock(canvas.transform, "Transfer host dialog", new Vector2(760, view == View.Offer ? 790 : 710));
         panel = (RectTransform)block.transform; panel.anchorMin = panel.anchorMax = panel.pivot = new Vector2(0.5f, 0.5f); panel.anchoredPosition = Vector2.zero;
         string title = view == View.Offer ? "Host transfer request" : view == View.Players ? (atExit ? "Transfer host and continue" : "Transfer lobby host") : "Host transfer";
@@ -123,13 +185,14 @@ internal sealed class HostTransferUI : CasualtiesTogetherSingleton {
             AddButton("OK", 507, Close);
         }
         if (!string.IsNullOrEmpty(error)) Label(error, view == View.Offer ? 675 : 628, 58, 21);
+        CaptureBackgroundInput();
     }
 
     private void RenderPlayers() {
         if (atExit) Label("Choose the next host. Once they accept, this layer will continue and the expedition will resume automatically.", 80, 90, 23);
         else {
             AddButton((copySave ? "[X] " : "[ ] ") + "Send your MP save file to them?", 82, () => { copySave = !copySave; Render(); }).interactable = LobbyHostTransfer.HasSavedExpedition;
-            Label(copySave ? "The recipient must accept using the host-transfer save slot. Their normal multiplayer save is kept."
+            Label(copySave ? "The recipient must accept replacing their active multiplayer save. A backup of their replaced file is kept."
                 : "Transfer hosting only. The new host keeps their own saved expedition.", 150, 70, 22);
         }
         var players = ScavPlayer.AllPlayers.Where(p => p != null && !p.IsLocal && p.SteamId != 0).OrderBy(p => p.playerName).ToArray();
@@ -143,18 +206,20 @@ internal sealed class HostTransferUI : CasualtiesTogetherSingleton {
                 LobbyHostTransfer.Request(player, mode); view = View.Progress; Render();
             }));
         }
-        if (players.Length == 0) Label("No other players are connected.", 250, 80, 25);
+        if (players.Length == 0) Label("No other players are connected, Womp womp.", 250, 80, 25);
         if (pages > 1) AddButton($"Next players ({page + 1}/{pages})", 480, () => { page = (page + 1) % pages; Render(); });
         AddButton("Back", 548, Close);
     }
 
     private TextMeshProUGUI Label(string text, float top, float height, float size) {
         var label = UIManager.CreateLabel(panel, text); label.richText = false; label.fontSize = size;
+        label.raycastTarget = false;
         label.enableAutoSizing = false; label.enableWordWrapping = true; label.alignment = TextAlignmentOptions.TopLeft;
         Place(label.rectTransform, top, height); return label;
     }
     private Button AddButton(string text, float top, Action action) {
         var button = UIManager.CreateButton(panel, text, null);
+        button.targetGraphic.raycastTarget = true;
         button.onClick = new Button.ButtonClickedEvent(); button.onClick.AddListener(() => action());
         var label = button.GetComponentInChildren<TextMeshProUGUI>(true);
         if (label != null) { label.text = text; label.richText = false; label.fontSize = 23; label.enableAutoSizing = false; }

@@ -81,7 +81,7 @@ namespace Together
         }
 
         // Only run/player checkpoint files belong in a next-layer handoff. Old terrain
-        // files, positions and QoL slot sidecars must not resurrect the previous layer.
+        // files and positions must not resurrect the previous layer.
         internal static byte[] Build(string root, ulong target, int depth, IEnumerable<ulong> players)
         {
             string[] ids = players.Select(p => "STEAM_" + p).ToArray();

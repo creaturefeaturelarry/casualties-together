@@ -83,4 +83,5 @@ internal static class TransferTransport {
         ulong local = KSteam.GetLocalUserSteamID().m_SteamID;
         return TransferArchive.NeedsFreshHost(root, local);
     }
+
 }

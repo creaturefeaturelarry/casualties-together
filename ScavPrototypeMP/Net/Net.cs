@@ -658,8 +658,10 @@ namespace Together {
                     ServerEntitySendRate,
                     ServerSendRate.EqualToFPS
                 );
-                // this LiteEntitySystem commit sends every changed entity. the rejoin refresh
-                // runs from the OnLogicTick prefix, which is the start of the server tick.
+                // distant objects skip three sends out of four. worldgen queues one more full baseline.
+                ServerEntityManager.ShouldSendEntityDiff = SendBudget.Allow;
+                ServerEntityManager.BeforeLogicTick = FixRejoinBaseline.BeforeTick;
+
                 ServerEntityManager.AddSingleton<ServerWorldStateSingleton>();
             }
         }
@@ -686,7 +688,6 @@ namespace Together {
 
         internal static void DoUpdate() {
             try {
-                OffMain.Drain();
                 using (FindTheBugInator.Time(FindTheBugInator.Transport)) {
                     Transport?.Update();
                 }
@@ -700,10 +701,6 @@ namespace Together {
 #endif
                 using (FindTheBugInator.Time(FindTheBugInator.Les)) {
                     ClientEntityManager?.Update();
-                    // after this frame's physics. the ticks below ship these fields.
-                    if (IsServer) {
-                        SyncInfoGameObjectTracker.FlushFrameSamples();
-                    }
                     ServerEntityManager?.Update();
                 }
             } catch (Exception e) {
@@ -902,7 +899,7 @@ namespace Together {
             Transport.Server_SendToClients(delivery, writer.AsReadOnlySpan(), aaaa);
         }
 
-        public static void Client_Send(in DeliveryMethod delivery, in ReadOnlySpan<byte> data) { // TODO THIS IS TEMPORARY TO TEST, FOR OPTIMIZATION I'LL HAVE TO MAKE SPAN A DEFAULT!!
+        public static void Client_Send(in DeliveryMethod delivery, in ReadOnlySpan<byte> data) { // TODO THIS IS TEMPORARY TO TEST, FOR OPTIMIZATION I'LL HAVE TO MAKE SPAN A DEFAULT!! < nothing more permanent than a temp solution
 #if !RELEASE
             Con.ConFailIfNotConnected();
             {
@@ -1072,14 +1069,6 @@ namespace Together {
 
         public static bool OnWantToConnect(string ipport_input, Net.NetType type) {
             Net.ShutdownReset();
-
-            if (type == Net.NetType.Client && OwnerPipe.IsJoinAddress(ipport_input)) {
-                if (OwnerPipe.BeginClient()) {
-                    Multiplayer.DoMultiplayerStatusMessageLog("Joined the local dedicated server.");
-                    return true;
-                }
-                return false;
-            }
 
             if (_DoOnWantToConnect(ipport_input, type)) {
                 Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("net_started"), type.ToString()));
@@ -1445,17 +1434,6 @@ namespace Together {
         }
         public static void Get(this NetDataReader reader, out knetid result) {
             result = reader.GetUShort();
-        }
-
-        public static void PutArray(this NetDataWriter writer, knetid[] array) {
-            // LiteNetLib 2.1.4 calls AsSpan on the array. A null list throws and the packet never leaves.
-            if (array == null) {
-                array = Array.Empty<knetid>();
-            }
-            writer.PutUnmanagedArray(array);
-        }
-        public static void GetArray(this NetDataReader reader, out knetid[] result) {
-            result = reader.GetUnmanagedArray<knetid>();
         }
 
 
