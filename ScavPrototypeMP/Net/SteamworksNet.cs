@@ -3555,18 +3555,8 @@ namespace Together {
             if (_ioStopped || _nativeIo != IntPtr.Zero || _ioThread != null) {
                 return;
             }
-            IntPtr native = IntPtr.Zero;
-            string error = null;
-            try {
-                native = SteamIoNative.TryStart(out error);
-            } catch (Exception e) {
-                error = e.GetType().Name + " " + e.Message;
-            }
-            if (native != IntPtr.Zero) {
-                _nativeIo = native;
-                return;
-            }
-            Plugin.Logger.LogError("TogetherSteamIo native thread unavailable: " + error);
+            // Native TogetherSteamIo was dropping unreliable client body-sync packets
+            // (players rubber-banded). Keep the managed IoLoop receive path for now.
             _ioRun = true;
             _wake = new AutoResetEvent(false);
             _ioThread = new Thread(IoLoop) { IsBackground = true, Name = "TogetherSteamIo" };
