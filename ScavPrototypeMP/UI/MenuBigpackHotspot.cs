@@ -86,7 +86,7 @@ internal static class MenuBigpackHotspot {
 
     static void OnClick() {
         Util.PlayUISound(PlayerCamera.UISoundType.Click);
-        // intentional no-op for now — Skin Browser wiring comes later.
+        SkinCatalogBrowser.Open();
     }
 
     // DropCapsule = credits, SleepingBag = settings. keep bag below those layers.
@@ -247,6 +247,8 @@ internal sealed class MenuPropHover : MonoBehaviour {
         if (pre.creditsScreen != null && pre.creditsScreen.activeSelf)
             return true;
         if (UIMainMenu.IsOpen())
+            return true;
+        if (SkinCatalogBrowser.IsOpen)
             return true;
         return false;
     }

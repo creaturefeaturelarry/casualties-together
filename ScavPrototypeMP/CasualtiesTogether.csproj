@@ -95,6 +95,15 @@
 		<EmbeddedResource Include="assets\ui\MpGamemodeMaps.cclui.json">
 			<LogicalName>MpGamemodeMaps.cclui.json</LogicalName>
 		</EmbeddedResource>
+		<EmbeddedResource Include="assets\ui\SkinBrowser.cclui.json">
+			<LogicalName>SkinBrowser.cclui.json</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="assets\ui\SkinApplySlots.cclui.json">
+			<LogicalName>SkinApplySlots.cclui.json</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="assets\anim\SkinPreviewJumpTracks.json">
+			<LogicalName>SkinPreviewJumpTracks.json</LogicalName>
+		</EmbeddedResource>
 		<EmbeddedResource Include="assets\locale\es-ES.json" />
 		<EmbeddedResource Include="assets\locale\ko-KR.json" />
 		<EmbeddedResource Include="assets\locale\ru-RU.json" />

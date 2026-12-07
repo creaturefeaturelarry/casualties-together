@@ -78,6 +78,11 @@ public sealed class BodySkinBinding : MonoBehaviour {
 
         _renderers.Clear();
         foreach (SpriteRenderer renderer in body.GetComponentsInChildren<SpriteRenderer>(true)) {
+            if (renderer == null)
+                continue;
+            // Worn items keep vanilla world art via ItemSkins; never body-map them.
+            if (renderer.GetComponentInParent<Item>() != null)
+                continue;
             _renderers.Add(renderer);
         }
 

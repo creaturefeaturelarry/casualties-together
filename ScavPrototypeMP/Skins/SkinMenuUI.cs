@@ -216,6 +216,17 @@ internal static class SkinMenuUI {
         }
     }
 
+    // Rebuild slot cards (head previews) after a slot's skin.json changes while the menu is open.
+    internal static void RefreshSlotCards() {
+        if (_popupWindow == null)
+            return;
+        try {
+            BuildGrid();
+        } catch (Exception ex) {
+            SpriteReplacerPlugin.Log.LogWarning("Skin menu card refresh failed: " + ex.Message);
+        }
+    }
+
     internal static void RefreshLockUi() {
         bool active = MpBody.IsActive;
         bool host = active && MpBody.IsHost;
@@ -424,6 +435,7 @@ internal static class SkinMenuUI {
             }
 
             SetPopupVisible(true);
+            BuildGrid();
             RefreshLockUi();
         } catch (Exception e) {
             SpriteReplacerPlugin.Log.LogError("Skin popup open failed: " + e);

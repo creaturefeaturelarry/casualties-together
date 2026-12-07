@@ -39,6 +39,9 @@ public static class AdaptiveButton_overlayActive_MultiplayerPatch {
         if (UIMainMenu.IsOpen()) {
             __result = true;
         }
+        if (SkinCatalogBrowser.IsOpen) {
+            __result = true;
+        }
     }
 }
 

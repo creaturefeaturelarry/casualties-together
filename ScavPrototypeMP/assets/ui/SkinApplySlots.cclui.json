@@ -1,0 +1,189 @@
+{
+  "version": 2,
+  "name": "SkinApplySlots",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 5300,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "dimmer",
+      "name": "Dimmer",
+      "type": "image",
+      "anchorMin": [0, 0],
+      "anchorMax": [1, 1],
+      "pos": [0, 0],
+      "size": [0, 0],
+      "sprite": "whitesquare",
+      "imageType": "simple",
+      "color": "#000000C8",
+      "preserveAspect": false,
+      "raycast": true,
+      "children": [
+        {
+          "id": "window",
+          "name": "Window",
+          "type": "panel",
+          "sprite": "uiBlock",
+          "size": [860, 720],
+          "raycast": true,
+          "children": [
+            {
+              "id": "title",
+              "name": "Title",
+              "type": "text",
+              "anchorMin": [0, 1],
+              "anchorMax": [1, 1],
+              "pivot": [0.5, 1],
+              "pos": [0, -18],
+              "size": [-48, 40],
+              "text": "Replace which slot?",
+              "fontSize": 24,
+              "align": "Left",
+              "textPadding": [8, 8, 0, 0],
+              "expose": true
+            },
+            {
+              "id": "subtitle",
+              "name": "Subtitle",
+              "type": "text",
+              "anchorMin": [0, 1],
+              "anchorMax": [1, 1],
+              "pivot": [0.5, 1],
+              "pos": [0, -58],
+              "size": [-48, 28],
+              "text": "Select a slot, then confirm.",
+              "fontSize": 16,
+              "textColor": "#9E9E9EFF",
+              "align": "Left",
+              "textPadding": [8, 0, 0, 0],
+              "expose": true
+            },
+            {
+              "id": "close",
+              "name": "Close",
+              "type": "button",
+              "anchorMin": [1, 1],
+              "anchorMax": [1, 1],
+              "pivot": [1, 1],
+              "pos": [-16, -16],
+              "size": [48, 48],
+              "sprite": "uiBlockSmall",
+              "text": "X",
+              "fontSize": 24,
+              "textColor": "#FFA0A0FF",
+              "action": "close"
+            },
+            {
+              "id": "slots",
+              "name": "Slots",
+              "type": "group",
+              "anchorMin": [0.5, 1],
+              "anchorMax": [0.5, 1],
+              "pivot": [0.5, 1],
+              "pos": [0, -100],
+              "size": [780, 500],
+              "layout": {
+                "type": "grid",
+                "padding": [8, 8, 8, 8],
+                "cellSize": [244, 150],
+                "gridSpacing": [12, 12],
+                "columns": 3,
+                "childAlign": "TopLeft",
+                "controlWidth": false,
+                "controlHeight": false,
+                "expandWidth": false,
+                "expandHeight": false
+              },
+              "children": [
+                {
+                  "id": "slotCard",
+                  "name": "Slot card",
+                  "type": "button",
+                  "size": [244, 150],
+                  "sprite": "uiBlockNano",
+                  "color": "#5E5E5EFF",
+                  "text": "",
+                  "template": true,
+                  "previewCount": 9,
+                  "onClick": "",
+                  "tint": {
+                    "normal": "#FFFFFFFF",
+                    "highlighted": "#CACACAFF",
+                    "pressed": "#898989FF",
+                    "disabled": "#C8C8C880"
+                  },
+                  "children": [
+                    {
+                      "id": "slotThumb",
+                      "name": "Thumb",
+                      "type": "image",
+                      "anchorMin": [0.5, 1],
+                      "anchorMax": [0.5, 1],
+                      "pivot": [0.5, 1],
+                      "pos": [0, -8],
+                      "size": [220, 96],
+                      "sprite": "whitesquare",
+                      "imageType": "simple",
+                      "color": "#1A1A1AFF",
+                      "preserveAspect": true,
+                      "raycast": false,
+                      "expose": true
+                    },
+                    {
+                      "id": "slotLabel",
+                      "name": "Label",
+                      "type": "text",
+                      "anchorMin": [0, 0],
+                      "anchorMax": [1, 0],
+                      "pivot": [0.5, 0],
+                      "pos": [0, 8],
+                      "size": [-12, 28],
+                      "text": "Slot 1",
+                      "align": "Center",
+                      "fontSize": 18,
+                      "expose": true
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "cancel",
+              "name": "Cancel",
+              "type": "button",
+              "anchorMin": [0, 0],
+              "anchorMax": [0, 0],
+              "pivot": [0, 0],
+              "pos": [24, 18],
+              "size": [160, 44],
+              "sprite": "uiBlockSmall",
+              "text": "Cancel",
+              "onClick": "OnCancel"
+            },
+            {
+              "id": "confirm",
+              "name": "Confirm",
+              "type": "button",
+              "anchorMin": [1, 0],
+              "anchorMax": [1, 0],
+              "pivot": [1, 0],
+              "pos": [-24, 18],
+              "size": [260, 44],
+              "sprite": "uiBlockSmall",
+              "color": "#2E7D32FF",
+              "text": "Confirm replacement",
+              "textColor": "#FFFFFFFF",
+              "onClick": "OnConfirm"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
