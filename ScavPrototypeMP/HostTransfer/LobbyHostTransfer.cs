@@ -123,7 +123,7 @@ namespace Together
             if (!Net.IsRunningSteam || !Net.IsHost || !Net.IsRunning) throw new InvalidOperationException("Only the Steam lobby host can transfer hosting.");
             if (HasRequest || Busy) throw new InvalidOperationException("Wait for or cancel the existing transfer first.");
             if (recipient == null || recipient.IsLocal || recipient.SteamId == 0 || Find(recipient.SteamId) != recipient)
-                throw new ArgumentException("Choose a connected player.");
+                throw new ArgumentException("Choose a victim to host.");
             if (requestedMode == TransferMode.NextLayer)
             {
                 if (!Util.IsInWorld() || WorldGeneration.world.generatingWorld || WorldGeneration.world.doPod || WorldGeneration.world.biomeDepth == 10 || SavesystemPatch.PreserveSave || SavesystemPatch.InDebugMap)
@@ -131,7 +131,7 @@ namespace Together
             }
             else if (!Util.IsInMainMenu()) throw new InvalidOperationException("Lobby transfer requires the main menu.");
             if (requestedMode == TransferMode.LobbyWithSave && !HasSavedExpedition)
-                throw new InvalidOperationException("No multiplayer expedition is available to transfer.");
+                throw new InvalidOperationException("No mp save is available to transfer.");
             mode = requestedMode; continueWhenAccepted = mode == TransferMode.NextLayer;
             id = Guid.NewGuid().ToString("N"); targetName = recipient.playerName; target = recipient.SteamId;
             originalHost = Local; lobby = KSteam.LobbyId.m_SteamID; queuedWorld = WorldGeneration.world;
@@ -194,7 +194,7 @@ namespace Together
                     members = new HashSet<ulong>(); for (int i = 0; i < count; i++) members.Add(r.GetULong());
                     if (!members.Contains(Local) || !members.Contains(target) || !members.Contains(originalHost) || members.Count != count) throw new InvalidDataException("Invalid members.");
                     if (phase < Phase.Preparing) phase = Phase.Preparing;
-                    Say(mode == TransferMode.NextLayer ? "Returning to the lobby to transfer hosting and resume the expedition." : "Transferring lobby hosting. Please wait."); return;
+                    Say(mode == TransferMode.NextLayer ? "Returning to the lobby to transfer hosting." : "Transferring lobby hosting. Please wait..."); return;
                 }
                 if (id != token) return;
                 if (kind == Message.Abort && !Switching) { Say("Transfer cancelled; the original host remains in control."); Reset(); return; }
@@ -251,7 +251,7 @@ namespace Together
                     Say(targetName + " accepted. " + (mode == TransferMode.NextLayer ? "Transfer will run when the layer continues." : "Preparing the lobby transfer."));
                     if (mode != TransferMode.NextLayer)
                     {
-                        if (!Util.IsInMainMenu()) { Abort("The host left the lobby before acceptance."); return; }
+                        if (!Util.IsInMainMenu()) { Abort("The host left the lobby before acceptance. Asshole."); return; }
                         EnterPhase(Phase.Preparing, 120);
                         instance.StartCoroutine(Safe(Prepare()));
                     }
