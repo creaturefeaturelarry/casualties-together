@@ -749,7 +749,7 @@ static class PlayerCamera_HandleWhileDragging_MultiplayerPatch {
                 if (!targetbody.IsBodyLocal() && targetbody.TryGetNetBody(out var nb)) {
                     __instance.radialOpen = false;
 
-                    if (UIInGame.interaction_menu_target_body == null) {
+                    if (UIInGame.interaction_menu_target_body == null && PlayerRadial.ClosedFrame != Time.frameCount) {
                         UIInGame.StartPlayerInteractionMenu(nb);
                     }
                 } else {
