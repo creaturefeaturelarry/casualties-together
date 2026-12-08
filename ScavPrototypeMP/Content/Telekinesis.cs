@@ -9,6 +9,17 @@ namespace Together;
 // folded in from tk2 - replaces the old Con telekinesis glue.
 
 static class Grab {
+    internal static bool Driving(GameObject go) {
+        if (go == null || !Con._DEV_TELEKINESIS)
+            return false;
+        GameObject target = Con._DEV_TELEKINESIS_OBJECT;
+        if (target == null)
+            return false;
+        if (target == go)
+            return true;
+        return target.transform.IsChildOf(go.transform);
+    }
+
     internal static bool TryRemote(GameObject go, out NetBody nb) {
         nb = null;
         if (go == null)
@@ -486,6 +497,11 @@ static class KeepPhysicsPatch {
 // write the pose after physics, so clients get the hang instead of the pre-gravity position.
 [HarmonyPatch(typeof(Con), "LateUpdate")]
 static class RemindPatch {
+    // BodyTeleport every LateUpdate filled the victim's unreliable queue (same class of bug as the tutorial arm).
+    // SyncBody covers observers; player victims need a slow teleport drip because they skip ApplyDataToBody locally.
+    const float PlayerRemindSeconds = 0.1f;
+    static float _nextPlayerRemind;
+
     static void Postfix() {
         if (Con._DEV_MOVETOOL) {
             MoveTool.Present();
@@ -502,7 +518,15 @@ static class RemindPatch {
         }
         Transform heldTransform = null;
         if (Grab.TryRemote(go, out NetBody nb) && nb.body != null) {
-            nb.Server_RemindPlayersCurrentState(false);
+            if (nb.syncBody != null)
+                nb.syncBody.WriteBodyData();
+            if (nb.IsPlayer) {
+                float now = Time.unscaledTime;
+                if (now >= _nextPlayerRemind) {
+                    _nextPlayerRemind = now + PlayerRemindSeconds;
+                    nb.Server_RemindPlayersCurrentState(false);
+                }
+            }
             Limb held = Grab.HeldLimb(go, nb.body);
             if (held != null)
                 heldTransform = held.transform;

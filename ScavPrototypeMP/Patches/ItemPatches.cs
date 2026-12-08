@@ -20,15 +20,47 @@ namespace Together;
 
 [HarmonyPatch(typeof(Item), nameof(Item.OnCollisionEnter2D))]
 public static class Item_OnCollisionEnter2D_MultiplayerPatch {
+    // stock plays "drop" + tile step whenever relativeVelocity > 3. break-loot FreshItemDrop
+    // floats with low gravity, and client pose pastes re-enter Ground every sync tick, so the
+    // SFX machine-guns while the item sits near a tile. mute the float window; rate-limit the rest.
+    const float CooldownSeconds = 0.35f;
+    const float ItemVsItemMinSpeed = 20f;
+    static readonly Dictionary<int, float> NextSound = new Dictionary<int, float>();
+    static readonly List<int> Stale = new List<int>();
+
     public static bool Prefix(Item __instance, Collision2D collision) {
-        if (collision.collider.TryGetComponent(out Item oitem)) { // item against item dont make the noise
-            if (collision.relativeVelocity.magnitude < 20f) {
+        if (!Net.IsRunning || __instance == null || collision == null)
+            return true;
+
+        // float period is decorative; sync pastes make every near-tile frame look like a hard hit.
+        if (__instance.GetComponent<FreshItemDrop>() != null)
+            return false;
+
+        float speed = collision.relativeVelocity.magnitude;
+        if (collision.collider != null && collision.collider.TryGetComponent(out Item _)) {
+            if (speed < ItemVsItemMinSpeed)
                 return false;
-            }
         }
+
+        int id = __instance.GetInstanceID();
+        float now = Time.unscaledTime;
+        if (NextSound.TryGetValue(id, out float at) && now < at)
+            return false;
+        NextSound[id] = now + CooldownSeconds;
+        if (NextSound.Count > 64)
+            Prune(now);
         return true;
     }
 
+    static void Prune(float now) {
+        Stale.Clear();
+        foreach (var pair in NextSound) {
+            if (pair.Value <= now)
+                Stale.Add(pair.Key);
+        }
+        for (int i = 0; i < Stale.Count; i++)
+            NextSound.Remove(Stale[i]);
+    }
 }
 
 
@@ -287,6 +319,8 @@ static class FreshItemDrop_Start_MultiplayerPatch {
     const float max_distance_to_keep = 8f;
 
     static void Postfix(FreshItemDrop __instance) {
+        if (__instance != null)
+            SimTrace.Fresh(__instance.gameObject, __instance.rb);
         if (Net.IsRunning) {
             var np = ScavPlayer.GetDistanceToNearestLivingPlayer(__instance.transform.position);
             if (np.Item2 > max_distance_to_keep * max_distance_to_keep) {

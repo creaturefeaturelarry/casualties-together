@@ -6,8 +6,10 @@ using HarmonyLib;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Text;
 using TMPro;
 using Together;
 using Unity.VisualScripting;
@@ -242,38 +244,109 @@ public class SpriteReplacerPlugin : MonoBehaviour {
     private static void OnActiveSceneChanged(Scene oldScene, Scene newScene) {
     }
 
+    // timestamps only. a line is written when this Update crosses 5ms.
+    internal static class InputTimes {
+        internal const int Menu = 0;
+        internal const int Keys = 1;
+        internal const int BodyRefresh = 2;
+        internal const int BodySpecies = 3;
+        internal const int BodyScan = 4;
+        internal const int BodyApply = 5;
+        internal const int SkinSample = 6;
+        internal const int SkinPending = 7;
+        internal const int SkinReapply = 8;
+
+        static readonly string[] Names = {
+            "menu", "keys", "body.refresh", "body.species", "body.scan", "body.apply",
+            "skin.sample", "skin.pending", "skin.reapply"
+        };
+        static readonly long[] Frame = new long[9];
+        static readonly long Freq = Stopwatch.Frequency;
+        static readonly long ReportAt = Freq * 5 / 1000;
+        static readonly StringBuilder Text = new StringBuilder(160);
+
+        internal static long Stamp() => Stopwatch.GetTimestamp();
+
+        internal static void Add(int bucket, long start) {
+            Frame[bucket] += Stopwatch.GetTimestamp() - start;
+        }
+
+        internal static void Finish(long frameStart) {
+            long total = Stopwatch.GetTimestamp() - frameStart;
+            if (total >= ReportAt && Log != null) {
+                long accounted = 0;
+                Text.Clear();
+                Text.Append("inputlistener ");
+                AppendMs(Text, total);
+                Text.Append("ms");
+                for (int i = 0; i < Frame.Length; i++) {
+                    accounted += Frame[i];
+                    if (Frame[i] < Freq / 1000)
+                        continue;
+                    Text.Append(' ');
+                    Text.Append(Names[i]);
+                    Text.Append('=');
+                    AppendMs(Text, Frame[i]);
+                }
+                long other = total - accounted;
+                if (other >= Freq / 1000) {
+                    Text.Append(" other=");
+                    AppendMs(Text, other);
+                }
+                Log.LogInfo(Text.ToString());
+            }
+            Array.Clear(Frame, 0, Frame.Length);
+        }
+
+        static void AppendMs(StringBuilder text, long ticks) {
+            long tenths = ticks * 10000 / Freq;
+            text.Append(tenths / 10);
+            text.Append('.');
+            text.Append(tenths % 10);
+        }
+    }
+
     private class InputListener : MonoBehaviour {
         private static bool _mpTickError;
 
         private void Update() {
-            SkinMenuUI.SetVisible(MenuGate.ShouldShowButton());
-            SkinMenuUI.AlignMenuButtonBesideMp();
-            SkinMenuUI.TickCooldown();
-
+            long frame = InputTimes.Stamp();
             try {
-                MpBody.Tick();
-                MpSkinSync.Tick();
-            } catch (Exception ex) {
-                if (!_mpTickError) {
-                    _mpTickError = true;
-                    SpriteReplacerPlugin.Log.LogWarning("Multiplayer tick failed: " + ex);
+                long t = frame;
+                SkinMenuUI.SetVisible(MenuGate.ShouldShowButton());
+                SkinMenuUI.AlignMenuButtonBesideMp();
+                SkinMenuUI.TickCooldown();
+                InputTimes.Add(InputTimes.Menu, t);
+
+                try {
+                    MpBody.Tick();
+                    MpSkinSync.Tick();
+                } catch (Exception ex) {
+                    if (!_mpTickError) {
+                        _mpTickError = true;
+                        SpriteReplacerPlugin.Log.LogWarning("Multiplayer tick failed: " + ex);
+                    }
                 }
-            }
 
-            if (SkinMenuUI.IsFolderBrowserOpen) {
-                return;
-            }
-
-            if (IsInputFieldFocused()) {
-                return;
-            }
-
-            // species decides which CustomSprites/<Exp|Milky|Dune> tree the numpad hits.
-            foreach (KeyValuePair<KeyCode, string> kvp in KeyMapping) {
-                if (UnityEngine.Input.GetKeyDown(kvp.Key)) {
-                    SwitchToSlot(kvp.Value);
-                    break;
+                if (SkinMenuUI.IsFolderBrowserOpen) {
+                    return;
                 }
+
+                if (IsInputFieldFocused()) {
+                    return;
+                }
+
+                t = InputTimes.Stamp();
+                // species decides which CustomSprites/<Exp|Milky|Dune> tree the numpad hits.
+                foreach (KeyValuePair<KeyCode, string> kvp in KeyMapping) {
+                    if (UnityEngine.Input.GetKeyDown(kvp.Key)) {
+                        SwitchToSlot(kvp.Value);
+                        break;
+                    }
+                }
+                InputTimes.Add(InputTimes.Keys, t);
+            } finally {
+                InputTimes.Finish(frame);
             }
         }
 

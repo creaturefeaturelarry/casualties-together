@@ -217,6 +217,8 @@ static class ElderThornbackBehaviour_Update_MultiplayerPatch {
 [HarmonyPatch(typeof(ElderThornbackBehaviour), nameof(ElderThornbackBehaviour.OnDestroy))]
 static class ElderThornbackBehaviour_OnDestroy_MultiplayerPatch {
     static bool Prefix(ElderThornbackBehaviour __instance) {
+        if (__instance != null)
+            ElderAim.Forget(__instance.GetComponent<SpiderHandler>());
         if (__instance.build == null) {
             return false;
         }

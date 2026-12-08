@@ -1258,7 +1258,9 @@ static class PlayerCamera_ToggleTradeMenu_MultiplayerPatch {
         }
         log.l($"Recruiting {trader_si} -> to respawn {available_plr}");
 
-        available_plr.Server_RespawnCharacter(trader_si.transformPosition + Vector2.up * 1.5f, true);
+        Vector2 reviveAt = trader_si.transformPosition + Vector2.up * 1.5f;
+        NetBody.RevivePlace.Hold(available_plr, reviveAt);
+        available_plr.Server_RespawnCharacter(reviveAt, true);
 #if FULLGAME
         // species command path. wipe matches RespawnKeepSkills: off means the new species' base skills.
         if (Multiplayer.rules.TraderReviveAsSpecies && trader_tracker.og != null) {
@@ -1279,6 +1281,8 @@ static class PlayerCamera_ToggleTradeMenu_MultiplayerPatch {
                     }
                 }
             }
+            // the species mesh is created at the layer entrance. hold the trader spot through Body.Start.
+            NetBody.RevivePlace.Hold(available_plr, reviveAt);
         }
 #endif
         for (int i = 0; i < Math.Min(trader_tracker.og.items.Count, RANDOM_ITEMS_TO_GIVE_AFTER_RESPAWN); i++) {

@@ -34,6 +34,41 @@ internal static class BrowserSteamPing {
 
     public static int InFlightCount => Probes.Count;
 
+    // relay distance, not a live socket. the P2P probe never completed (no accept on vport 13),
+    // so the browser stayed on unknown. hosts publish this string in lobby data.
+    public static string CaptureLocal() {
+        if (!KSteam.Loaded)
+            return null;
+        SteamNetworkingUtils.InitRelayNetworkAccess();
+        SteamNetworkPingLocation_t loc;
+        if (SteamNetworkingUtils.GetLocalPingLocation(out loc) < 0f)
+            return null;
+        string text;
+        SteamNetworkingUtils.ConvertPingLocationToString(ref loc, out text, 1024);
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    public static bool TryApply(NetPublicServerInfo info) {
+        if (info == null || info.HasPing || string.IsNullOrEmpty(info.pingLoc))
+            return false;
+        SteamNetworkingUtils.InitRelayNetworkAccess();
+        SteamNetworkPingLocation_t remote;
+        if (!SteamNetworkingUtils.ParsePingLocationString(info.pingLoc, out remote))
+            return false;
+        int ms = SteamNetworkingUtils.EstimatePingTimeFromLocalHost(ref remote);
+        if (ms < 0)
+            return false;
+        info.pingMs = ms;
+        return true;
+    }
+
+    public static void EstimatePending(IReadOnlyList<NetPublicServerInfo> list) {
+        if (list == null)
+            return;
+        for (int i = 0; i < list.Count; i++)
+            TryApply(list[i]);
+    }
+
     public static void EnsureCallbacks() {
         if (!KSteam.Loaded || _callback != null) {
             return;
@@ -53,6 +88,8 @@ internal static class BrowserSteamPing {
         HostListen = SteamNetworkingSockets.CreateListenSocketP2P(VirtualPort, 0, EmptyOptions);
         if (HostListen == HSteamListenSocket.Invalid) {
             Together.log.warn("[BrowserPing] failed to create host ping listen socket");
+        } else {
+            Together.log.warn("[BrowserPing] host listen ok vport=" + VirtualPort + " sock=" + HostListen.m_HSteamListenSocket);
         }
     }
 
@@ -146,6 +183,7 @@ internal static class BrowserSteamPing {
         identity.SetSteamID(owner);
         HSteamNetConnection conn = SteamNetworkingSockets.ConnectP2P(ref identity, VirtualPort, 0, EmptyOptions);
         if (conn == HSteamNetConnection.Invalid) {
+            Together.log.warn("[BrowserPing] ConnectP2P failed owner=" + ownerId + " lobby=\"" + (info.name ?? "?") + "\"");
             return false;
         }
 
@@ -161,6 +199,8 @@ internal static class BrowserSteamPing {
         };
         Probes[conn] = probe;
         InFlightOwners.Add(ownerId);
+        Together.log.warn("[BrowserPing] probe start owner=" + ownerId + " conn=" + conn.m_HSteamNetConnection
+            + " lobby=\"" + (info.name ?? "?") + "\" ver=\"" + (info.version ?? "?") + "\"");
         return true;
     }
 
@@ -225,6 +265,8 @@ internal static class BrowserSteamPing {
         }
         if (probe.Info != null) {
             probe.Info.pingMs = ms;
+            Together.log.warn("[BrowserPing] ping ok owner=" + probe.OwnerId + " ms=" + ms
+                + " lobby=\"" + (probe.Info.name ?? "?") + "\"");
         }
         probe.GotPing = true;
     }
@@ -279,6 +321,11 @@ internal static class BrowserSteamPing {
         InFlightOwners.Remove(probe.OwnerId);
         if (!keepPing && probe.Info != null && probe.Info.pingMs < 0) {
             // leave as unknown; do not invent a value
+            bool exhausted = IsExhausted(probe.OwnerId);
+            Together.log.warn("[BrowserPing] probe fail owner=" + probe.OwnerId
+                + " lobby=\"" + (probe.Info.name ?? "?") + "\""
+                + " elapsed=" + (Time.realtimeSinceStartup - probe.StartedAt).ToString("0.0")
+                + "s exhausted=" + (exhausted ? 1 : 0));
         }
         SteamNetworkingSockets.CloseConnection(conn, 0, "browser_ping_done", false);
     }

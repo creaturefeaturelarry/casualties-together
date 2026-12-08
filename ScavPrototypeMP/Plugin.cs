@@ -1363,6 +1363,7 @@ namespace Together {
             DedicatedConsole.Tick();
             AudioMute.Tick();
             SkinEditorBridge.PumpMainThread();
+            OffMain.Drain();
             long t = Stopwatch.GetTimestamp();
             Profiler.BeginSample("Together.Update/CatchUp");
             try {
@@ -1568,6 +1569,17 @@ namespace Together {
 
         // Realtime is only possible on an elevated token. A normal Steam launch stays High.
         public static void SetBootPriority() {
+            bool raise = true;
+            try {
+                UIMainMenu.GetSettingsFromStaticClass(typeof(GeneralSettings));
+                raise = GeneralSettings.HighProcessPriority;
+            } catch (Exception e) {
+                Plugin.log.LogError("process priority setting: " + e.Message);
+            }
+            if (!raise) {
+                Plugin.log.LogInfo("process priority left unchanged");
+                return;
+            }
             try {
                 if (TrySetRealtime()) {
                     Plugin.log.LogInfo("process priority Realtime");

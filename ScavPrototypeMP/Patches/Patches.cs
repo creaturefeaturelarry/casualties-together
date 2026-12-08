@@ -654,6 +654,17 @@ static class Body_HandleGroundedState_ClientRemote {
         if (hit && !body.grounded && body.bodyAnimator != null)
             body.bodyAnimator.Play("Grounded");
         body.grounded = hit;
+        // stock used to stop this when the slide ended. this path skips that, so it stayed on and trailed from the torso.
+        ParticleSystem slide = body.wallSlideParticle;
+        if (slide != null) {
+            bool slideOn = !hit && body.rb != null && body.rb.velocity.y < -2f && (body.slidingLeft || body.slidingRight);
+            if (slideOn) {
+                if (!slide.isPlaying)
+                    slide.Play();
+            } else if (slide.isPlaying) {
+                slide.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+            }
+        }
         if (body.moveDir.x != 0f) {
             RaycastHit2D right = Physics2D.BoxCast(origin, col.size, 0f, Vector2.right, col.edgeRadius + 0.1f, mask);
             RaycastHit2D left = Physics2D.BoxCast(origin, col.size, 0f, Vector2.left, col.edgeRadius + 0.1f, mask);
@@ -1071,8 +1082,8 @@ public static class Body_Start_MultiplayerPatch {
 
         }
 
-
-
+        if (pb != null)
+            NetBody.RevivePlace.ApplyIfPinned(pb);
 
     }
 }

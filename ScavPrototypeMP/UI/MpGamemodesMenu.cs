@@ -135,6 +135,21 @@ public static class MpGamemodesMenu {
             }
             localizer.enabled = false;
         }
+        foreach (UITooltip tip in column.GetComponentsInChildren<UITooltip>(true)) {
+            tip.skipLocale = true;
+            tip.tipName = "MP Gamemodes";
+            tip.tipDesc = "Under Construction";
+        }
+    }
+
+    public static void ApplyHostGate(PreRunScript menu) {
+        if (menu == null || !Net.IsRunning || Net.IsServer || CharacterSelectWait.Waiting)
+            return;
+        if (menu.loadButton != null)
+            menu.loadButton.interactable = false;
+        Button next = FindNext(menu, menu.loadButton);
+        if (next != null && next.gameObject.name != "MpGamemodes")
+            next.interactable = false;
     }
 
     static void LayoutThree(RectTransform next, RectTransform resume, RectTransform column) {

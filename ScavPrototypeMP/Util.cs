@@ -622,10 +622,11 @@ public static class Util_BodyExtensions {
         limb.infected = false;
     }
 
-    public static void ResetHealth(this Body body, bool unmindwipe = true) {
+    public static void ResetHealth(this Body body, bool unmindwipe = true, bool regrow = true) {
         try {
             // regrow missing limbs (ts kinda broken still)
-            body.RegrowAllLimbs();
+            if (regrow)
+                body.RegrowAllLimbs();
 
             foreach (var limb in body.limbs) {
                 ResetLimbHealth(limb);

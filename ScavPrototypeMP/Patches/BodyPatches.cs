@@ -517,6 +517,14 @@ namespace Together {
             if (__instance.TryGetComponent(out NetBody nb)) {
                 nb.StopPiggyback(); // jump to cancel piggyback
             }
+            // takeoff dust is half a body below the root. a puppet with an empty box emits it on the torso.
+            if (!__instance.IsBodyLocal() && __instance.origColSize.y < 0.25f) {
+                Vector2 size = __instance.col != null ? __instance.col.size : Vector2.zero;
+                if (size.y < 0.25f)
+                    size = Body_Awake_MultiplayerPatch.origColSize;
+                if (size.y >= 0.25f)
+                    __instance.origColSize = size;
+            }
             return true;
         }
         static void Postfix(Body __instance, ref preJumpState __state) {
@@ -529,7 +537,11 @@ namespace Together {
                 }
             } else {
                 PlayerCamera.main.wantsJumpInput = __state.last_wantsJumpInput;
-
+                // the puff already spawned. leaving the jump velocity on the puppet makes it hop and land on its own.
+                if (!Net.IsServer && __instance.standing && __instance.rb != null) {
+                    __instance.rb.velocity = Vector2.zero;
+                    __instance.lastTimeStepVelocity = Vector2.zero;
+                }
             }
             if (Net.IsServer) {
                 if (__instance.TryGetComponent(out NetBody nb)) {

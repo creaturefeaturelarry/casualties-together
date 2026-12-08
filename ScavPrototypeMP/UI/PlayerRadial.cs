@@ -347,7 +347,8 @@ public class PlayerRadial {
                 si.SetIgnoreTimeForRoundTrip();
                 Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_RequestUseItem, si.syncId, target.netId, true);
             }
-            if (Multiplayer.rules.ConsentForFeeding && target.body.conscious)
+            if (Multiplayer.rules.ConsentForFeeding && target.body.conscious && target.plr != null
+                && !ProfileConsent.IsAlways(me, target.plr, d => d.FeedBlood))
                 PlayerCamera.main.DoAlert(string.Format(Lang.Get("plrint_feeditem_offered"), target.bodyName, PlayerCamera.ItemHoverDescription(drag).Item1));
             else if (Net.IsClient)
                 ItemSync.BetterUseItem(target.body, drag);

@@ -145,6 +145,8 @@ internal static class FriendThrow {
         if (!Reserve(ThrowerId(self)))
             return false;
         Launch(self, victim, Mathf.Clamp(aim, AimDown, AimUp));
+        if (self.plr != null && victim.plr != null)
+            Chat.LogMedical(self.plr, victim.plr, "threw", null);
         return true;
     }
 

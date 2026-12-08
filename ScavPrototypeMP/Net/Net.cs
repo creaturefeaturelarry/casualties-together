@@ -155,8 +155,9 @@ namespace Together {
         public string friends_tooltip = null;// shown as a tooltip
         public string rules_as_string = null;
         public List<ulong> steamfriends = new();
-        // real RTT from browser ConnectP2P probe; -1 = not sampled / unknown
+        // browser RTT. -1 until a ping location estimate (or a probe) lands.
         public int pingMs = -1;
+        public string pingLoc;
 
         public bool IsJoinable() {
             bool returning = midjoin_lock_active && steam_lobby_info != null && LobbyHostTransfer.CanRejoinLobby(steam_lobby_info.lobby_steamID);
@@ -366,6 +367,7 @@ namespace Together {
             byte msgId = 0;
             try {
                 reader.Get(out msgId);
+                NetTrace.Recv(msgId, reader.AvailableBytes + 1);
                 if (SERVER_MESSAGE_HANDLERS.TryGetValue(msgId, out Multiplayer.HandleMessageDelegate func)) {
                     func(callerclientId, reader);
                 } else {
@@ -381,6 +383,7 @@ namespace Together {
             byte msgId = 0;
             try {
                 reader.Get(out msgId);
+                NetTrace.Recv(msgId, reader.AvailableBytes + 1);
                 if (Net.IsDedicatedServer) {
                     log.error($"SERVER: Net.InvokeClientMessage: msgId:{msgId} : UNEXPECTED LOOPBACK ON DEDICATED SERVER !!!!");
                     return;
@@ -658,7 +661,7 @@ namespace Together {
                     ServerEntitySendRate,
                     ServerSendRate.EqualToFPS
                 );
-                // distant objects skip three sends out of four. worldgen queues one more full baseline.
+                // players, grabs, and awake bodies in view go every tick. idle clutter waits three ticks out of four.
                 ServerEntityManager.ShouldSendEntityDiff = SendBudget.Allow;
                 ServerEntityManager.BeforeLogicTick = FixRejoinBaseline.BeforeTick;
 
@@ -687,6 +690,12 @@ namespace Together {
         public static ushort ServerTick = 0;
 
         internal static void DoUpdate() {
+            if (!log.verbose && LiteEntitySystem.DiffTrace.Enabled)
+                LiteEntitySystem.DiffTrace.Write(s => log.l(s));
+            LiteEntitySystem.DiffTrace.Enabled = log.verbose;
+            // OffMain.Send* only queues gzip work; without Drain the packets never hit Steam
+            // (character sync + health were silently dropped while Remind teleports still worked).
+            OffMain.Drain();
             try {
                 using (FindTheBugInator.Time(FindTheBugInator.Transport)) {
                     Transport?.Update();
@@ -701,6 +710,10 @@ namespace Together {
 #endif
                 using (FindTheBugInator.Time(FindTheBugInator.Les)) {
                     ClientEntityManager?.Update();
+                    // after this frame's physics. the ticks below ship these fields.
+                    if (IsServer) {
+                        SyncInfoGameObjectTracker.FlushFrameSamples();
+                    }
                     ServerEntityManager?.Update();
                 }
             } catch (Exception e) {
@@ -712,6 +725,8 @@ namespace Together {
             } else if (Net.ClientEntityManager != null) {
                 ServerTick = Net.ClientEntityManager.ServerTick;
             }
+            OffMain.Drain();
+            NetTrace.Flush();
         }
 
         public static void Server_Kick(knetid clientId, string message) {
@@ -1069,6 +1084,14 @@ namespace Together {
 
         public static bool OnWantToConnect(string ipport_input, Net.NetType type) {
             Net.ShutdownReset();
+
+            if (type == Net.NetType.Client && OwnerPipe.IsJoinAddress(ipport_input)) {
+                if (OwnerPipe.BeginClient()) {
+                    Multiplayer.DoMultiplayerStatusMessageLog("Joined the local dedicated server.");
+                    return true;
+                }
+                return false;
+            }
 
             if (_DoOnWantToConnect(ipport_input, type)) {
                 Multiplayer.DoMultiplayerStatusMessageLog(string.Format(Lang.Get("net_started"), type.ToString()));

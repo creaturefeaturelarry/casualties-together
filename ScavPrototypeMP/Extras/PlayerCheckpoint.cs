@@ -505,8 +505,8 @@ public static class PlayerCheckpoint {
             if (recipe == null || recipe.result == null || recipe.result.id != "mercscarf")
                 continue;
             recipe.specialKnown = true;
-            if (recipe.INT <= 0)
-                recipe.INT = 18;
+            // a reconnect rebuilds the recipe list at the stock 99. the unlock is 18, and 0 means a blueprint wipe got here first.
+            recipe.INT = 18;
             return;
         }
     }

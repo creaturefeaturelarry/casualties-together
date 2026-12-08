@@ -2450,41 +2450,46 @@ public static class Limb_ImpactDamage_MultiplayerPatch {
     static void Postfix(Limb __instance, float force, Vector2 dir) {
         if (!Net.IsRunning) return;
 
-        if (!force_run && __instance.IsBodyLocal() && Net.IsClient && Util.IsWorldGenerated()) {
+        if (!force_run && __instance.IsBodyLocal() && Util.IsWorldGenerated()) {
             var body = __instance.body;
-
 
             //OG: Limb.ImpactDamage
             if (!(force > body.jumpSpeed)) {
+                force_run = false;
                 return;
             }
 
             if (body.TryGetNetBody(out var nb)) {
                 nb.SetNetHealthSyncIgnoreTime();
                 if (nb.piggybacking_on) { // disable impact damage if piggybacking
+                    force_run = false;
                     return;
+                }
+                // listen-server host already applied the hit locally; clients never see it without this.
+                if (Net.IsServer) {
+                    MedicalSync.Server_QueueSendCharacterHealth(nb, true);
                 }
             }
 
+            if (Net.IsClient && !Net.IsServer) {
+                // pure client: tell server about this
+                var writer = Net.CreateWriter(NetmsgId.PlayerImpactDamage);
+
+                writer.Put((byte)Util.GetLimbIndex(__instance));
+                writer.Put(force);
+                writer.Put(dir);
+                GameObject hitFrom = Limb_OnCollisionEnter2D_MultiplayerPatch.CurrentCollision != null ? Limb_OnCollisionEnter2D_MultiplayerPatch.CurrentCollision.gameObject : null;
+
+                writer.Put(AnyObjectNetId.GetNetIdFromGameObject(hitFrom));
 
 
-            // tell server about this
-            var writer = Net.CreateWriter(NetmsgId.PlayerImpactDamage);
-
-            writer.Put((byte)Util.GetLimbIndex(__instance));
-            writer.Put(force);
-            writer.Put(dir);
-            GameObject hitFrom = Limb_OnCollisionEnter2D_MultiplayerPatch.CurrentCollision != null ? Limb_OnCollisionEnter2D_MultiplayerPatch.CurrentCollision.gameObject : null;
-
-            writer.Put(AnyObjectNetId.GetNetIdFromGameObject(hitFrom));
-
-
-            Net.Client_Send(DeliveryMethod.ReliableOrdered, writer);
+                Net.Client_Send(DeliveryMethod.ReliableOrdered, writer);
 #if DEBUG
-            Plugin.log.LogInfo($"Sending PlayerImpactDamage  {force} {dir}  ");
+                Plugin.log.LogInfo($"Sending PlayerImpactDamage  {force} {dir}  ");
 #endif
 
-            // WRITER END;
+                // WRITER END;
+            }
 
         }
         force_run = false;
@@ -2919,8 +2924,9 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
     public static void Server_SendCharacterHealth(NetBody nb, bool force = false) {
         if (nb == null || nb.body == null)
             return;
-        if (!(force || MedicalSync.CanSyncHealth()))
+        if (!(force || MedicalSync.CanSyncHealth())) {
             return;
+        }
 
         // creatures stay on the full list. a player goes to the people who can see them.
         if (!nb.IsPlayer) {
@@ -2928,8 +2934,9 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
             return;
         }
         FillHealthNear(nb);
-        if (_healthNear.Count == 0)
+        if (_healthNear.Count == 0) {
             return;
+        }
         SendHealth(nb, force, _healthNear, true);
     }
 
@@ -2950,7 +2957,8 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
         if (confirm)
             nb.healthConfirm = false;
 
-        if (!OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers)) {
+        bool offMain = OffMain.SendServer(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, sizeof(NetmsgId), viewers);
+        if (!offMain) {
             writer.CompressWriter();
             Net.Server_SendToClients(force ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, clientIds: viewers);
         }
@@ -3344,6 +3352,7 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                 bool removingProsthetic = limb.HasProsthetic() && Item_DoAmputate_MultiplayerPatch.IsAmputateTool(isi.item);
 
                 void FinishApply() {
+                    string beforeUse = Chat.CaptureItem(isi.item);
                     // tell everyone to use this item (so that visuals and sounds apply)
                     var writer = Net.CreateWriter(NetmsgId.CLIENT_PlayerCamera_ApplyWoundItem_Relay);
 
@@ -3371,6 +3380,13 @@ internal class MedicalSync : CasualtiesTogetherSingleton {
                         ForceHealth(target_nb);
                     } else {
                         Server_QueueSendCharacterHealth(target_nb);
+                    }
+
+                    if (healer_nb != target_nb && target_nb.plr != null && isi.item != null) {
+                        if (removingProsthetic)
+                            Chat.LogMedical(healer, target_nb.plr, "cut", isi.item, beforeUse);
+                        else if (!Item_DoAmputate_MultiplayerPatch.IsAmputateTool(isi.item) && !Chat.IsSyringe(isi.item))
+                            Chat.LogMedical(healer, target_nb.plr, Chat.CountsAsInjection(isi.item) ? "injected" : "applied", isi.item, beforeUse);
                     }
                 }
 

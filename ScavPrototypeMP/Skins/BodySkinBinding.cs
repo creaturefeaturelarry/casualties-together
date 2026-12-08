@@ -18,13 +18,17 @@ public sealed class BodySkinBinding : MonoBehaviour {
         return package != null && ReferenceEquals(_package, package);
     }
 
-    // same zip and the same renderers. a new limb changes the count and forces a rebind.
+    // same zip, and Remember already counted the renderers. a limb event clears the count.
     internal bool Holds(string hash) {
         if (string.IsNullOrEmpty(hash) || !string.Equals(_appliedHash, hash, StringComparison.Ordinal)) {
             return false;
         }
 
-        return _rendererCount >= 0 && CountSpriteRenderers() == _rendererCount;
+        return _rendererCount >= 0;
+    }
+
+    internal void NoteStructureChanged() {
+        _rendererCount = -1;
     }
 
     internal void Remember(string hash) {

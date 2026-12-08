@@ -396,6 +396,10 @@ static class Sound_Play_MultiplayerPatch {
             return false;
         }
 
+        // stock turret fire is twoDimensional. a gunshot falls off from the barrel.
+        if (clip == "rifleshot")
+            twoDimensional = false;
+
         if (clip == "stalactitefall" && skipStalactiteFall) {
             skipStalactiteFall = false;
             return false;

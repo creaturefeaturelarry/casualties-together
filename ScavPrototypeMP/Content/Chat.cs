@@ -97,6 +97,7 @@ public class Chat : CasualtiesTogetherSingleton {
                         return;
                     }
 
+                    _pane = ChatPane.Talk;
                     focustime = Time.realtimeSinceStartupAsDouble;
 
                     UpdateMessageDistortPreview();
@@ -196,6 +197,12 @@ public class Chat : CasualtiesTogetherSingleton {
 
     // same width _GUI_ChatDrawMessage hands the label. a wider guess treats a short second line as one line, and it paints over the next message.
     static void MeasureChatLine(ChatMsgContainer text, float columnWidth) {
+        if (text.lineOnly) {
+            text.namesize = Vector2.zero;
+            text.msg2 = text.msg ?? "";
+            text.height = GUI.skin.label.CalcHeight(FixGuiContent.Content(text.msg2, 10), Mathf.Max(1f, columnWidth * 0.98f));
+            return;
+        }
         text.namesize = GUI.skin.label.CalcSize(FixGuiContent.Content(text.result_nametag, 9));
         float icons = ChatIconStrip(text.plr);
         float drawColumn = Mathf.Max(1f, columnWidth - icons);
@@ -207,7 +214,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
     static float MeasureHistory(float columnWidth) {
         float total = 0f;
-        foreach (var text in CHAT_LOG.JustGiveTheQueue()) {
+        foreach (var text in ActiveLog().JustGiveTheQueue()) {
             MeasureChatLine(text, columnWidth);
             total += text.height;
         }
@@ -215,6 +222,14 @@ public class Chat : CasualtiesTogetherSingleton {
     }
 
     static void _GUI_ChatDrawMessage(ChatMsgContainer textinfo, float real_pos_X, ref float this_y, float chathistory_area_width, float texthiehgt) {
+        if (textinfo.lineOnly) {
+            GUI.skin.label.richText = true;
+            GUI.skin.label.wordWrap = true;
+            var lineRect = new Rect(real_pos_X, this_y, chathistory_area_width, texthiehgt + 2f);
+            GUI.Label(lineRect, textinfo.msg2);
+            ItemChat.DrawLinks(GUI.skin.label, lineRect, FixGuiContent.Content(textinfo.msg2, 10), 0, textinfo.links);
+            return;
+        }
 
         float space_used = 0;
         chathistory_area_width -= ChatIconStrip(textinfo.plr);
@@ -263,6 +278,7 @@ public class Chat : CasualtiesTogetherSingleton {
         _pendingLink += placeholder;
         CHATforceinputfocus = true;
         _refocusFrames = 2; 
+        _pane = ChatPane.Talk;
         _caretToEnd = true;
         focustime = Time.realtimeSinceStartupAsDouble;
         return true;
@@ -368,7 +384,7 @@ public class Chat : CasualtiesTogetherSingleton {
             chatinputrectfocustest.yMin -= 50;
             chatinputrectfocustest.yMax += 50;
 
-            if (should_show_it_all || CHATforceinputfocus || CHAT_textbox_input_focused || mouse_is_in_chat_area || UIBullshit.IsCursorInGUIRect(chatinputrectfocustest)) {
+            if (_pane == ChatPane.Talk && (should_show_it_all || CHATforceinputfocus || CHAT_textbox_input_focused || mouse_is_in_chat_area || UIBullshit.IsCursorInGUIRect(chatinputrectfocustest))) {
 
                 if (CHATforceinputfocus || _refocusFrames > 0) {
                     GUI.FocusControl(CHAT_TEXTFIELD_CONTROLNAME);
@@ -578,6 +594,11 @@ public class Chat : CasualtiesTogetherSingleton {
             
            
 
+            if (_pane == ChatPane.Medical) {
+                areaheight += textareaheight;
+                chathistory_area.height += textareaheight;
+            }
+
             var full_rect_of_entire_window = new Rect(real_pos_X, chathistory_area.y, areawidth, chatinputrect.yMax - chathistory_area.y);
 
             // check if cursor is in this area to add focustime
@@ -602,6 +623,11 @@ public class Chat : CasualtiesTogetherSingleton {
 
 
             if (should_show_it_all && !unchipped_hide_chat_history && areaheight > 0) {
+                float tabH = real_chat_fontsize + 18f;
+                Rect tabRow = new Rect(chathistory_area.x, chathistory_area.y, chathistory_area.width, tabH);
+                chathistory_area.y += tabH;
+                chathistory_area.height = Mathf.Max(1f, chathistory_area.height - tabH);
+
                 GUI.SetNextControlName("NONE");
 
                 GUI.skin.label.richText = true;
@@ -618,7 +644,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
                 float full_text_height = MeasureHistory(chatareawidth);
 
-                if (full_text_height > areaheight) {
+                if (full_text_height > chathistory_area.height) {
                     var ogwidth = GUI.skin.verticalSlider.fixedWidth;
                     GUI.skin.verticalSlider.fixedWidth = GUI.skin.verticalSlider.fixedWidth / UIBullshit.uiScale * final_scale;
                     var scrollbarwidth = GUI.skin.verticalSlider.fixedWidth;
@@ -628,26 +654,27 @@ public class Chat : CasualtiesTogetherSingleton {
                     var scrollbarrect = new Rect(chathistory_area.xMax - scrollbarwidth, chathistory_area.y, scrollbarwidth, chathistory_area.height);
                     scrollbar_area = scrollbarrect;
 
-                    CHATScrollPosition = GUI.VerticalScrollbar(scrollbarrect, CHATScrollPosition, areaheight, full_text_height, 0f);
+                    ActiveScroll = GUI.VerticalScrollbar(scrollbarrect, ActiveScroll, chathistory_area.height, full_text_height, 0f);
 
                     GUI.skin.verticalSlider.fixedWidth = ogwidth;
                 } else {
-                    CHATScrollPosition = 0;
+                    ActiveScroll = 0;
                     scrollbar_area = null;
                 }
 
 
                 GUI.skin.label.alignment = TextAnchor.UpperLeft;
 
-                var this_y = (chathistory_area.yMax) + CHATScrollPosition;
+                var shown = ActiveLog();
+                var this_y = (chathistory_area.yMax) + ActiveScroll;
 
-                for (int i = CHAT_LOG.Count - 1; i >= 0; i--) {
-                    var textinfo = CHAT_LOG.ElementAt(i);
+                for (int i = shown.Count - 1; i >= 0; i--) {
+                    var textinfo = shown.ElementAt(i);
                     var texthiehgt = textinfo.height;
 
                     this_y -= texthiehgt;
 
-                    if (this_y <= chatinputrect.y - texthiehgt * 0.8f) {
+                    if (this_y <= chathistory_area.yMax - texthiehgt * 0.2f) {
                         if (this_y < chathistory_area.y - texthiehgt) {
                             break;
                         }
@@ -656,6 +683,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
                 }
                 GUI.skin.label.richText = false;
+                DrawChatTabs(tabRow);
             }
 
 
@@ -686,6 +714,7 @@ public class Chat : CasualtiesTogetherSingleton {
         public string result_nametag;
         public string result_nametag_sanitized;
         public bool rich;
+        public bool lineOnly;
         //public string result;
         //public string result_sanitized;
         public Vector2 namesize;
@@ -710,10 +739,22 @@ public class Chat : CasualtiesTogetherSingleton {
             this.name = name;
             Compile();
         }
+        public ChatMsgContainer(string line) {
+            rich = true;
+            lineOnly = true;
+            msg = line ?? "";
+            name = "";
+            Compile();
+        }
         public void Compile() {
             if (msg != null && msg.IndexOf('') >= 0) {
                 links = new();
                 msg = ItemChat.Render(msg, links);
+            }
+            if (lineOnly) {
+                result_nametag = "";
+                result_nametag_sanitized = "";
+                return;
             }
             string nnnnnn = "";
             if (plr != null) {
@@ -734,11 +775,139 @@ public class Chat : CasualtiesTogetherSingleton {
 
     internal const int MAX_MESSAGES_HISTORY_COUNT = 100;
     private static MaxCapacityQueue<ChatMsgContainer> CHAT_LOG = new(MAX_MESSAGES_HISTORY_COUNT);
+    private static MaxCapacityQueue<ChatMsgContainer> MED_LOG = new(MAX_MESSAGES_HISTORY_COUNT);
+    enum ChatPane { Talk, Medical }
+    static ChatPane _pane;
+    static bool _medUnread;
+    static float _medScroll;
+    static readonly Dictionary<string, double> _medRecent = new();
     private static string CHAT_current_input = "";
     private static float CHATScrollPosition;
     public static bool CHAT_textbox_input_focused = false;
     public static bool CHATforceinputfocus = false;
 
+    static MaxCapacityQueue<ChatMsgContainer> ActiveLog() => _pane == ChatPane.Medical ? MED_LOG : CHAT_LOG;
+
+    static float ActiveScroll {
+        get => _pane == ChatPane.Medical ? _medScroll : CHATScrollPosition;
+        set {
+            if (_pane == ChatPane.Medical)
+                _medScroll = value;
+            else
+                CHATScrollPosition = value;
+        }
+    }
+
+    static GUIStyle _tabLabel;
+
+    static void DrawChatTabs(Rect row) {
+        if (_tabLabel == null) {
+            _tabLabel = new GUIStyle(GUI.skin.label);
+            _tabLabel.alignment = TextAnchor.MiddleCenter;
+            _tabLabel.wordWrap = false;
+            _tabLabel.clipping = TextClipping.Overflow;
+        }
+        _tabLabel.fontSize = GUI.skin.label.fontSize;
+        Color ogc = GUI.color;
+        float w = row.width * 0.5f;
+        Rect chat = new Rect(row.x, row.y, w - 1f, row.height);
+        Rect med = new Rect(row.x + w, row.y, w, row.height);
+        GUI.color = _pane == ChatPane.Talk ? Color.white : new Color(0.62f, 0.62f, 0.62f);
+        if (GUI.Button(chat, "")) {
+            _pane = ChatPane.Talk;
+            Util.PlayUISound(PlayerCamera.UISoundType.MiniClick, 1f, 0.35f);
+        }
+        GUI.Label(chat, "Chat", _tabLabel);
+        GUI.color = _pane == ChatPane.Medical ? Color.white : new Color(0.62f, 0.62f, 0.62f);
+        string medLabel = _medUnread && _pane != ChatPane.Medical ? "Medical Logs *" : "Medical Logs";
+        if (GUI.Button(med, "")) {
+            _pane = ChatPane.Medical;
+            _medUnread = false;
+            CHAT_textbox_input_focused = false;
+            CHATforceinputfocus = false;
+            GUI.FocusControl("");
+            Util.PlayUISound(PlayerCamera.UISoundType.MiniClick, 1f, 0.35f);
+        }
+        GUI.Label(med, medLabel, _tabLabel);
+        GUI.color = ogc;
+    }
+
+    public static bool IsSyringe(Item item) {
+        string id = item != null ? item.id : null;
+        return !string.IsNullOrEmpty(id) && id.IndexOf("syringe", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    public static bool CountsAsInjection(Item item) {
+        if (ProfileConsent.IsInjectItem(item))
+            return true;
+        string id = item != null ? item.id : null;
+        if (string.IsNullOrEmpty(id))
+            return false;
+        return id.IndexOf("combatpen", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("stimpen", StringComparison.OrdinalIgnoreCase) >= 0
+            || id.IndexOf("medpen", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    public static string CaptureItem(Item item) {
+        if (item == null)
+            return null;
+        try {
+            return ItemChat.Encode(item);
+        } catch {
+            string fallback = item.Stats != null ? item.Stats.fullName : item.id;
+            return "[" + Multiplayer.SanitizeRichText(fallback ?? "item") + "]";
+        }
+    }
+
+    public static void LogMedical(ScavPlayer actor, ScavPlayer target, string verb, Item item) {
+        LogMedical(actor, target, verb, item, null);
+    }
+
+    public static void LogMedical(ScavPlayer actor, ScavPlayer target, string verb, Item item, string captured) {
+        if (!Net.IsServer || actor == null || target == null || actor == target || string.IsNullOrEmpty(verb))
+            return;
+        string key = actor.playerId.id + " " + verb + " " + target.playerId.id + " " + (item != null ? item.GetInstanceID().ToString() : "");
+        double now = Time.realtimeSinceStartupAsDouble;
+        double window = verb == "injected" ? 8.0 : verb == "cut" ? 20.0 : 0.4;
+        if (_medRecent.TryGetValue(key, out double last) && now - last < window)
+            return;
+        _medRecent[key] = now;
+        if (_medRecent.Count > 48)
+            _medRecent.Clear();
+
+        string line = ColoredName(actor) + " " + verb + " " + ColoredName(target);
+        string token = captured ?? (item != null ? CaptureItem(item) : null);
+        if (!string.IsNullOrEmpty(token))
+            line += " with " + token;
+        ShowMedical(line);
+        var writer = Net.CreateWriter(NetmsgId.CLIENT_ChatMessage);
+        writer.Put((byte)MessageType.MedicalLog);
+        writer.Put(line);
+        Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: ServerMain.AllClientIdsExceptHost);
+    }
+
+    public static void LogMedicalBodies(Body actor, Body target, string verb, Item item, string captured = null) {
+        if (actor == null || target == null)
+            return;
+        if (!actor.TryGetNetBody(out NetBody a) || !target.TryGetNetBody(out NetBody b))
+            return;
+        if (a.plr == null || b.plr == null)
+            return;
+        LogMedical(a.plr, b.plr, verb, item, captured);
+    }
+
+    static string ColoredName(ScavPlayer plr) {
+        string n = Multiplayer.SanitizeRichText(plr.playerName ?? "?");
+        return "<color=#" + ColorUtility.ToHtmlStringRGB(plr.playerColor) + ">" + n + "</color>";
+    }
+
+    static void ShowMedical(string line) {
+        MED_LOG.Enqueue(new ChatMsgContainer(line));
+        focustime = Math.Max(focustime, Time.realtimeSinceStartupAsDouble - 2.1f);
+        _medScroll = 0;
+        if (_pane != ChatPane.Medical)
+            _medUnread = true;
+    }
 
     public static void OnLogMessage() {
         focustime = Math.Max(focustime, Time.realtimeSinceStartupAsDouble - 2.1f);
@@ -872,7 +1041,8 @@ public class Chat : CasualtiesTogetherSingleton {
     enum MessageType :byte {
         PlayerMessage,
         ServerAnnouncement,
-        ServerAnnouncementCustomName
+        ServerAnnouncementCustomName,
+        MedicalLog
     }
 
 
@@ -983,6 +1153,12 @@ public class Chat : CasualtiesTogetherSingleton {
                 Util.PlayUISound(PlayerCamera.UISoundType.MiniClick, 0.95f, 0.7f);
                 LogMessage(TagName(name,tag), msg, true);
 
+                break;
+            }
+            case MessageType.MedicalLog: {
+                reader.Get(out string line);
+                if (!string.IsNullOrEmpty(line))
+                    ShowMedical(line);
                 break;
             }
             

@@ -989,7 +989,7 @@ internal static class CeilingTurretHostSim {
             tr.Field("timeSinceShot").SetValue(0f);
             fired = true;
             if (lowerGun != null) {
-                Sound.Play("rifleshot", lowerGun.position, true, false, null, 1f, 1f, false, false);
+                Sound.Play("rifleshot", lowerGun.position, false, false, null, 1f, 1f, false, false);
                 TurretScript.Shoot(new FireInfo {
                     pos = lowerGun.position,
                     dir = -lowerGun.up,
@@ -1077,7 +1077,7 @@ internal static class CeilingTurretHostSim {
         }
         // the bang and the tracer do not need the mesh. a missed lookup used to drop both.
         FindTheBugReports.NoteTurretBang(ct, shotPos, seeing);
-        Sound.Play("rifleshot", shotPos, true, false);
+        Sound.Play("rifleshot", shotPos, false, false);
         if (WorldGeneration.world != null && WorldGeneration.world.biomeDepth == 11 && PlayerCamera.main != null) {
             PlayerCamera.main.threatMusicTime = 2f;
         }

@@ -80,11 +80,12 @@ internal static class BodyViewParticles
 			slot.Systems = body.GetComponentsInChildren<ParticleSystem>(true);
 			slot.Refresh = Time.unscaledTime + 2f;
 		}
+		ParticleSystem slide = body.wallSlideParticle;
 		ParticleSystem[] systems = slot.Systems;
 		for (int i = 0; i < systems.Length; i++)
 		{
 			ParticleSystem system = systems[i];
-			if (system == null)
+			if (system == null || system == slide)
 				continue;
 			if (!keep)
 			{

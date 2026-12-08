@@ -48,7 +48,9 @@ internal static class MpSkinSync {
     private static bool _awaiting;
     private static float _nextTick;
     private static float _nextSample;
-    private static float _nextReapply;
+    static uint[] _sweepKeys = Array.Empty<uint>();
+    static int _sweepCount;
+    static int _sweepAt;
     private static bool _manualChoice;
     private static SendWindow _localWire;
 
@@ -342,6 +344,8 @@ internal static class MpSkinSync {
             return;
         }
 
+        SweepOne();
+
         if (Time.unscaledTime < _nextTick) {
             return;
         }
@@ -356,7 +360,9 @@ internal static class MpSkinSync {
 
         if (Time.unscaledTime >= _nextSample) {
             _nextSample = Time.unscaledTime + SampleSeconds;
+            long t = SpriteReplacerPlugin.InputTimes.Stamp();
             SampleLocalSkin(localNetwork, localPlayer);
+            SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.SkinSample, t);
         }
 
         // wait until local body + world are up before fetching remotes - early apply was
@@ -376,27 +382,49 @@ internal static class MpSkinSync {
         }
 
         if (joinReady) {
+            long t = SpriteReplacerPlugin.InputTimes.Stamp();
             ApplyPending();
+            SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.SkinPending, t);
         }
 
-        // heartbeat: same hash and the same renderers skip the bind. a new zip or a new limb still applies.
-        if (joinReady && Time.unscaledTime >= _nextReapply) {
-            _nextReapply = Time.unscaledTime + 3f;
-            if (SpriteReplacerPlugin.DownloadSkins) {
-                foreach (KeyValuePair<uint, MpSkinPackage> pair in Skins) {
-                    if (pair.Key == localNetwork) {
-                        continue;
-                    }
+    }
 
-                    uint player = PlayerIds.TryGetValue(pair.Key, out uint id) ? id : 0;
-                    // keep incomplete bodies in Pending until head/face exists
-                    if (!MpBody.ApplyRemoteSkin(pair.Key, player, pair.Value.Sprites, pair.Value.SetName,
-                        pair.Value.Species, SkinStamp(pair.Value))) {
-                        Pending[pair.Key] = pair.Value;
-                    }
-                }
+    // one remote that is not already bound, per frame. a bound body waits for a limb event.
+    static void SweepOne() {
+        if (!SpriteReplacerPlugin.DownloadSkins || Skins.Count == 0 || !MpBody.HasLocalBody)
+            return;
+        if (!SharedMain.LocalWorldIsGenerated)
+            return;
+        if (!MpBody.TryGetLocalIds(out uint localNetwork, out _))
+            return;
+        if (_sweepCount != Skins.Count) {
+            _sweepKeys = new uint[Skins.Count];
+            _sweepCount = 0;
+            foreach (uint key in Skins.Keys) {
+                _sweepKeys[_sweepCount++] = key;
             }
         }
+        if (_sweepCount == 0)
+            return;
+        if (_sweepAt >= _sweepCount)
+            _sweepAt = 0;
+        uint network = _sweepKeys[_sweepAt++];
+        if (network == localNetwork)
+            return;
+        if (!Skins.TryGetValue(network, out MpSkinPackage package) || package == null) {
+            _sweepCount = -1;
+            return;
+        }
+        uint player = PlayerIds.TryGetValue(network, out uint id) ? id : 0;
+        string hash = SkinStamp(package);
+        Body body = MpBody.ResolveRemoteBody(network, player);
+        BodySkinBinding binding = body != null ? body.GetComponent<BodySkinBinding>() : null;
+        if (binding != null && binding.Holds(hash))
+            return;
+        long t = SpriteReplacerPlugin.InputTimes.Stamp();
+        if (!MpBody.ApplyRemoteSkin(network, player, package.Sprites, package.SetName, package.Species, hash))
+            Pending[network] = package;
+        SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.SkinReapply, t);
     }
 
     static Body ResolveLocalBodySafe() {
@@ -425,6 +453,10 @@ internal static class MpSkinSync {
             + " " + SkinTrace.BodyState(body)
             + " pending=" + Pending.Count
             + " hasPackage=" + (network != 0 && Skins.ContainsKey(network) ? 1 : 0));
+
+        BodySkinBinding readyBinding = body.GetComponent<BodySkinBinding>();
+        if (readyBinding != null)
+            readyBinding.NoteStructureChanged();
 
         if (local) {
             // species/settings may still be settling on late join - sync before bind
@@ -462,6 +494,10 @@ internal static class MpSkinSync {
         if (body == null || !MpBody.IsActive || !SpriteReplacerPlugin.DownloadSkins) {
             return;
         }
+
+        BodySkinBinding rebuilt = body.GetComponent<BodySkinBinding>();
+        if (rebuilt != null)
+            rebuilt.NoteStructureChanged();
 
         if (MpBody.CanApply(body)) {
             BodySkinBinding binding = body.GetComponent<BodySkinBinding>();
@@ -1096,12 +1132,14 @@ internal static class MpSkinSync {
         }
 
         if (Skins.TryGetValue(ownerNetwork, out MpSkinPackage package)) {
+            WoundViewIntegration.ReleaseOwned(package.Sprites);
             package.Dispose();
             Skins.Remove(ownerNetwork);
         }
 
         if (Pending.TryGetValue(ownerNetwork, out MpSkinPackage pending) &&
             !ReferenceEquals(pending, package)) {
+            WoundViewIntegration.ReleaseOwned(pending.Sprites);
             pending.Dispose();
         }
 
@@ -1145,6 +1183,8 @@ internal static class MpSkinSync {
         Pending[ownerNetwork] = package;
 
         if (old != null) {
+            // the panel still shows this package until the next open. dispose used to blank those limbs.
+            WoundViewIntegration.ReleaseOwned(old.Sprites);
             old.Dispose();
         }
     }

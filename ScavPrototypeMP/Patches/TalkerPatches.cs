@@ -14,6 +14,66 @@ using Random = UnityEngine.Random;
 
 namespace Together;
 
+// the speech mesh is spawned loose in the world. culling stops Talker, then the body moves, and the line stays behind.
+public static class TalkerAnchor {
+    public static void Pull(Body body) {
+        if (body == null || body.talker == null)
+            return;
+        Pull(body.talker);
+    }
+
+    public static void Pull(Talker talker) {
+        if (talker == null || talker.text == null)
+            return;
+        Transform anchor = talker.transform;
+        Body body = talker.body != null ? talker.body : talker.GetComponent<Body>();
+        if (body != null && body.limbs != null && body.limbs.Length > 0 && body.limbs[0] != null)
+            anchor = body.limbs[0].transform;
+        // the head tilts with lean. parenting the line there rotates the words. the character root follows the body and stays upright, same place the nametag hangs.
+        Transform holder = anchor;
+        if (body != null)
+            holder = body.transform.parent != null ? body.transform.parent : body.transform;
+        if (talker.text.transform.parent != holder)
+            talker.text.transform.SetParent(holder, true);
+        talker.text.rectTransform.SetPositionAndRotation(anchor.position + Vector3.up * 4f + Vector3.back * 2.6f, Quaternion.identity);
+    }
+}
+
+[HarmonyPatch(typeof(Talker), "LateUpdate")]
+static class Talker_LateUpdate_Anchor {
+    static void Postfix(Talker __instance) {
+        TalkerAnchor.Pull(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(Talker), "OnDestroy")]
+static class Talker_OnDestroy_LooseLine {
+    static void Prefix(Talker __instance) {
+        if (__instance != null && __instance.text != null && __instance.text.transform.parent == null)
+            UnityEngine.Object.Destroy(__instance.text.gameObject);
+    }
+}
+
+// the line stores world points. waking a culled scarf used to draw them where it last hung.
+[HarmonyPatch(typeof(ScarfPhysics), "OnEnable")]
+static class ScarfPhysics_OnEnable_Snap {
+    static void Postfix(ScarfPhysics __instance) {
+        if (__instance == null || __instance.pointRenderer == null)
+            return;
+        Vector3 at = __instance.transform.position;
+        Vector2[] points = Traverse.Create(__instance).Field("points").GetValue<Vector2[]>();
+        Vector2[] vels = Traverse.Create(__instance).Field("velocities").GetValue<Vector2[]>();
+        int n = __instance.pointRenderer.positionCount;
+        for (int i = 0; i < n; i++) {
+            __instance.pointRenderer.SetPosition(i, at);
+            if (points != null && i < points.Length)
+                points[i] = at;
+            if (vels != null && i < vels.Length)
+                vels[i] = Vector2.zero;
+        }
+    }
+}
+
 // locale.GetCharacter(string) uses the camera body, so remote eats come out as experiment.
 // the override body wins, then whoever is speaking.
 public static class SpeechCharContext {

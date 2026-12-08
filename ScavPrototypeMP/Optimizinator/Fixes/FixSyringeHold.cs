@@ -64,18 +64,12 @@ internal static class FixSyringeHold
 		Hits++;
 	}
 
-	// writing the same value does not mark a SyncVar changed. flip it, then write the real value back.
+	// writing the same value does not mark a SyncVar changed. the container triple has to ride with the condition change.
 	static void Punch(SyncInfo info)
 	{
-		byte data = info.container_data1.Value;
-		info.container_data1.Value = (byte)(data == 0 ? 1 : 0);
-		info.container_data1.Value = data;
-		ushort net = info.container_netId.Value;
-		info.container_netId.Value = (ushort)(net == 0 ? 1 : 0);
-		info.container_netId.Value = net;
-		byte ver = info.container_ver.Value;
-		info.container_ver.Value = (byte)(ver == 0 ? 1 : 0);
-		info.container_ver.Value = ver;
+		info.container_data1.MarkDirty();
+		info.container_netId.MarkDirty();
+		info.container_ver.MarkDirty();
 	}
 
 	// order-sensitive hash of the liquid stack. used only to notice a change, not sent on the wire.

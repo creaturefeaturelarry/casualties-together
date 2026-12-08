@@ -1921,6 +1921,9 @@ public class ServerMain : MonoBehaviour {
 
             Limb_ImpactDamage_MultiplayerPatch.Force(limb, force, dir);
 
+            if (body.TryGetNetBody(out var hurt)) {
+                MedicalSync.Server_QueueSendCharacterHealth(hurt, true);
+            }
 
             if (limb.TryGetNetBody(out var nb) && obj.TryGetBuilding(out var b, out var si) && b.TryGetComponent(out DamagingCrate crate)) {
                 nb.OnDamageEvent(new BodyDamageEvent(b, nb, force));
@@ -1973,16 +1976,37 @@ public class ServerMain : MonoBehaviour {
     static void ServerReceiver__Push_Ego_Naxuy(knetid clientId, LiteNetLib.Utils.NetDataReader reader) {
         reader.Get(out knetid target);
 
-        if (
-            ScavPlayer.TryGetPlayerAndBodyFromClientId(
-                clientId, out var pusher_plr, out var pusher) &&
-            pusher.conscious && pusher.standing &&
-            pusher_plr.ServerPlayerState.Cooldown("push", NetBody.PUSH_COOLDOWN) &&
-            NetBody.TryGetNetBodyFromId(target, out var target_nb) &&
-            KM.DistanceCheck(pusher, target_nb.body, SharedMain.max_player_interaction_distance * 1.2f)
-        ) {
-            pusher_plr.netBody.Push(target_nb);
+        if (!ScavPlayer.TryGetPlayerAndBodyFromClientId(clientId, out var pusher_plr, out var pusher)) {
+            if (log.verbose)
+                log.l($"push reject {clientId} no body");
+            NetTrace.Push(false);
+            return;
         }
+        if (!(pusher.conscious && pusher.standing)) {
+            if (log.verbose)
+                log.l($"push reject {clientId} down");
+            NetTrace.Push(false);
+            return;
+        }
+        if (!pusher_plr.ServerPlayerState.Cooldown("push", NetBody.PUSH_COOLDOWN)) {
+            if (log.verbose)
+                log.l($"push reject {clientId} cooldown");
+            NetTrace.Push(false);
+            return;
+        }
+        if (!NetBody.TryGetNetBodyFromId(target, out var target_nb)) {
+            if (log.verbose)
+                log.l($"push reject {clientId} missing {target}");
+            NetTrace.Push(false);
+            return;
+        }
+        if (!KM.DistanceCheck(pusher, target_nb.body, SharedMain.max_player_interaction_distance * 1.2f)) {
+            if (log.verbose)
+                log.l($"push reject {clientId} distance {target}");
+            NetTrace.Push(false);
+            return;
+        }
+        pusher_plr.netBody.Push(target_nb);
     }
 
     [ServerReceiver((byte)NetmsgId.SERVER_SetTimeScale)]
@@ -2019,21 +2043,25 @@ public class ServerMain : MonoBehaviour {
                             if (
                                 seqDiff <= 0 && ClientMain._last_reminderpack_while_generating_received
                             ) {
+                                NetTrace.PoseDropped();
 #if !RELEASE
                                 if (log.verbose) log.l($"OnReceiveSyncPacket {pb}: received packet that is too old, ignoring it.");
 #endif
                                 return;
                             }
+                            ushort prevTick = pb._lastSyncPacketReceiveTick;
                             pb._lastSyncPacketReceiveTick = pack.Tick;
 
                             if (pb.body != null) {
                                 pack.Apply(pb);
+                            } else {
                             }
                         }
 
                         if (pack.IncludeRagData() && !reader.EndOfData && pb.piggybacking_on == null) {
                             ClientMain.ReadRagdollPacket(ref reader, pb.body);
                         }
+                    } else {
                     }
                 } else {
                     //shouldnt happen

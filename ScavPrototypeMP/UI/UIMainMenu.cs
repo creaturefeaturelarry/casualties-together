@@ -132,7 +132,10 @@ public static class GeneralSettings {
 
     [SettingDeclarerThingyBool("setting_general_banlist")]
     public static bool EnableGlobalBanlist = true;
-    
+
+    [SettingDeclarerThingyBool("setting_general_highpriority")]
+    public static bool HighProcessPriority = true;
+
 }
 
 
@@ -2801,6 +2804,8 @@ public static class UIMainMenu {
 
                         if (val != newval) {
                             b_attr.Save(f, newval);
+                            if (f.Name == nameof(GeneralSettings.HighProcessPriority))
+                                SettingsJsonThing.json.Save();
                             CommitSkinSetting(f);
 #if FULLGAME
                             if (f.Name == nameof(UIBullshit.USE_DEFAULT_TALKER_FONT)) {
