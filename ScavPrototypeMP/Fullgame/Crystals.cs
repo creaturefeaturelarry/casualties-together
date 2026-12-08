@@ -1753,6 +1753,51 @@ static class Utils_Create_SkipClientCrystalDuringGen_MultiplayerPatch {
     }
 }
 
+// spawn allcrystals. one small crystal per effect, in a line, same layout as the plushies command.
+[HarmonyPatch(typeof(Utils), nameof(Utils.Create), new Type[] { typeof(string), typeof(Vector2), typeof(float) })]
+static class Utils_Create_AllCrystals_MultiplayerPatch {
+    const float Step = 2f;
+
+    static bool Prefix(string id, Vector2 pos, ref GameObject __result) {
+        if (!string.Equals(id, "allcrystals", StringComparison.OrdinalIgnoreCase)) {
+            return true;
+        }
+        __result = SpawnRow(pos);
+        return false;
+    }
+
+    static GameObject SpawnRow(Vector2 origin) {
+        var effects = CrystalBehaviour.possibleEffects;
+        int num = effects.Count;
+        GameObject first = null;
+        for (int i = 0; i < num; i++) {
+            Vector2 at = origin + Vector2.right * (i * Step - num * Step * 0.5f);
+            GameObject go = Utils.Create("crystalsmall", at, 0f);
+            if (go == null) {
+                continue;
+            }
+            if (first == null) {
+                first = go;
+            }
+            if (go.TryGetComponent(out BuildingEntity build) && WorldGeneration.world != null) {
+                build.blockPlacedOn = WorldGeneration.world.WorldToBlockPos(at + Vector2.down);
+            }
+            if (!go.TryGetComponent(out CrystalBehaviour crystal)) {
+                continue;
+            }
+            TogetherCrystalProps props = go.GetComponent<TogetherCrystalProps>() ?? go.AddComponent<TogetherCrystalProps>();
+            props.EffectIds = new byte[] { (byte)i };
+            props.CrystalSize = crystal.crystalSize > 0.05f ? crystal.crystalSize : 0.45f;
+            crystal.SetUpEffects();
+            // effect setup marks the crystal local-only. register after that, or the client never gets a copy.
+            if (Net.IsServer) {
+                NetObjectRegistry.NewGO(go);
+            }
+        }
+        return first;
+    }
+}
+
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.HandleBuildingHover))]
 static class Crystal_HandleBuildingHover_ExamineGate_MultiplayerPatch {
     static void Postfix(BuildingEntity build, ref UsableObject usableObject) {
@@ -1845,10 +1890,12 @@ static class CrystalBehaviour_OnCollisionEnter2D_MultiplayerPatch {
     static bool Prefix(CrystalBehaviour __instance, Collision2D collision) {
         if (!Net.IsRunning) return true;
 
-        if (SharedMain.LocalWorldIsGenerated && SharedMain.WorldInSimRange(__instance.transform.position)) {
+        bool inSim = SharedMain.LocalWorldIsGenerated && SharedMain.WorldInSimRange(__instance.transform.position);
+        bool is_body_hit = Util.TryGetBodyFromObject(collision.gameObject, out Body body);
+        // a crystal just outside the cull still has to arm when the local body walks into it.
+        if (inSim || (is_body_hit && body != null && Util.IsBodyLocal(body))) {
             BodyGetterOverrider bgo = __instance.GetOrAddComponent<BodyGetterOverrider>();
             AnyDataContainerComponent data = __instance.GetOrAddComponent<AnyDataContainerComponent>();
-            bool is_body_hit = Util.TryGetBodyFromObject(collision.gameObject, out Body body);
             if (is_body_hit) {
                 bgo.body = body;
             } else {
@@ -1875,10 +1922,11 @@ static class CrystalBehaviour_BuildingHit_MultiplayerPatch {
     static bool Prefix(CrystalBehaviour __instance, AttackInfo atk) {
         if (!Net.IsRunning) return true;
 
-        if (SharedMain.LocalWorldIsGenerated && SharedMain.WorldInSimRange(__instance.transform.position)) {
+        bool inSim = SharedMain.LocalWorldIsGenerated && SharedMain.WorldInSimRange(__instance.transform.position);
+        Body attacker = Body_Attack_MultiplayerPatch.LastAttacker;
+        if (inSim || (attacker != null && Util.IsBodyLocal(attacker))) {
             BodyGetterOverrider bgo = __instance.GetOrAddComponent<BodyGetterOverrider>();
             AnyDataContainerComponent data = __instance.GetOrAddComponent<AnyDataContainerComponent>();
-            Body attacker = Body_Attack_MultiplayerPatch.LastAttacker;
             if (attacker != null) {
                 bgo.body = attacker;
                 data["CrystalBuildingHitAttacker"] = attacker;
@@ -1994,6 +2042,7 @@ internal static class CrystalDelayedFx {
         if (playTick) {
             Sound.Play("crystaltick", unstable.crystal.transform.position, twoDimensional: true, pitchShift: false, unstable.crystal.transform, 1f, 1f, false, false);
         }
+        CrystalChunkSim.NoteArmed(unstable.crystal);
     }
 
     static readonly HashSet<int> _armBroadcast = new HashSet<int>();
@@ -2007,9 +2056,11 @@ internal static class CrystalDelayedFx {
             return;
         }
         var timerStarted = Traverse.Create(unstable).Field("timerStarted");
-        if (timerStarted.FieldExists() && timerStarted.GetValue<bool>() && _armBroadcast.Add(unstable.crystal.GetInstanceID())) {
+        if (!timerStarted.FieldExists() || !timerStarted.GetValue<bool>())
+            return;
+        CrystalChunkSim.NoteArmed(unstable.crystal);
+        if (_armBroadcast.Add(unstable.crystal.GetInstanceID()))
             CrystalAuthority.HostCaptureAndBroadcast(unstable.crystal.gameObject);
-        }
     }
 }
 
@@ -2628,17 +2679,21 @@ internal static class CrystalMetamorphic_Touched_MultiplayerPatch {
 }
 
 // mimic spawns CrystalEnemy buildings; only the host may Create them so Start net-registers once.
-// local triggerer still gets the observerlaugh sting on their own client.
+// a client touch tells the host to spawn. the local triggerer still hears the laugh.
 [HarmonyPatch(typeof(CrystalMimic), nameof(CrystalMimic.Touched))]
 internal static class CrystalMimic_Touched_MultiplayerPatch {
     static bool Prefix(CrystalMimic __instance, GameObject touched) {
         if (!Net.IsRunning) return true;
-        if (CrystalMpGates.HostSimOnly(__instance)) return true;
         if (CrystalMpGates.SkipOneShotFx(__instance)) return false;
-        if (Utils.GetBody(touched, out Body body) && Util.IsBodyLocal(body)) {
-            Sound.Play("observerlaugh", Vector2.zero, twoDimensional: true, pitchShift: false, null, 1f, 1f, noReverb: true, ignoreMixer: true);
-            CrystalMpGates.MarkActivated(__instance);
+        if (!Utils.GetBody(touched, out Body body) || body == null) return false;
+        if (Net.IsServer) {
+            CrystalMimicWake.Pop(__instance, default);
+            return false;
         }
+        if (!Util.IsBodyLocal(body)) return false;
+        Sound.Play("observerlaugh", Vector2.zero, twoDimensional: true, pitchShift: false, null, 1f, 1f, noReverb: true, ignoreMixer: true);
+        CrystalMpGates.MarkActivated(__instance);
+        CrystalMimicWake.Send(__instance);
         return false;
     }
 }
@@ -2647,14 +2702,60 @@ internal static class CrystalMimic_Touched_MultiplayerPatch {
 internal static class CrystalMimic_Hit_MultiplayerPatch {
     static bool Prefix(CrystalMimic __instance, AttackInfo atk) {
         if (!Net.IsRunning) return true;
-        if (CrystalMpGates.HostSimOnly(__instance)) return true;
         if (CrystalMpGates.SkipOneShotFx(__instance)) return false;
-        Body attacker = CrystalLocalFx.TriggerBody ?? Body_Attack_MultiplayerPatch.LastAttacker;
-        if (attacker != null && Util.IsBodyLocal(attacker)) {
-            Sound.Play("observerlaugh", Vector2.zero, twoDimensional: true, pitchShift: false, null, 1f, 1f, noReverb: true, ignoreMixer: true);
-            CrystalMpGates.MarkActivated(__instance);
+        if (Net.IsServer) {
+            CrystalMimicWake.Pop(__instance, default);
+            return false;
         }
+        Body attacker = CrystalLocalFx.TriggerBody ?? Body_Attack_MultiplayerPatch.LastAttacker;
+        if (attacker == null || !Util.IsBodyLocal(attacker)) return false;
+        Sound.Play("observerlaugh", Vector2.zero, twoDimensional: true, pitchShift: false, null, 1f, 1f, noReverb: true, ignoreMixer: true);
+        CrystalMpGates.MarkActivated(__instance);
+        CrystalMimicWake.Send(__instance);
         return false;
+    }
+}
+
+static class CrystalMimicWake {
+    internal static void Send(CrystalMimic mimic) {
+        if (mimic == null || mimic.crystal == null) return;
+        if (!NetObjectRegistry.TryGetSyncInfo(mimic.crystal.gameObject, out SyncInfo si) || si == null) return;
+        LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
+        writer.Put("mimic_wake " + si.syncId.id.ToString());
+        Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
+    }
+
+    internal static void Pop(CrystalMimic mimic, knetid except) {
+        if (!Net.IsServer || mimic == null || mimic.crystal == null || CrystalMpGates.IsActivated(mimic)) return;
+        CrystalMpGates.MarkActivated(mimic);
+        int count = 0;
+        var field = Traverse.Create(mimic).Field("enemyCount");
+        if (field.FieldExists()) count = field.GetValue<int>();
+        if (count < 1) count = UnityEngine.Random.Range(1, 3);
+        Vector2 pos = mimic.crystal.transform.position;
+        Sound.Play("observerlaugh", pos, twoDimensional: false, pitchShift: false);
+        ServerMain.Server_AnnounceSound(pos, "observerlaugh", except.id != 0 ? ServerMain.GetListOfClientIdsExceptThis(except) : ServerMain.AllClientIdsExceptHost);
+        Color color = mimic.crystal.sprite != null ? mimic.crystal.sprite.color : Color.white;
+        for (int i = 0; i < count; i++) {
+            GameObject go = Utils.Create("crystalenemy", pos, 0f);
+            if (go != null && go.TryGetComponent(out CrystalEnemy enemy))
+                enemy.SetColor(color);
+        }
+    }
+
+    [CTPostInit]
+    static void Init() {
+        ServerMain.ServerCustomCommandsDict["mimic_wake"] = (plr, cmd, args) => {
+            if (!Net.IsServer || args == null || args.Length < 2) return;
+            if (!ushort.TryParse(args[1], out ushort syncId)) return;
+            if (!NetObjectRegistry.TryGetSyncInfo(syncId, out SyncInfo si) || si == null || si.go == null) return;
+            if (!si.go.TryGetComponent(out CrystalBehaviour crystal) || crystal.effects == null) return;
+            knetid except = plr != null ? plr.playerId : default;
+            for (int i = 0; i < crystal.effects.Count; i++) {
+                if (crystal.effects[i] is CrystalMimic mimic)
+                    Pop(mimic, except);
+            }
+        };
     }
 }
 
@@ -2856,22 +2957,25 @@ internal static class CrystalTeleport_Touched_MultiplayerPatch {
 
 [HarmonyPatch(typeof(CrystalUnstable), nameof(CrystalUnstable.Touched))]
 internal static class CrystalUnstable_Touched_HostSim_MultiplayerPatch {
+    internal static void ClientArm(CrystalUnstable unstable, Body body) {
+        if (unstable == null || unstable.crystal == null) return;
+        if (body != null) {
+            body.eyeScareTime = 3f;
+            if (body.talker != null)
+                body.talker.Talk("..!");
+        }
+        CrystalDelayedFx.OnUnstableArmed(unstable, playTick: true);
+        if (!NetObjectRegistry.TryGetSyncInfo(unstable.crystal.gameObject, out SyncInfo si) || si == null) return;
+        LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
+        writer.Put("unstable_arm " + si.syncId.id.ToString());
+        Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
+    }
+
     static bool Prefix(CrystalUnstable __instance, GameObject touched) {
         if (!Net.IsRunning) return true;
         if (Net.IsServer) return true;
-        if (Utils.GetBody(touched, out Body body) && Util.IsBodyLocal(body) && __instance.crystal != null) {
-            body.eyeScareTime = 3f;
-            if (body.talker != null) {
-                body.talker.Talk("..!");
-            }
-            CrystalDelayedFx.OnUnstableArmed(__instance, playTick: true);
-            // the host owns the fuse and the blast. a client-only collision never reached it, so the blast never happened.
-            if (NetObjectRegistry.TryGetSyncInfo(__instance.crystal.gameObject, out SyncInfo si) && si != null) {
-                LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
-                writer.Put("unstable_arm " + si.syncId.id.ToString());
-                Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
-            }
-        }
+        if (Utils.GetBody(touched, out Body body) && Util.IsBodyLocal(body))
+            ClientArm(__instance, body);
         return false;
     }
 
@@ -2926,12 +3030,16 @@ internal static class CrystalUnstable_Hit_HostSim_MultiplayerPatch {
 
     static bool Prefix(CrystalUnstable __instance) {
         if (!Net.IsRunning) return true;
-        if (CrystalMpGates.HostSimOnly(__instance)) return true;
+        if (Net.IsServer) return true;
         Body attacker = CrystalLocalFx.TriggerBody ?? Body_Attack_MultiplayerPatch.LastAttacker;
-        if (attacker != null && Util.IsBodyLocal(attacker) && __instance.crystal != null) {
-            Sound.Play("crystaltick", __instance.crystal.transform.position, twoDimensional: true, pitchShift: false, __instance.crystal.transform);
-        }
+        if (attacker != null && Util.IsBodyLocal(attacker))
+            CrystalUnstable_Touched_HostSim_MultiplayerPatch.ClientArm(__instance, attacker);
         return false;
+    }
+
+    static void Postfix(CrystalUnstable __instance) {
+        if (Net.IsRunning && Net.IsServer)
+            CrystalDelayedFx.HostBroadcastUnstableArm(__instance);
     }
 }
 
@@ -3016,6 +3124,7 @@ static class CrystalChunkSim {
     static readonly List<Row> Rows = new List<Row>();
     static readonly Dictionary<int, int> Index = new Dictionary<int, int>();
     static readonly HashSet<int> Harvested = new HashSet<int>();
+    static readonly HashSet<int> Armed = new HashSet<int>();
     static readonly Dictionary<int, int> BusyUntil = new Dictionary<int, int>();
     static readonly Dictionary<int, bool> Allow = new Dictionary<int, bool>();
     static int _allowFrame = -1;
@@ -3034,14 +3143,40 @@ static class CrystalChunkSim {
         for (int i = Rows.Count - 1; i >= 0; i--) {
             Row row = Rows[i];
             CrystalBehaviour crystal = row.Crystal;
-            if (crystal == null || row.Chunk == null) {
+            if (crystal == null) {
                 RemoveAt(i);
                 continue;
             }
-            if (!AllowChunk(row.Chunk, server))
+            int id = crystal.GetInstanceID();
+            bool armed = Armed.Contains(id);
+            if (row.Chunk == null) {
+                ChunkScript live = WorldGeneration.world.GetClosestChunkScript(crystal.transform.position);
+                if (live == null) {
+                    if (!armed) {
+                        RemoveAt(i);
+                        continue;
+                    }
+                } else {
+                    row.Chunk = live;
+                }
+            }
+            if (!armed && row.Chunk != null && !AllowChunk(row.Chunk, server) && !(server && SharedMain.WorldInSimRange(crystal.transform.position)))
+                continue;
+            if (!armed && row.Chunk == null)
                 continue;
             crystal.ChunkUpdate();
         }
+    }
+
+    internal static void NoteArmed(CrystalBehaviour crystal) {
+        if (crystal == null)
+            return;
+        Armed.Add(crystal.GetInstanceID());
+        if (WorldGeneration.world == null)
+            return;
+        ChunkScript chunk = WorldGeneration.world.GetClosestChunkScript(crystal.transform.position);
+        if (chunk != null)
+            Add(crystal, chunk);
     }
 
     internal static void Harvest(ChunkScript chunk) {
@@ -3078,8 +3213,11 @@ static class CrystalChunkSim {
     static void RemoveAt(int at) {
         int last = Rows.Count - 1;
         Row gone = Rows[at];
-        if (gone.Crystal != null)
-            Index.Remove(gone.Crystal.GetInstanceID());
+        if (gone.Crystal != null) {
+            int goneId = gone.Crystal.GetInstanceID();
+            Index.Remove(goneId);
+            Armed.Remove(goneId);
+        }
         if (at != last) {
             Row moved = Rows[last];
             Rows[at] = moved;

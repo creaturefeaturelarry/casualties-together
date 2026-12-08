@@ -34,9 +34,32 @@ public static class BuildingEntityGetters {
     }
 
     public static void SetHealth(this BuildingEntity b, float value, bool checkDamage = true) {
+        // host already crossed the death line. further subtracts only dig the overkill float
+        // when CheckDamage failed after arming didDestroyRoutine; still re-enter CheckDamage
+        // so the Finalizer can finish Destroy.
+        if (checkDamage && Net.IsRunning && !Net.IsClient) {
+            float cur = GetHealth(b);
+            SimTrace.Hp(b, cur, value, checkDamage);
+            if (cur < 0.5f && value < cur) {
+                InvokeCheckDamage(b);
+                return;
+            }
+        } else if (SimTrace.On && b != null && b.animal) {
+            SimTrace.Hp(b, GetHealth(b), value, checkDamage);
+        }
         _fieldHealth.SetValue(b, value);
-        if (checkDamage && _methodCheckDamage != null) {
-            _methodCheckDamage.Invoke(b, new object[0]);
+        if (checkDamage) {
+            InvokeCheckDamage(b);
+        }
+    }
+
+    static void InvokeCheckDamage(BuildingEntity b) {
+        if (_methodCheckDamage == null || b == null)
+            return;
+        try {
+            _methodCheckDamage.Invoke(b, System.Array.Empty<object>());
+        } catch (System.Reflection.TargetInvocationException) {
+            // CheckDamage Finalizer already destroyed when it could. do not break the hit path.
         }
     }
 

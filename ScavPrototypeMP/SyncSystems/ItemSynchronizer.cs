@@ -313,7 +313,8 @@ public static class Item_Update_MultiplayerPatch {
         // the host breaks it once the synced step reaches 0.01, which used to sit there forever.
         if (Net.IsClient && (__instance.Stats is not null) && __instance.Stats.destroyAtZeroCondition && (__instance.condition <= 0f) && NetObjectRegistry.IsRegistered(__instance.gameObject))
             return false;
-        // held or bagged, nothing to rot, and it cannot get wet. the range test is the rest of the method.
+        // held or bagged with nothing to rot/restore. icepack/chestdrain use negative rotSpeed
+        // and must keep Update (and BagSleep decay). bag wet is blocked in TorchWet.InWetLiquid.
         if (IdleCarried(__instance))
             return false;
         return true;
@@ -501,6 +502,10 @@ static class TorchWet {
 
     public static bool InWetLiquid(Item item) {
         if (item == null || WorldGeneration.world == null || FluidManager.main == null)
+            return false;
+        // bag contents share the bag's world tile; stock does not soak them there.
+        Transform parent = item.transform.parent;
+        if (parent != null && parent.GetComponent<Container>() != null)
             return false;
         Vector2 p = item.transform.position;
         if (Mathf.Abs(p.x) >= WorldGeneration.world.halfWidth || Mathf.Abs(p.y) >= WorldGeneration.world.halfHeight)
@@ -732,6 +737,21 @@ public static class Item_SetupItems_Listener {
 
         // PATCH BODY useAction
 
+        // stock gives the hat and plushie to PlayerCamera.main, which on the host is the host.
+        if (Item.GlobalItems.TryGetValue("present", out ItemInfo presentInfo)) {
+            presentInfo.useAction = delegate (Body body, Item item) {
+                if (!Net.IsServer || body == null || item == null)
+                    return;
+                item.condition = 0f;
+                GameObject hat = Utils.Create("holidayhat", item.transform.position, 0f);
+                GameObject plush = Utils.Create("plushie", item.transform.position, 0f);
+                if (hat != null)
+                    body.AutoPickUpItem(hat.GetComponent<Item>());
+                if (plush != null)
+                    body.AutoPickUpItem(plush.GetComponent<Item>());
+                Sound.Play("combine", item.transform.position);
+            };
+        }
 
         // patch the block placing to be better for multiplayer
 
@@ -2444,10 +2464,88 @@ internal class ItemSync : CasualtiesTogetherSingleton {
         return item.condition <= 0.0001f;
     }
 
+    static class DrawBloodConsent {
+        static readonly HashSet<ushort> Pending = new HashSet<ushort>();
+
+        [CTPostInit]
+        static void Init() {
+            ServerMain.ServerCustomCommandsDict["drawblood_ask"] = (plr, cmd, args) => {
+                if (args == null || args.Length < 4)
+                    return;
+                if (!ushort.TryParse(args[1], out ushort donorId) || !ScavPlayer.TryGetPlayerFromClientId(donorId, out ScavPlayer donor))
+                    return;
+                if (!ushort.TryParse(args[2], out ushort itemId) || !byte.TryParse(args[3], out byte limb))
+                    return;
+                Ask(plr, donor, itemId, limb);
+            };
+        }
+
+        internal static int LimbIndex(Limb limb) {
+            if (limb == null || limb.body == null || limb.body.limbs == null)
+                return -1;
+            return Array.IndexOf(limb.body.limbs, limb);
+        }
+
+        internal static void Request(ushort donorId, knetid itemId, byte limbIndex) {
+            LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("CustomCommand");
+            writer.Put("drawblood_ask " + donorId.ToString() + " " + itemId.id.ToString() + " " + limbIndex.ToString());
+            Net.Client_Send(DeliveryMethod.ReliableOrdered, writer);
+        }
+
+        internal static void Ask(ScavPlayer from, ScavPlayer target, knetid itemId, byte limbIndex) {
+            if (!Net.IsServer || from == null || target == null || from == target || from.netBody == null || target.netBody == null)
+                return;
+            if (!ProfileConsent.May(from, target, d => d.FeedBlood))
+                return;
+            if (!ProfileConsent.WantsPrompt(from, target, d => d.FeedBlood) || (target.body != null && NetBody.DuneBiteSessionCannotConsent(target.body))) {
+                Perform(from, target, itemId, limbIndex);
+                return;
+            }
+            ushort targetId = target.playerId.id;
+            if (!Pending.Add(targetId))
+                return;
+            ServerMain.PromptPlayer(target, "DRAW_BLOOD",
+                "<body:" + from.netBody.netId.ToString() + ">",
+                "<key:plrint_drawblood_ask>",
+                (answer) => {
+                    Pending.Remove(targetId);
+                    if (answer != 0) {
+                        from.Server_DoAlertSingle("<bodyc:" + target.netBody.netId.ToString() + "> <key:declined>.");
+                        return;
+                    }
+                    if (!ProfileConsent.May(from, target, d => d.FeedBlood))
+                        return;
+                    Perform(from, target, itemId, limbIndex);
+                    from.Server_DoAlertSingle("<bodyc:" + target.netBody.netId.ToString() + "> <key:accepted>.");
+                });
+        }
+
+        static void Perform(ScavPlayer from, ScavPlayer target, knetid itemId, byte limbIndex) {
+            if (target == null || target.body == null || target.body.limbs == null || limbIndex >= target.body.limbs.Length)
+                return;
+            if (!NetObjectRegistry.TryGetSyncInfo(itemId, out SyncInfo si) || si == null || si.item == null || si.IsDestroyed)
+                return;
+            Limb limb = target.body.limbs[limbIndex];
+            if (limb == null)
+                return;
+            WaterContainerItem wat = si.item.GetComponent<WaterContainerItem>();
+            Item_DrawBlood_MultiplayerPatch.Bypass = true;
+            try {
+                Item.DrawBlood(wat, limb, si.item);
+            } finally {
+                Item_DrawBlood_MultiplayerPatch.Bypass = false;
+            }
+        }
+    }
+
     // the draw already happened. publish the new blood and the donor's volume.
     [HarmonyPatch(typeof(Item), nameof(Item.DrawBlood))]
     static class Item_DrawBlood_MultiplayerPatch {
-        static bool Prefix(Limb limb) {
+        internal static bool Bypass;
+
+        static bool Prefix(WaterContainerItem wat, Limb limb, Item item) {
+            if (Bypass)
+                return true;
             if (!Net.IsRunning || limb == null || limb.body == null)
                 return true;
             Body donor = limb.body;
@@ -2458,7 +2556,23 @@ internal class ItemSync : CasualtiesTogetherSingleton {
                 return true;
             if (drawerNb.plr == null || donorNb.plr == null || drawerNb.plr == donorNb.plr)
                 return true;
-            return ProfileConsent.May(drawerNb.plr, donorNb.plr, d => d.FeedBlood);
+            if (!ProfileConsent.May(drawerNb.plr, donorNb.plr, d => d.FeedBlood))
+                return false;
+            if (!ProfileConsent.WantsPrompt(drawerNb.plr, donorNb.plr, d => d.FeedBlood))
+                return true;
+            if (NetBody.DuneBiteSessionCannotConsent(donor))
+                return true;
+            Item bag = item != null ? item : (wat != null ? wat.GetComponent<Item>() : null);
+            if (!ItemSync.TryGetSyncInfo(bag, out SyncInfo si) || si == null)
+                return false;
+            int limbIndex = DrawBloodConsent.LimbIndex(limb);
+            if (limbIndex < 0)
+                return false;
+            if (Net.IsServer)
+                DrawBloodConsent.Ask(drawerNb.plr, donorNb.plr, si.syncId, (byte)limbIndex);
+            else
+                DrawBloodConsent.Request(donorNb.plr.playerId.id, si.syncId, (byte)limbIndex);
+            return false;
         }
 
         static void Postfix(WaterContainerItem wat, Limb limb) {

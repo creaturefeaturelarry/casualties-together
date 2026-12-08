@@ -147,30 +147,9 @@ internal static class OffMain
 
 	static bool Send(NetDataWriter writer, int start, SendKind kind, DeliveryMethod delivery, knetid[] who)
 	{
-		if (writer == null || GzipIn.Count >= GzipCap)
-			return false;
-		int length = writer.Length;
-		if (start < 0 || start > length)
-			return false;
-		byte[] data = writer.Data;
-		if (data == null || data.Length < length)
-			return false;
-		var job = new GzipJob {
-			Header = new byte[start],
-			HeaderLen = start,
-			Payload = new byte[length - start],
-			PayloadLen = length - start,
-			Kind = kind,
-			Delivery = delivery,
-			Who = who,
-		};
-		if (start > 0)
-			Buffer.BlockCopy(data, 0, job.Header, 0, start);
-		if (job.PayloadLen > 0)
-			Buffer.BlockCopy(data, start, job.Payload, 0, job.PayloadLen);
-		GzipIn.Enqueue(job);
-		Wake.Set();
-		return true;
+		// Queued gzip send added multi-second lag (push/TK "replay"). Callers fall back to
+		// immediate Net.Client_Send / Server_Send*. Drain() still flushes voice/covers.
+		return false;
 	}
 
 	internal static void QueueVoice(float[] samples, int count, bool notLast)

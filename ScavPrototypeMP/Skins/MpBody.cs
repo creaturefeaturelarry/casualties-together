@@ -101,10 +101,16 @@ internal static class MpBody {
 
         _nextRefresh = Time.unscaledTime + 1f;
 
+        long t = SpriteReplacerPlugin.InputTimes.Stamp();
         Refresh();
+        SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.BodyRefresh, t);
         // species cache decides the folder before the binding runs.
+        t = SpriteReplacerPlugin.InputTimes.Stamp();
         SpriteReplacerPlugin.SyncSpeciesCache();
+        SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.BodySpecies, t);
+        t = SpriteReplacerPlugin.InputTimes.Stamp();
         ScanRemoteDefaults();
+        SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.BodyScan, t);
         if (!_needsApply) {
             return;
         }
@@ -116,7 +122,9 @@ internal static class MpBody {
         }
 
         _needsApply = false;
+        long apply = SpriteReplacerPlugin.InputTimes.Stamp();
         ApplyLocalSkin(SpriteReplacerPlugin.LoadedSprites);
+        SpriteReplacerPlugin.InputTimes.Add(SpriteReplacerPlugin.InputTimes.BodyApply, apply);
     }
 
     // limbs + FacialExpression.head must exist; otherwise Bind skins the torso and leaves a stock head.
@@ -475,29 +483,47 @@ internal static class MpBody {
         return actual == networkId;
     }
 
+    static MethodInfo _clientIdFromBody;
+    static bool _clientIdLookupFailed;
+    static readonly object[] _clientIdArg = new object[1];
+    static readonly Dictionary<Body, uint> _netCache = new Dictionary<Body, uint>();
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     internal static uint GetNetworkIdForBody(Body body) {
         if (!IsActive || body == null) {
             return 0;
         }
 
+        if (_netCache.TryGetValue(body, out uint cached) && cached != 0) {
+            return cached;
+        }
+
         try {
-            Type scavType = ResolvePlayerType();
-            if (scavType == null) {
+            if (_clientIdFromBody == null && !_clientIdLookupFailed) {
+                Type scavType = ResolvePlayerType();
+                _clientIdFromBody = scavType == null
+                    ? null
+                    : CoreMp.FindKrokMpMethod(scavType, "GetClientIdFromBody", new[] { typeof(Body) });
+                _clientIdLookupFailed = _clientIdFromBody == null;
+            }
+
+            if (_clientIdFromBody == null) {
                 return 0;
             }
 
-            MethodInfo method = CoreMp.FindKrokMpMethod(scavType, "GetClientIdFromBody",
-                new[] { typeof(Body) });
-            if (method == null) {
-                return 0;
+            _clientIdArg[0] = body;
+            object value = _clientIdFromBody.Invoke(null, _clientIdArg);
+            uint id = KnetToUInt(value);
+            if (id != 0) {
+                _netCache[body] = id;
             }
 
-            object value = method.Invoke(null, new object[] { body });
-            return KnetToUInt(value);
+            return id;
         } catch (Exception ex) {
             LogDebug("Network ID lookup failed for body: " + ex.Message);
             return 0;
+        } finally {
+            _clientIdArg[0] = null;
         }
     }
 
@@ -614,40 +640,79 @@ internal static class MpBody {
         return true;
     }
 
-    // networkClientId is NetBody.netId (GetClientIdFromBody). playerId is ScavPlayer.playerId.
-    // those are different id spaces - never cross-match pid == networkClientId or the host
-    // package paints onto a joiner when the numbers collide (LeafCider wrong-head).
-    private static Body ResolveRemoteBody(uint networkClientId, uint playerId) {
+    static int _indexFrame = -1;
+    static readonly Dictionary<uint, Body> _byNet = new Dictionary<uint, Body>();
+    static readonly Dictionary<uint, Body> _byPlayer = new Dictionary<uint, Body>();
+    static readonly List<Body> _staleNets = new List<Body>();
+
+    static void EnsureBodyIndex() {
+        int frame = Time.frameCount;
+        if (_indexFrame == frame) {
+            return;
+        }
+
+        _indexFrame = frame;
+        _byNet.Clear();
+        _byPlayer.Clear();
         if (_localBody == null) {
             Refresh();
         }
 
-        Body byNetwork = null;
-        Body byPlayer = null;
-
         try {
             Dictionary<Body, Together.ScavPlayer> map = Together.ScavPlayer.BodyToPlayerDict;
-            if (map != null) {
-                foreach (KeyValuePair<Body, Together.ScavPlayer> pair in map) {
-                    Body body = pair.Key;
-                    Together.ScavPlayer player = pair.Value;
-                    if (body == null || player == null || body == _localBody) {
-                        continue;
-                    }
+            if (map == null) {
+                return;
+            }
 
-                    uint pid = KnetToUInt(player.playerId);
-                    uint nid = GetNetworkIdForBody(body);
-                    if (networkClientId != 0 && nid == networkClientId) {
-                        byNetwork = body;
+            if (_netCache.Count > 0) {
+                _staleNets.Clear();
+                foreach (KeyValuePair<Body, uint> cached in _netCache) {
+                    if (cached.Key == null || !map.ContainsKey(cached.Key)) {
+                        _staleNets.Add(cached.Key);
                     }
+                }
 
-                    if (playerId != 0 && pid == playerId) {
-                        byPlayer = body;
-                    }
+                for (int i = 0; i < _staleNets.Count; i++) {
+                    _netCache.Remove(_staleNets[i]);
+                }
+            }
+
+            foreach (KeyValuePair<Body, Together.ScavPlayer> pair in map) {
+                Body body = pair.Key;
+                Together.ScavPlayer player = pair.Value;
+                if (body == null || player == null || body == _localBody) {
+                    continue;
+                }
+
+                uint pid = KnetToUInt(player.playerId);
+                uint nid = GetNetworkIdForBody(body);
+                if (nid != 0 && !_byNet.ContainsKey(nid)) {
+                    _byNet[nid] = body;
+                }
+
+                if (pid != 0 && !_byPlayer.ContainsKey(pid)) {
+                    _byPlayer[pid] = body;
                 }
             }
         } catch (Exception ex) {
-            LogDebug("Remote body walk failed: " + ex.Message);
+            LogDebug("Remote body index failed: " + ex.Message);
+        }
+    }
+
+    // networkClientId is NetBody.netId (GetClientIdFromBody). playerId is ScavPlayer.playerId.
+    // those are different id spaces - never cross-match pid == networkClientId or the host
+    // package paints onto a joiner when the numbers collide (LeafCider wrong-head).
+    internal static Body ResolveRemoteBody(uint networkClientId, uint playerId) {
+        EnsureBodyIndex();
+
+        Body byNetwork = null;
+        Body byPlayer = null;
+        if (networkClientId != 0) {
+            _byNet.TryGetValue(networkClientId, out byNetwork);
+        }
+
+        if (playerId != 0) {
+            _byPlayer.TryGetValue(playerId, out byPlayer);
         }
 
         if (byNetwork != null && byPlayer != null && byNetwork != byPlayer) {

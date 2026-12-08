@@ -668,6 +668,7 @@ namespace Together {
                 Together.log.warn($"[CharSelect] client recreate body id={Id} was={nb.body.charType} now={chr}");
                 Body oldBody = nb.body;
                 bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
+                Vector2 keep = nb.pos;
                 NetBody.DestroyNPC(nb);
                 nb = null;
                 if (plr != null) {
@@ -677,6 +678,7 @@ namespace Together {
                 }
                 if (nb != null) {
                     nb.syncBody = this;
+                    NetBody.RevivePlace.PlaceOnce(nb, keep);
                 }
                 if (viewing && nb != null && nb.body != null) {
                     PlayerCamera_ToggleWoundView_MultiplayerPatch.WoundView_SetTargetBody(nb.body);
@@ -718,11 +720,21 @@ namespace Together {
             }
         }
         public static void ApplyBodyTeleportPacket(NetBody nb, BodyTeleportPacket data) {
-            if (data.IsPiggyback && FriendThrow.StaleCarry(nb))
+            if (data.IsPiggyback && FriendThrow.StaleCarry(nb)) {
                 return;
+            }
             log.devevent($"BodyTeleportPacket NB {nb}", data.Position);
+            bool beforeStand = nb != null && nb.body != null && nb.body.standing;
+            bool beforePiggy = nb != null && nb.piggybacking_on != null;
 
-            if (data.RagdollTime <= 0) {
+            if (data.RagdollTime > 0) {
+                // a shove. go down before the velocity write, and ignore standing snapshots
+                // that were already in flight.
+                nb.HoldPoseForShove();
+                nb.body.shock = data.RagdollTime;
+                if (nb.body.standing)
+                    nb.body.Ragdoll();
+            } else if (!nb.ShovePoseHeld()) {
                 nb.body.ForceStand();
             }
 
@@ -734,27 +746,30 @@ namespace Together {
                 nb.body.ApplyReplicatedFacing(data.IsRight);
             }
 
+            string piggyAction = "none";
             if (data.IsPiggyback) {
                 if (NetBody.TryGetNetBodyFromId(data.Piggyback, out NetBody target_nb)) {
                     nb.StartPiggyback(target_nb, false, true);
+                    piggyAction = "start=" + target_nb;
+                } else {
+                    piggyAction = "start-miss=" + data.Piggyback;
                 }
             } else if (nb.piggybacking_on != null) {
                 FriendThrow.NoteServerReleased(nb);
                 nb.StopPiggyback();
+                piggyAction = "stop";
             } else {
                 FriendThrow.NoteServerReleased(nb);
+                piggyAction = "release-note";
             }
         }
 
         private void OnVelocityUpdate() {
             if (Util.IsWorldGenerated() && CreateCharacter()) {
-                if (!nb.IsLocal) {
-                    Vector2 newVelocity = Vector2.Lerp(nb.body.GetVelocity(), _velocity.Value, 0.7f);
-                    if (nb.body.standing) {
-                        nb.body.rb.velocity = newVelocity;
-                    } else {
-                        //nb.body.SetVelocity(newVelocity); // Done by ragdoll sync 
-                    }
+                if (!nb.IsLocal && nb.body.standing && nb.body.rb != null && !nb.ShovePoseHeld()) {
+                    // carry the sample between poses. zeroing this is what made the body sit still and then teleport.
+                    RemoteLean.Note(nb.body, _velocity.Value);
+                    nb.body.rb.velocity = _velocity.Value;
                 }
             }
         }
@@ -800,21 +815,57 @@ namespace Together {
             }
         }
 
+        // still: ignore shifts under 0.05, same gate the ragdoll limb paste uses.
+        const float PoseStillSqr = 0.05f * 0.05f;
+        float _poseWriteAt;
+        bool _poseWasFast;
+        Vector2 _poseSent;
+        bool _poseSentHave;
+        Vector2 _poseShown;
+        bool _poseShownHave;
+
         internal void WriteBodyData() {
-            Vector2 p = nb.GetPosition();
-            _position.Value = p;
-            _velocity.Value = nb.rb.velocity;
+            Vector2 liveVel = nb.rb != null ? nb.rb.velocity : Vector2.zero;
+            bool fast = ClientToServer_NetBodySyncPacket.PoseFast(nb.body.standing, nb.body.moveDir, liveVel);
+            float now = Time.unscaledTime;
+            // the first hop or step publishes now. the idle timer used to hold that sample for 100ms.
+            if (now >= _poseWriteAt || (fast && !_poseWasFast)) {
+                Vector2 p = nb.GetPosition();
+                if (fast || !_poseSentHave || (p - _poseSent).sqrMagnitude > PoseStillSqr) {
+                    _position.Value = p;
+                    _poseSent = p;
+                    _poseSentHave = true;
+                }
+                _velocity.Value = liveVel;
+                _poseWriteAt = now + (fast ? 0.035f : 0.1f);
+            }
+            _poseWasFast = fast;
 
             if (nb.IsBodyLocal()) {
                 _moveDir.Value = (SByteScalarVec2)nb.moveDir;
             }
-            _targetLookPos.Value = nb.body.targetLookPos;
-            _isRight.Value = nb.body.isRight;
-            _crouching.Value = nb.body.crouching;
-            _offHand.Value = nb.body.handSlot != 0;
-            _standing.Value = nb.body.standing;
-            _bodyScale.Value = nb.body.transform.localScale;
-            _bodyRot.Value = nb.body.transform.eulerAngles.z;
+            // look lives on BasePlayer.LookPos. this was a second raw copy of the same cursor.
+            bool faceRight = nb.body.isRight;
+            if (_isRight.Value != faceRight)
+                _isRight.Value = faceRight;
+            bool crouch = nb.body.crouching;
+            if (_crouching.Value != crouch)
+                _crouching.Value = crouch;
+            bool offHand = nb.body.handSlot != 0;
+            if (_offHand.Value != offHand)
+                _offHand.Value = offHand;
+            bool standing = nb.body.standing;
+            if (_standing.Value != standing)
+                _standing.Value = standing;
+            Vector2 scale = nb.body.transform.localScale;
+            float sx = Mathf.Round(scale.x * 100f) * 0.01f;
+            float sy = Mathf.Round(scale.y * 100f) * 0.01f;
+            Vector2 sentScale = _bodyScale.Value;
+            if (sx != sentScale.x || sy != sentScale.y)
+                _bodyScale.Value = new Vector2(sx, sy);
+            float rot = nb.body.transform.eulerAngles.z;
+            if (Mathf.Abs(Mathf.DeltaAngle(_bodyRot.Value, rot)) >= 1f)
+                _bodyRot.Value = rot;
             _moveHeld.Value = MoveTool.Dragging(nb.body);
             // ragdoll syncgroup is handled in Player.SlowButFastUpdate
             // a carry still has the pose from the ground. writing it here is what gets pasted back over the hang.
@@ -838,15 +889,16 @@ namespace Together {
             Body body = nb.body;
             if (body == null)
                 return;
+            if (nb.IsBodyLocal()) {
+            }
             // far remote players only keep the root the shift arrow reads.
-            Vector2 at = _standing.Value ? _position.InterpolatedValue : _position.Value;
+            Vector2 at = _position.Value;
             if (FarBody.Hold(nb, at))
                 return;
 
             // facing comes from the flag. pinning the look onto the body line, then letting
             // SwitchDir read it, flipped a sit or lay clip every time the cursor sat behind the model.
             bool faceRight = _isRight.Value;
-            body.targetLookPos = _targetLookPos.Value;
             body.moveDir = (Vector2)_moveDir.Value;
             body.crouching = _crouching.Value;
             body.handSlot = _offHand.Value ? 1 : 0;
@@ -867,10 +919,24 @@ namespace Together {
                 }
 
                 if (Net.IsServer || SharedMain.PositionIsInSimulatedChunk(nb.position)) {
-                    if (nb.body.standing) {
-                        Vector2 interp = _position.InterpolatedValue;
-                        nb.SetBodyPosition(interp);
-                        EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, interp);
+                    // the shove already ragdolled them. this snapshot was built while they were still standing.
+                    bool holdShove = nb.ShovePoseHeld() && _standing.Value;
+                    if (holdShove) {
+                    } else if (nb.body.standing) {
+                        // host simulates. viewers get one pose: place when the sample moves, and
+                        // keep the packet velocity so gravity does not stack between samples.
+                        if (!Net.IsServer) {
+                            Vector2 sample = _position.Value;
+                            Vector2 vel = _velocity.Value;
+                            if (!_poseShownHave || (_poseShown - sample).sqrMagnitude > 0.000001f) {
+                                nb.SetBodyPosition(sample);
+                                _poseShown = sample;
+                                _poseShownHave = true;
+                            }
+                            if (body.rb != null)
+                                body.rb.velocity = vel;
+                            EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, sample);
+                        }
                         body.ApplyReplicatedFacing(faceRight);
                     } else {
                         if (!KM.DistanceCheck(body.transform.position, _position.Value, 10)) {
@@ -891,7 +957,7 @@ namespace Together {
                         }
                     }
 
-                    {
+                    if (!holdShove) {
                         if (_standing.Value) {
                             body.shock = 0; // ensure that he will not get ragdolled later imidietly
                         } else {
@@ -924,7 +990,7 @@ namespace Together {
 
             // the ground-pose snapshot would paste the knocked-down shape back over the local hang.
             // the host already simulates this body. pasting it again is what makes a nearby client stall.
-            readingRagdollData = !Net.IsServer && IsSyncGroupEnabled(SyncGroup.SyncGroup3) && !nb.body.standing && !nb.IsPiggybacking();
+            readingRagdollData = !nb.ShovePoseHeld() && !Net.IsServer && IsSyncGroupEnabled(SyncGroup.SyncGroup3) && !nb.body.standing && !nb.IsPiggybacking();
             if (readingRagdollData) {
                 // root stays dynamic otherwise and drags the posed limbs around between pastes.
                 Rigidbody2D rootRb = body.rb;
@@ -1051,7 +1117,7 @@ namespace Together {
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.AlwaysRollback)]
         public SyncVar<Vector2_4byte_512> _position;
         [SyncVarFlags(SyncFlags.Interpolated)]
-        public SyncVar<FloatAngle> _rotation;
+        public SyncVar<ByteAngle> _rotation;
 
         public SyncVar<Vector2_4byte_200> _velocity;
 
@@ -1927,9 +1993,8 @@ namespace Together {
                 if (pos != _position.Value) {
                     return true;
                 }
-                FloatAngle rot = go.transform.rotation.eulerAngles.z;
-                rot.Normalize();
-                if (!rot.Equals(_rotation.Value)) {
+                ByteAngle rot = go.transform.rotation.eulerAngles.z;
+                if (rot.Step != _rotation.Value.Step) {
                     return true;
                 }
                 Vector2 scale = go.transform.localScale;
@@ -2013,10 +2078,8 @@ namespace Together {
                     {
                         _position.Value = go.transform.position;
 
-                        FloatAngle newRot = go.transform.rotation.eulerAngles.z;
-                        newRot.Normalize();
-                        newRot.Degrees = Mathf.Round(newRot.Degrees);
-                        bool rotWrote = _rotation.Value.Degrees != newRot.Degrees;
+                        ByteAngle newRot = go.transform.rotation.eulerAngles.z;
+                        bool rotWrote = _rotation.Value.Step != newRot.Step;
                         _rotation.Value = newRot;
                         SyncStep.Rot(rotWrote);
 
@@ -2033,6 +2096,7 @@ namespace Together {
                     _velocity.Value = rb.velocity;
                     angvel = rb.angularVelocity;
                     rb_dynamic.Value = rb.bodyType == RigidbodyType2D.Dynamic;
+                    SimTrace.NoteSend(this, rb);
 
                     itemLock.Value = _lockLive && _lock != null;
                 }
@@ -2568,6 +2632,7 @@ namespace Together {
             // wipes the fall down to a single gravity tick. the player standing there keeps the local one.
             if (LocalOwnsLoose(isRigid, rb)) {
                 HostPhysProbe.NoteClient(this, currentPos, currentPos, rb, true, false);
+                SimTrace.NoteApply(this, rb, currentPos, currentPos, "own", false);
                 return;
             }
             // the host copy is outside the window, so it is not simulating. the mesh in frame stays dynamic.
@@ -2576,6 +2641,7 @@ namespace Together {
                     rb.bodyType = RigidbodyType2D.Dynamic;
                 if (!rb.simulated)
                     rb.simulated = true;
+                SimTrace.NoteApply(this, rb, currentPos, currentPos, "left", false);
                 return;
             }
 
@@ -2672,6 +2738,7 @@ namespace Together {
             }
 
             HostPhysProbe.NoteClient(this, currentPos, pos, rb, false, pasted);
+            SimTrace.NoteApply(this, rb, currentPos, pos, pasted ? "vel" : "pos", pasted);
             if (_item != null && (_item.id == "flashlight" || _item.id == "emergencylight")
                 && (_item.condition <= 0.05f || (_item.battery != null && !_item.battery.hasCharge))) {
                 FindTheBugReports.NoteFlash(_item, "sync-apply");
@@ -3349,6 +3416,9 @@ namespace Together {
                 Move = (SByteScalarVec2)nb.body.moveDir;
             }
             LookPos = Util.GetCursorWorldPos(); // on server limit it to 50x30 from the body
+            // wound view aims at the patient. the cursor is on the panel, not the world.
+            if (Util.IsInWoundView() && WoundView.view != null && WoundView.view.body != null && !WoundView.view.body.IsBodyLocal())
+                LookPos = WoundView.view.body.transform.position;
 
             CameraPos = ((Vector2)Camera.main.transform.position);
 
@@ -3450,9 +3520,7 @@ namespace Together {
 
         public void SetInput(BasePlayer plr) {
             plr.Move.Value = Move;
-            plr.LookPos.Value = LookPos;
-            plr.CameraPos.Value = CameraPos;
-            plr.CursorPos.Value = CursorPos;
+            plr.SetAim(LookPos, CameraPos, CursorPos);
             plr.IsInPauseMenu.Value = IsInPauseMenu;
             plr.IsInConsole.Value = IsInConsole;
             plr.IsWindowFocused.Value = IsWindowFocused;
@@ -3566,7 +3634,22 @@ namespace Together {
             player.IsInInventory = IsInInventory.Value;
             player.WoundviewTargetNetBodyId = WoundviewTargetNetBodyId.Value;
             player.DragItemId = DragItemId.Value;
+            if (player.body != null && !player.body.IsBodyLocal())
+                player.body.targetLookPos = Net.IsServer ? LookPos.Value : LookPos.InterpolatedValue;
 
+        }
+
+        // camera and cursor can stay at 10 Hz. look is what guns and flashlights follow, so it updates with each input.
+        float _aimSendAt;
+
+        internal void SetAim(Vector2 look, Vector2_4byte_512 camera, ShortScalarVec2 cursor) {
+            LookPos.Value = look;
+            float now = Time.unscaledTime;
+            if (now < _aimSendAt)
+                return;
+            _aimSendAt = now + 0.1f;
+            CameraPos.Value = camera;
+            CursorPos.Value = cursor;
         }
 
 

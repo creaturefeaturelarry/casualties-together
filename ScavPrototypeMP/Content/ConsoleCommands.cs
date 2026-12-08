@@ -325,14 +325,21 @@ public class Con : CasualtiesTogetherSingleton {
 
     static bool _healReceiver;
 
-    static void HealBody(Body body) {
+    static void HealBody(Body body, bool ignoreDismembered = false) {
         if (body == null) {
             return;
         }
-        body.ResetHealth();
+        body.ResetHealth(regrow: !ignoreDismembered);
         if (Net.IsServer && body.TryGetNetBody(out NetBody nb)) {
             MedicalSync.ForceHealth(nb);
         }
+    }
+
+    static bool HealIgnoreToken(string s) {
+        if (string.IsNullOrEmpty(s))
+            return false;
+        s = s.ToLowerInvariant();
+        return s == "true" || s == "false" || s == "0" || s == "1";
     }
 
     static void OnClientHeal(ScavPlayer plr, LiteNetLib.Utils.NetDataReader reader) {
@@ -342,7 +349,10 @@ public class Con : CasualtiesTogetherSingleton {
         if (!CanCheat()) {
             return;
         }
-        HealBody(plr.body);
+        bool ignoreDismembered = false;
+        if (reader != null && reader.AvailableBytes > 0)
+            ignoreDismembered = reader.GetBool();
+        HealBody(plr.body, ignoreDismembered);
     }
     public static void ConFailIfNetworkIsRunningAndIsServer() {
         if (Net.IsRunning && Net.IsServer) {
@@ -956,18 +966,31 @@ public class Con : CasualtiesTogetherSingleton {
 
                 con.CheckForWorld();
 
+                // selector, then the old ignore flag. omitted flag reattaches limbs.
+                bool ignoreDismembered = false;
+                bool hasSelector = false;
+                string plrname = null;
+                if (args.Length == 2 && HealIgnoreToken(args[1])) {
+                    ignoreDismembered = con.ParseBool(args[1]);
+                } else if (args.Length > 1) {
+                    hasSelector = true;
+                    plrname = args[1];
+                    if (args.Length > 2)
+                        ignoreDismembered = con.ParseBool(args[2]);
+                }
+
                 // a client heal used to rewrite only their copy. the next host snapshot put it back.
-                if (Net.IsRunning && Net.IsClient && args.Length <= 1) {
+                if (Net.IsRunning && Net.IsClient && !hasSelector) {
                     LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("together.heal");
+                    writer.Put(ignoreDismembered);
                     Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
                     con.LogToConsole("Healed the player.");
                     return;
                 }
 
-                if (args.Length > 1 && Net.IsRunning) {
+                if (hasSelector && Net.IsRunning) {
                     ConFailIfNetworkIsRunningAndIsClient();
 
-                    var plrname = args[1];
                     var everyone = plrname == "@a";
 
                     var result = PerformActionOnPlayersByName(plrname, (ScavPlayer plr) => {
@@ -976,7 +999,7 @@ public class Con : CasualtiesTogetherSingleton {
                             con.LogToConsole($"ERROR: Heal: {plr.playerName} has no body.");
                             return;
                         }
-                        HealBody(plr.body);
+                        HealBody(plr.body, ignoreDismembered);
 
                         if (!everyone) {
                             con.LogToConsole("Healed: " + plr.playerName);
@@ -997,12 +1020,16 @@ public class Con : CasualtiesTogetherSingleton {
                         con.LogToConsole("ERROR: Heal: no local body.");
                         return;
                     }
-                    HealBody(PlayerCamera.main.body);
+                    HealBody(PlayerCamera.main.body, ignoreDismembered);
                     con.LogToConsole("Healed the player.");
                 }
 
             };
-            heal.argDescription = heal.argDescription.AddToArray(("player", "optional, name of a player to heal"));
+            heal.argDescription = new (string shortDesc, string longDesc)[] {
+                ("player", "optional, who to heal. defaults to you"),
+                ("bool ignoreDismember", "optional. true leaves limbs off. default reattaches them"),
+            };
+            heal.GetArgAutofill()[1] = new List<string> { "true", "false" };
 
 
 

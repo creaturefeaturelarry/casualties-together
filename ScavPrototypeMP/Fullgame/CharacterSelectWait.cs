@@ -661,6 +661,7 @@ public static class CharacterSelectWait {
             return;
         }
         EnsureUiHooks(prs);
+        MpGamemodesMenu.ApplyHostGate(prs);
 
         // clients can never back out.
         if (Net.IsClient && Waiting) {

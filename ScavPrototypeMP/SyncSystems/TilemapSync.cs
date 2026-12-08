@@ -198,6 +198,13 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
         float, // distance
         Vector2UInt8 // syncchunk coordinate
     )> server_chunksync_queue = new();
+    // a client reports the same mismatch every second until the resend lands.
+    // queueing it again fills the pace lane and holds shoves behind tile data.
+    const double ChunkResendCooldown = 2.0;
+    static readonly Dictionary<long, double> chunkResendAt = new Dictionary<long, double>();
+    static long ChunkKey(knetid plrId, Vector2UInt8 chunk) {
+        return ((long)plrId << 16) | (uint)((chunk.x << 8) | chunk.y);
+    }
 
     void Awake() {
         singleton = this;
@@ -335,6 +342,7 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
         writer.PutBytesWithLength(outputstream.ToArray());
 
         Net.Server_SendToClients(reliable ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable, writer, plr.playerId);
+        chunkResendAt[ChunkKey(plr.playerId, syncchunk_coordinate)] = Time.realtimeSinceStartupAsDouble;
 
         // WRITER END;
 
@@ -732,6 +740,7 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
             return;
         }
         if (server_chunksync_queue.Count > 200) {
+            NetTrace.Chunk(0, 0, 0, 1, server_chunksync_queue.Count);
             return; // Queue too long
         }
 
@@ -755,6 +764,25 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
 
 
         var plrpos_blockspace = WorldGeneration.world.WorldToBlockPos(plr.pos);
+        int mismatch = 0;
+        int queued = 0;
+        int cooled = 0;
+        int dropped = 0;
+        if (chunkResendAt.Count > 512) {
+            double cutoff = Time.realtimeSinceStartupAsDouble - 3.0;
+            List<long> stale = null;
+            foreach (KeyValuePair<long, double> item in chunkResendAt) {
+                if (item.Value >= cutoff)
+                    continue;
+                if (stale == null)
+                    stale = new List<long>();
+                stale.Add(item.Key);
+            }
+            if (stale != null) {
+                for (int i = 0; i < stale.Count; i++)
+                    chunkResendAt.Remove(stale[i]);
+            }
+        }
 
         for (int y = 0; y < SYNCREGION_SIZE; y++) {
             for (int x = 0; x < SYNCREGION_SIZE; x++) {
@@ -779,23 +807,35 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
 
 
                 if (hash != my_hash) {
-                    // ok,  now the client says that the chunk is a little bit different than what we see on server
-                    // queue this shit then
+                    // the client tiles do not match. queue a resend unless one just went out.
+                    mismatch++;
+                    var chunkPos = new Vector2UInt8(cornerPos.x + x, cornerPos.y + y);
+                    long key = ChunkKey(plr.playerId, chunkPos);
+                    if (chunkResendAt.TryGetValue(key, out double sentAt)
+                        && Time.realtimeSinceStartupAsDouble - sentAt < ChunkResendCooldown) {
+                        cooled++;
+                        continue;
+                    }
 
                     var blockposvec2 = new Vector2(blockposX, blockposY);
                     var dist = KM.DistanceSqr(blockposvec2, plrpos_blockspace);
-                    var chunkPos = new Vector2UInt8(cornerPos.x + x, cornerPos.y + y);
 
-                    Server_QueueChunkToSync(plr.playerId, dist, chunkPos);
-
-                    if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(WorldGeneration.world.BlockToWorldPos(new Vector2Int(blockposX, blockposY)), $"S: {plr} doesn't know about this chunk  {cornersyncchunk_x},{cornersyncchunk_y}");
+                    if (Server_QueueChunkToSync(plr.playerId, dist, chunkPos)) {
+                        queued++;
+                        if (DebugHelp._DEV_VISUALISE_NET_EVENTS)
+                            DebugHelp.OnNetEvent(WorldGeneration.world.BlockToWorldPos(new Vector2Int(blockposX, blockposY)), $"S: {plr} chunk {chunkPos.x},{chunkPos.y}");
+                    } else {
+                        dropped++;
+                    }
 
                 }
             }
         }
+        if (mismatch > 0)
+            NetTrace.Chunk(mismatch, queued, cooled, dropped, server_chunksync_queue.Count);
 
     }
-    static void Server_QueueChunkToSync(knetid plrId, float dist, Vector2UInt8 chunkPos) {
+    static bool Server_QueueChunkToSync(knetid plrId, float dist, Vector2UInt8 chunkPos) {
 
         var tupl = (
             plrId,
@@ -811,13 +851,15 @@ public class WorldChunkSync : CasualtiesTogetherSingleton {
                     continue;
                 } else {
                     server_chunksync_queue.Insert(i, tupl);
-                    return;
+                    return true;
                 }
             }
             if (i < 100) { // Limit the queue to 100
                 server_chunksync_queue.Add(tupl);
+                return true;
             }
         }
+        return false;
     }
 
 

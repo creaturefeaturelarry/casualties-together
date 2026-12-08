@@ -248,7 +248,7 @@ public static class CharacterSpawn {
         Body oldBody = plr.body;
         bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
         SyncBody live = plr.netBody != null ? plr.netBody.syncBody : sb;
-        Vector2 pos = oldBody.transform.position;
+        Vector2 pos = plr.netBody != null ? plr.netBody.pos : (Vector2)oldBody.transform.position;
         NetBody old = plr.netBody;
         Together.log.warn($"[Species] rebuild \"{plr.playerName}\" {oldBody.charType}->{want}");
         GameObject parked = ParkGear(oldBody);
@@ -258,6 +258,7 @@ public static class CharacterSpawn {
             DestroyMeshKeepPlayer(old);
         }
         NetBody.CreateNewPlayerCharacter(plr, live);
+        NetBody.RevivePlace.PlaceOnce(plr.netBody, pos);
         if (plr.netBody != null) {
             plr.netBody.SetBodyPosition(pos);
             if (plr.body != null) {
@@ -297,6 +298,8 @@ public static class CharacterSpawn {
             return;
         }
         want = ClampChar(want);
+        Body oldBody = plr.body;
+        bool viewing = WoundView.view != null && WoundView.view.body == oldBody;
         SyncBody sb = plr.netBody != null ? plr.netBody.syncBody : null;
         Vector2 pos = plr.body.transform.position;
         NetBody old = plr.netBody;
@@ -316,6 +319,7 @@ public static class CharacterSpawn {
             ForceDestroyNetBodyMesh(old);
         }
         NetBody.CreateNewPlayerCharacter(plr, sb);
+        NetBody.RevivePlace.Hold(plr, pos);
         if (plr.netBody != null) {
             plr.netBody.SetBodyPosition(pos);
             ApplySelectedToSyncBody(plr.netBody.syncBody ?? sb, plr);
@@ -326,6 +330,9 @@ public static class CharacterSpawn {
                     TalkerSpeciesFont.Apply(plr.body.talker);
                 }
             }
+        }
+        if (viewing && plr.body != null) {
+            PlayerCamera_ToggleWoundView_MultiplayerPatch.WoundView_SetTargetBody(plr.body);
         }
     }
 
@@ -370,6 +377,7 @@ public static class CharacterSpawn {
             ForceDestroyNetBodyMesh(old);
         }
         NetBody.CreateNewPlayerCharacter(plr, sb);
+        NetBody.RevivePlace.PlaceOnce(plr.netBody, pos);
         if (plr.ServerPlayerState != null)
             plr.ServerPlayerState.loaded_save = wasLoaded;
         if (plr.netBody != null) {

@@ -5,6 +5,8 @@ using UnityEngine.UI;
 
 internal static class WoundViewIntegration {
     private static readonly Dictionary<int, Sprite> Originals = new Dictionary<int, Sprite>();
+    // stock sprite name, kept after a skin sprite on this image is destroyed
+    private static readonly Dictionary<int, string> StockNames = new Dictionary<int, string>();
     // vanilla slot size, taken while the stock sprite is still on the image
     private static readonly Dictionary<int, Vector2> StockSizes = new Dictionary<int, Vector2>();
     private static readonly List<WoundView> Live = new List<WoundView>(4);
@@ -19,6 +21,7 @@ internal static class WoundViewIntegration {
         HashSet<int> live = StaleIds.LiveIds<Image>();
         live.UnionWith(StaleIds.LiveIds<SpriteRenderer>());
         StaleIds.RemoveMissing(Originals, live);
+        StaleIds.RemoveMissing(StockNames, live);
         StaleIds.RemoveMissing(StockSizes, live);
         _prunePendingAt = Math.Max(StaleIds.FirstThreshold, Originals.Count * 2);
     }
@@ -63,7 +66,101 @@ internal static class WoundViewIntegration {
 
         int id = image.GetInstanceID();
         Originals[id] = image.sprite;
+        StockNames[id] = image.sprite.name;
         StockSizes[id] = image.rectTransform.sizeDelta;
+    }
+
+    // a package dispose used to destroy the sprite still sitting on the panel and leave a blank limb.
+    internal static void ReleaseOwned(IReadOnlyDictionary<string, Sprite> sprites) {
+        if (sprites == null || sprites.Count == 0) {
+            return;
+        }
+
+        HashSet<Sprite> owned = new HashSet<Sprite>();
+        foreach (Sprite sprite in sprites.Values) {
+            if (sprite != null) {
+                owned.Add(sprite);
+            }
+        }
+
+        if (owned.Count == 0) {
+            return;
+        }
+
+        Visit(view => RestoreOwned(view, owned));
+    }
+
+    private static void RestoreOwned(WoundView view, HashSet<Sprite> owned) {
+        if (view == null) {
+            return;
+        }
+
+        foreach (Image image in view.GetComponentsInChildren<Image>(true)) {
+            if (image == null || image.sprite == null || !owned.Contains(image.sprite)) {
+                continue;
+            }
+
+            PutStock(image, image.GetInstanceID());
+        }
+
+        foreach (SpriteRenderer renderer in view.GetComponentsInChildren<SpriteRenderer>(true)) {
+            if (renderer == null || renderer.sprite == null || !owned.Contains(renderer.sprite)) {
+                continue;
+            }
+
+            int id = renderer.GetInstanceID();
+            Sprite stock = StockSprite(id, null);
+            if (stock != null && !owned.Contains(stock)) {
+                renderer.sprite = stock;
+            }
+        }
+    }
+
+    private static void PutStock(Image image, int id) {
+        Sprite stock = StockSprite(id, null);
+        if (stock == null) {
+            return;
+        }
+
+        image.sprite = stock;
+        if (StockSizes.TryGetValue(id, out Vector2 size)) {
+            image.rectTransform.sizeDelta = size;
+        }
+    }
+
+    // skin pngs are created at 8 pixels per unit. the prefab wound art is not.
+    private static bool IsLoadedArt(Sprite sprite) {
+        return sprite != null && sprite.pixelsPerUnit > 0f && sprite.pixelsPerUnit <= 12f;
+    }
+
+    private static Sprite StockSprite(int id, Sprite current) {
+        if (Originals.TryGetValue(id, out Sprite saved) && saved != null && !IsLoadedArt(saved)) {
+            return saved;
+        }
+
+        string name = null;
+        if (current != null) {
+            name = current.name;
+        } else if (!StockNames.TryGetValue(id, out name)) {
+            name = null;
+        }
+
+        if (!string.IsNullOrEmpty(name) && DefaultSpriteExport.TryGetStock(name, out Sprite stock) && stock != null) {
+            return stock;
+        }
+
+        return saved != null ? saved : null;
+    }
+
+    private static void KeepStock(int id, Sprite stock) {
+        if (stock == null) {
+            return;
+        }
+
+        Originals[id] = stock;
+        if (!string.IsNullOrEmpty(stock.name)) {
+            StockNames[id] = stock.name;
+        }
     }
 
     // Replacement art loads at 8 pixels per unit, so scale the native size by the ratio to the stock sprite.
@@ -84,20 +181,25 @@ internal static class WoundViewIntegration {
         HashSet<string> colored = ColoredForView(view);
         HashSet<string> replaced = new HashSet<string>();
         foreach (Image image in view.GetComponentsInChildren<Image>(true)) {
-            if (image == null || image.sprite == null) {
+            if (image == null) {
                 continue;
             }
 
             int id = image.GetInstanceID();
             Sprite current = image.sprite;
             bool missing = current == null;
-            Sprite original;
-            if (!Originals.TryGetValue(id, out original) || original == null) {
-                if (missing) {
+            Sprite original = StockSprite(id, current);
+            if (original == null) {
+                if (missing || current == null) {
                     continue;
                 }
                 original = current;
-                Originals[id] = original;
+            }
+            KeepStock(id, IsLoadedArt(original) ? StockSprite(id, original) ?? original : original);
+            original = Originals.TryGetValue(id, out Sprite kept) && kept != null ? kept : original;
+            if (missing) {
+                current = original;
+                image.sprite = original;
             }
             // only sample the box while stock art is showing. a custom sprite's size is the one we just wrote.
             if (!missing && current == original) {
@@ -127,19 +229,25 @@ internal static class WoundViewIntegration {
         }
 
         foreach (SpriteRenderer renderer in view.GetComponentsInChildren<SpriteRenderer>(true)) {
-            if (renderer == null || renderer.sprite == null) {
+            if (renderer == null) {
                 continue;
             }
 
+            int rendererId = renderer.GetInstanceID();
             Sprite current = renderer.sprite;
             bool missing = current == null;
-            Sprite original;
-            if (!Originals.TryGetValue(renderer.GetInstanceID(), out original) || original == null) {
-                if (missing) {
+            Sprite original = StockSprite(rendererId, current);
+            if (original == null) {
+                if (missing || current == null) {
                     continue;
                 }
                 original = current;
-                Originals[renderer.GetInstanceID()] = original;
+            }
+            KeepStock(rendererId, IsLoadedArt(original) ? StockSprite(rendererId, original) ?? original : original);
+            original = Originals.TryGetValue(rendererId, out Sprite kept) && kept != null ? kept : original;
+            if (missing) {
+                current = original;
+                renderer.sprite = original;
             }
             DefaultSpriteExport.Capture(original);
 

@@ -1866,6 +1866,7 @@ public static class BuildingEntity_Update_MultiplayerPatch {
         if (world == null || !world.worldExists || Time.timeScale > 5f) {
             if (rb.bodyType != RigidbodyType2D.Static)
                 rb.bodyType = RigidbodyType2D.Static;
+            SimTrace.Body(go, rb, "hold", false);
             return false;
         }
         // a static body keeps the position from when it froze. the sprite can already be in the window.
@@ -1879,10 +1880,12 @@ public static class BuildingEntity_Update_MultiplayerPatch {
                 rb.bodyType = RigidbodyType2D.Dynamic;
             if (!rb.simulated)
                 rb.simulated = true;
+            SimTrace.Body(go, rb, "in", true);
             return true;
         }
         if (rb.bodyType != RigidbodyType2D.Static)
             rb.bodyType = RigidbodyType2D.Static;
+        SimTrace.Body(go, rb, "out", true);
         return true;
     }
 
@@ -1986,8 +1989,41 @@ public static class BuildingEntity_CheckDamage_MultiplayerPatch {
         return true;
     }
 
+    // stock arms didDestroyRoutine then can NRE on PlayerCamera.main.body (AnimalDeath / loot range)
+    // before Destroy. without this the building stays alive and host HP free-falls on every hit.
+    static System.Exception Finalizer(BuildingEntity __instance, System.Exception __exception) {
+        if (!Net.IsRunning || Net.IsClient || __instance == null)
+            return __exception;
+        if (__instance.GetHealth() >= 0.5f || __instance.indestructible)
+            return __exception;
+        if (__instance.gameObject != null)
+            UnityEngine.Object.Destroy(__instance.gameObject);
+        return null;
+    }
+
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
         return FullgameBodyOptimizeSkipPatch.Rewrite(instructions);
+    }
+}
+
+// stock AnimalDeath XP reads PlayerCamera.main.body with no null check.
+[HarmonyPatch(typeof(SpiderHandler), nameof(SpiderHandler.AnimalDeath))]
+static class SpiderHandler_AnimalDeath_NullBody_MultiplayerPatch {
+    static AccessTools.FieldRef<SpiderHandler, float> _maxHealth;
+
+    static bool Prefix(SpiderHandler __instance) {
+        if (!Net.IsRunning || __instance == null)
+            return true;
+        Sound.Play("gore", __instance.transform.position);
+        if (__instance.doDeathExplode)
+            UnityEngine.Object.Instantiate(Resources.Load("BloodExplosion"), __instance.transform.position, Quaternion.identity);
+        Body local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+        if (local != null && Vector2.Distance(__instance.transform.position, local.transform.position) < 32f) {
+            if (_maxHealth == null)
+                _maxHealth = AccessTools.FieldRefAccess<SpiderHandler, float>("maxHealth");
+            local.skills.AddExp(1, _maxHealth(__instance) / 100f);
+        }
+        return false;
     }
 }
 #endif
@@ -2285,16 +2321,93 @@ static class Climbable_GetClosest_ActiveOnly {
     }
 }
 
+// host picks the elder's player. each time it commits a new move, a circle the size of
+// that move is checked for a closer player. last person it bit is harder to peel back onto.
+static class ElderAim {
+    static readonly Collider2D[] Hits = new Collider2D[48];
+    static readonly Dictionary<int, knetid> LastBite = new Dictionary<int, knetid>();
+    static int Mask = int.MinValue;
+
+    public static void NoteBite(SpiderHandler spider, Limb limb) {
+        if (spider == null || limb == null || limb.body == null)
+            return;
+        if (spider.GetComponent<ElderThornbackBehaviour>() == null)
+            return;
+        if (!limb.TryGetNetBody(out NetBody nb) || !nb.IsPlayer)
+            return;
+        LastBite[spider.GetInstanceID()] = nb.netId;
+    }
+
+    public static void Forget(SpiderHandler spider) {
+        if (spider != null)
+            LastBite.Remove(spider.GetInstanceID());
+    }
+
+    public static void AfterDecision(SpiderHandler spider, float moveBefore) {
+        if (spider == null || spider.GetComponent<ElderThornbackBehaviour>() == null)
+            return;
+        if (Net.IsRunning && !Net.IsServer)
+            return;
+        // stock refills moveTime only on the step it chooses a new point.
+        if (moveBefore > Time.deltaTime || spider.moveTime <= moveBefore)
+            return;
+        Vector2 origin = spider.transform.position;
+        float radius = Vector2.Distance(origin, spider.target);
+        if (radius < 0.25f)
+            return;
+        if (Mask == int.MinValue)
+            Mask = LayerMask.GetMask("Body", "Limb");
+        int n = Physics2D.OverlapCircleNonAlloc(origin, radius, Hits, Mask);
+        NetBody best = null;
+        float bestSqr = radius * radius;
+        for (int i = 0; i < n; i++) {
+            Collider2D hit = Hits[i];
+            Hits[i] = null;
+            if (hit == null)
+                continue;
+            Limb limb = hit.GetComponent<Limb>();
+            Body body = limb != null ? limb.body : hit.GetComponent<Body>();
+            if (body == null || !body.alive)
+                continue;
+            if (!body.TryGetNetBody(out NetBody nb) || !nb.IsPlayer)
+                continue;
+            float sqr = ((Vector2)body.transform.position - origin).sqrMagnitude;
+            if (sqr < bestSqr) {
+                bestSqr = sqr;
+                best = nb;
+            }
+        }
+        if (best == null)
+            return;
+        bool recent = LastBite.TryGetValue(spider.GetInstanceID(), out knetid bitten) && bitten.Equals(best.netId);
+        float chance = recent ? 0.25f : 0.75f;
+        if (UnityEngine.Random.value < chance)
+            spider.target = best.body.transform.position;
+    }
+}
+
 [HarmonyPatch(typeof(SpiderHandler), "Update")]
 static class SpiderHandler_Update_ClientOff {
     static readonly Dictionary<int, float> _threatAt = new Dictionary<int, float>();
 
+    static float _moveBefore;
+
     static bool Prefix(SpiderHandler __instance) {
+        _moveBefore = __instance != null ? __instance.moveTime : 0f;
         if (!Net.IsRunning || Net.IsServer) {
             return true;
         }
-        if (__instance is SpiderHandlerTBE || __instance.GetComponent<ElderThornbackBehaviour>() != null) {
+        // young thornbacks still pick a target on each machine. the elder's target is the host's.
+        if (__instance is SpiderHandlerTBE) {
             return true;
+        }
+        if (__instance.GetComponent<ElderThornbackBehaviour>() != null) {
+            __instance.biteCooldown -= Time.deltaTime;
+            __instance.stunTime = Mathf.Max(__instance.stunTime - Time.deltaTime, 0f);
+            StepLegs(__instance);
+            if (__instance.TryGetComponent(out SyncInfoGameObjectTracker tracker) && tracker.syncInfo != null)
+                __instance.target = tracker.syncInfo.spider_target.Value;
+            return false;
         }
         // the rest of Update is the legs and the aggro. the cooldown still has to run
         // or OnCollisionStay and the overlap bite both fire on every touch.
@@ -2323,6 +2436,10 @@ static class SpiderHandler_Update_ClientOff {
             return;
         _threatAt[id] = now + UnityEngine.Random.Range(1.2f, 2.4f);
         Sound.Play(spider.attackSounds.PickRandom(), spider.transform.position);
+    }
+
+    static void Postfix(SpiderHandler __instance) {
+        ElderAim.AfterDecision(__instance, _moveBefore);
     }
 
     static void StepLegs(SpiderHandler spider) {
@@ -2365,6 +2482,7 @@ static class SpiderHandler_PlayThreatMusic_MultiplayerPatch {
 [HarmonyPatch(typeof(SpiderHandler), nameof(SpiderHandler.CheckForLimbDamage))]
 public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
     static bool Prefix(SpiderHandler __instance, ref Collision2D collision) {
+        _stockRan = false;
         if (NetObjectRegistry.TryGetSyncInfo(__instance.gameObject, out var si)) {
 
             Limb limb = Body.LimbFromObject(collision.gameObject, __instance.transform.position);
@@ -2373,21 +2491,18 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
                     if (pb.body.conscious) {// if theyre unconscious, server will handle the damage
                         return false;
                     }
-                } else {
-                    if (Net.IsClient && pb.body.conscious && __instance.TryGetComponent<SyncInfoGameObjectTracker>(out var tracker)) { // client must tell the server if theyve been hit
-                        //OG: SpiderHandler.CheckForLimbDamage V5t4 
-                        if ((Vector2.Dot(((Vector2)collision.transform.position - collision.GetContact(0).point).normalized, __instance.transform.up) > __instance.minVectorDotToBite)) {
-
-                            if (log.verbose) Plugin.log.LogInfo($"DEV: SpiderJustBitMe {si} ");
-
-                            // so its guranteed that the body gets hit, tell the server about it
-                            Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_SpiderJustBitMeFuck, tracker.syncId, Util.GetLimbIndex(limb), false);
-
-                            pb.SetNetHealthSyncIgnoreTime();
-
-                            // and allow it to go through to bite his ass
-                        }
+                } else if (Net.IsClient && pb.body.conscious && __instance.TryGetComponent<SyncInfoGameObjectTracker>(out var tracker)) {
+                    // report the touch. the bite, and its sound, wait until the host agrees.
+                    if (__instance.biteCooldown <= 0f && __instance.stunTime <= 0f
+                        && Vector2.Dot(((Vector2)collision.transform.position - collision.GetContact(0).point).normalized, __instance.transform.up) > __instance.minVectorDotToBite) {
+                        if (log.verbose) Plugin.log.LogInfo($"DEV: SpiderJustBitMe {si} ");
+                        Multiplayer.Client_SendSimpleMessageToServer((byte)NetmsgId.SERVER_SpiderJustBitMeFuck, tracker.syncId, Util.GetLimbIndex(limb), false);
+                        float cool = __instance.biteCoolToSet;
+                        if (cool <= 0f)
+                            cool = 5f;
+                        __instance.biteCooldown = cool;
                     }
+                    return false;
                 }
 
                 pb.RollDamageRandom();
@@ -2396,7 +2511,19 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
             }
         }
 
+        _stockRan = true;
         return true;
+    }
+
+    static bool _stockRan;
+
+    static void Postfix(SpiderHandler __instance, Collision2D collision) {
+        if (!_stockRan || __instance == null || collision == null)
+            return;
+        Limb limb = Body.LimbFromObject(collision.gameObject, __instance.transform.position);
+        if (!limb || !(Vector2.Dot(((Vector2)collision.transform.position - collision.GetContact(0).point).normalized, __instance.transform.up) > __instance.minVectorDotToBite))
+            return;
+        ElderAim.NoteBite(__instance, limb);
     }
 
     //OG: SpiderHandler.CheckForLimbDamage V5t4
@@ -2420,6 +2547,7 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
         spider.biteCooldown = cool;
 
         limb.body.happiness -= spider.happinessLoss;
+        ElderAim.NoteBite(spider, limb);
         spider.target = (spider.transform.position - limb.transform.position).normalized * 15f + spider.transform.position;
         spider.moveTime = spider.retreatMoveTime;
         spider.DamageLimb(limb);
@@ -2431,14 +2559,14 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
         }
 
         if (Net.IsServer && nb != null && spoodertracker.tracker) {
-
+            Vector2 at = spider.transform.position;
+            Sound.Play(spider.biteSound, at);
             var writer = Net.CreateWriter(NetmsgId.CLIENT_SpiderAttackEffect);
             writer.Put(nb.netId);
             writer.Put(spoodertracker.tracker.syncId);
-            writer.Put(spider.transform.position);
+            writer.Put(at);
             writer.Put(spider.transform.eulerAngles.z);
-            Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: ServerMain.GetListOfClientIdsExceptThis(nb.netId));
-            // WRITER END;
+            Net.Server_SendToClients(DeliveryMethod.ReliableUnordered, writer, clientIds: ServerMain.AllClientIdsExceptHost);
         }
 
     }
@@ -2457,6 +2585,7 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
             body.conscious && // assuming that theyre fighting the creature, else server will do the damage on their own
             limbid < body.limbs.Count() &&
             NetObjectRegistry.TryGetSyncInfo(spider_syncid, out var si) && si.IsSpider()
+            && ((Vector2)body.limbs[limbid].transform.position - (Vector2)si.spider.transform.position).sqrMagnitude < 6f * 6f
         ) {
 
             if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(plr.body.transform.position, $"S: SpiderJustBitMeFuck");
@@ -2496,8 +2625,8 @@ public static class SpiderHandler_CheckForLimbDamage_MultiplayerPatch {
 
             if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(plr.body.transform.position, $"C: SpiderAttackEffect");
 
-            //OG: SpiderHandler.CheckForLimbDamage V5t4
-            Sound.Play(spider.biteSound, spider.transform.position);
+            // the spot the host confirmed, not wherever the salad has walked since.
+            Sound.Play(spider.biteSound, pos);
             body.eyeScareTime = 5f;
             spider.PlayThreatMusic();
             if (spider.clawAnim) {

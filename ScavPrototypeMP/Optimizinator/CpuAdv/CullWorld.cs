@@ -1399,6 +1399,7 @@ internal static class CullWorld
 				entry.BodyReady = false;
 				budget--;
 				flipped = true;
+				SimTrace.Cull(entry.Go, true);
 			}
 			// the window moved. a body that went static outside it has to be asked again,
 			// or a shade crawler stays a platform after the player walks onto it.
@@ -1434,6 +1435,7 @@ internal static class CullWorld
 		entry.Parked = true;
 		entry.BodyReady = false;
 		entry.OffAt = -1f;
+		SimTrace.Cull(entry.Go, false);
 		budget--;
 		return true;
 	}

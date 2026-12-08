@@ -129,6 +129,8 @@ internal static partial class SkinJsonFile {
             return;
         }
 
+        WoundViewIntegration.ReleaseOwned(_built.Rights);
+        WoundViewIntegration.ReleaseOwned(_built.Lefts);
         foreach (Sprite sprite in _built.Rights.Values) {
             UnityEngine.Object.Destroy(sprite);
         }

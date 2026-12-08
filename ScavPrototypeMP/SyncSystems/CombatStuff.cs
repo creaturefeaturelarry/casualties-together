@@ -239,6 +239,25 @@ public static class Body_UseItem_MultiplayerPatch {
     }
 
 
+    static bool IsFedItem(Item item) {
+        if (item == null || item.Stats == null)
+            return false;
+        if (item.IsEdible() || item.Stats.category == "water")
+            return true;
+        // pills and bottles. a limb-only drug is an injection or a topical, not a drink.
+        return item.Stats.category == "drug" && item.Stats.usable && !item.Stats.usableOnLimb;
+    }
+
+    static string VerbForUsedItem(Item item) {
+        if (item == null || Item_DoAmputate_MultiplayerPatch.IsAmputateTool(item))
+            return null;
+        if (Chat.CountsAsInjection(item))
+            return Chat.IsSyringe(item) ? null : "injected";
+        if (IsFedItem(item))
+            return "fed";
+        return "applied";
+    }
+
     [ServerReceiver((byte)NetmsgId.SERVER_RequestUseItem)]
     static void Server_RequestUseItem(knetid clientId, LiteNetLib.Utils.NetDataReader reader) {
 
@@ -268,7 +287,20 @@ public static class Body_UseItem_MultiplayerPatch {
                     if (giver == target_nb && giver.IsLocal) {
                         // don't do it
                     } else {
+                        string beforeUse = Chat.CaptureItem(si.item);
                         ItemSync.BetterUseItem(target_nb.body, si.item);
+                        // a healthy target's mindwipe use only tries to say "..." and the server drops that line, so the dose never lands.
+                        if (si.item != null && si.item.id == "mindwipe") {
+                            WaterContainerItem bottle = si.item.GetComponent<WaterContainerItem>();
+                            if (bottle != null && bottle.HasLiquid("mindwipe"))
+                                bottle.Drink(target_nb.body, 60f);
+                            if (Net.IsServer && ItemSync.TryGetSyncInfo(si.item, out SyncInfo spent) && spent != null && !spent.IsDestroyed)
+                                spent.WriteObjectIntoPacket();
+                        }
+                        if (Net.IsServer && giver != target_nb)
+                            MedicalSync.ForceHealth(target_nb);
+                        if (giver != target_nb && target_nb.plr != null && si.item != null)
+                            Chat.LogMedical(giverPlr, target_nb.plr, VerbForUsedItem(si.item), si.item, beforeUse);
                     }
 
                     if (DebugHelp._DEV_VISUALISE_NET_EVENTS) DebugHelp.OnNetEvent(Vector2.Lerp(giver.position, target_nb.position, 0.5f), $"S: RequestUseItem {si}");
@@ -288,7 +320,8 @@ public static class Body_UseItem_MultiplayerPatch {
                 };
 
 
-                if (Multiplayer.rules.ConsentForFeeding && target_nb != giver && target_nb.body.conscious && target_nb.IsPlayer) {
+                if (Multiplayer.rules.ConsentForFeeding && target_nb != giver && target_nb.body.conscious && target_nb.IsPlayer
+                    && !ProfileConsent.IsAlways(giverPlr, target_nb.plr, d => d.FeedBlood)) {
                     ServerMain.PromptPlayer(target_nb.plr, "FEED_OFFER",
                         $"<body:{giver.netId}> <key:plrint_feed_prompt>",
                         $"<key:{(
@@ -632,14 +665,25 @@ public static class Body_Attack_MultiplayerPatch {
     //OG: Body.Attack
     public static float DamageBuilding(Body attacker, AttackInfo atk, BuildingEntity be, float armstrength, bool do_sound, Vector2 hitPos) {
 
-        if (be.TryGetComponent(out Rigidbody2D rb2d) && !attacker.IsBodyLocal()) {
-            Vector2 swingDirection = (attacker.targetLookPos - attacker.limbs[1].transform.position).normalized;
-            rb2d.AddForceAtPosition(swingDirection * armstrength * atk.knockBack, hitPos, ForceMode2D.Impulse);
+        if (be.TryGetComponent(out Rigidbody2D rb2d)) {
+            bool localHit = attacker != null && attacker.IsBodyLocal();
+            bool pushed = false;
+            if (!localHit && attacker != null) {
+                Vector2 swingDirection = (attacker.targetLookPos - attacker.limbs[1].transform.position).normalized;
+                rb2d.AddForceAtPosition(swingDirection * armstrength * atk.knockBack, hitPos, ForceMode2D.Impulse);
+                pushed = true;
+            }
+            SimTrace.Hit(be, rb2d, localHit, pushed, be.GetHealth());
         }
 
         var building_dmg = (be.animal ? atk.damage : atk.structuralDamage) * armstrength * ((atk.metalMoreDamage && be.metallic) ? 10f : 1f);
 
         float healthBefore = be.GetHealth();
+        // already dead on the host - SetHealth also gates overkill digs; skip the rest of the hit here.
+        if (Net.IsRunning && !Net.IsClient && healthBefore < 0.5f) {
+            be.SetHealth(healthBefore);
+            return 0f;
+        }
         // a pure client used to subtract here and then ignore the host packet. the bar is the host's number.
         if (!(Net.IsRunning && Net.IsClient))
             be.SetHealth(be.GetHealth() - building_dmg);
@@ -2654,8 +2698,13 @@ public static class TurretScript_Shoot_MultiplayerPatch {
         var damage = (b.animal ? (gst.og.animalDamage * num) : (gst.og.structureDamage * num));
 
         // host applies the shot from the reported id. the client keeps the sound and waits for that health.
-        if (!(Net.IsRunning && Net.IsClient))
+        if (!(Net.IsRunning && Net.IsClient)) {
+            if (b.GetHealth() < 0.5f) {
+                b.SetHealth(b.GetHealth());
+                return 0f;
+            }
             b.SetHealth(b.GetHealth() - damage);
+        }
         if (b.animal) {
             b.gameObject.SendMessage("AnimalHit", damage);
         }

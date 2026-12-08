@@ -897,7 +897,7 @@ public static class SavesystemPatch {
         if (Util.IsInMainMenu()) {
             var prs = PreRunScript.instance;
             if (prs != null) {
-                prs.loadButton.interactable = SaveSystem.HasSave();
+                prs.loadButton.interactable = SaveSystem.HasSave() && !(Net.IsRunning && Net.IsClient);
             }
         }
     }

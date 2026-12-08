@@ -19,6 +19,7 @@ public static class ProfileConsent {
         UnconsciousOnly,
         InfectedOnly,
         Never,
+        Prompt,
     }
 
     public struct Choice {
@@ -26,6 +27,8 @@ public static class ProfileConsent {
         public Allow Trusted;
 
         public static Choice AllowAll => new Choice { Strangers = Allow.Always, Trusted = Allow.Always };
+        public static Choice Ask => new Choice { Strangers = Allow.Prompt, Trusted = Allow.Prompt };
+        public static Choice AmputateDefault => new Choice { Strangers = Allow.InfectedOnly, Trusted = Allow.Always };
     }
 
     const string PrefKey = "KrokoshaMultiplayer_ProfileConsent";
@@ -33,6 +36,8 @@ public static class ProfileConsent {
 
     static readonly Allow[] Standard = { Allow.Always, Allow.UnconsciousOnly, Allow.Never };
     static readonly Allow[] Touch = { Allow.Always, Allow.Never };
+    static readonly Allow[] Ask = { Allow.Prompt, Allow.Always, Allow.UnconsciousOnly, Allow.Never };
+    static readonly Allow[] AskTouch = { Allow.Prompt, Allow.Always, Allow.Never };
     static readonly Allow[] AmputateOptions = { Allow.Always, Allow.UnconsciousOnly, Allow.InfectedOnly, Allow.Never };
 
     static bool _loaded;
@@ -84,6 +89,15 @@ public static class ProfileConsent {
         return allow == Allow.Always;
     }
 
+    public static bool WantsPrompt(ScavPlayer actor, ScavPlayer victim, ChoicePick pick) {
+        if (actor == null || victim == null || actor == victim || pick == null)
+            return false;
+        Data data = DataFor(victim);
+        bool trusted = VictimTrusts(victim, actor);
+        Allow allow = trusted ? pick(data).Trusted : pick(data).Strangers;
+        return allow == Allow.Prompt;
+    }
+
     // Disabled sits out of together-sleep. Enabled opts in even if the host disabled sleep.
     // HostDecision follows Multiplayer.rules.DisableSleep.
     public static bool SleepAllowed(ScavPlayer plr) {
@@ -103,6 +117,8 @@ public static class ProfileConsent {
                 return body != null && (!body.conscious || body.sleeping || body.consciousness <= 30f);
             case Allow.InfectedOnly:
                 return IsInfected(body);
+            case Allow.Prompt:
+                return true;
             default:
                 return true;
         }
@@ -305,20 +321,22 @@ public static class ProfileConsent {
         public Choice Pat;
         public Choice Amputate;
         public SleepChoice Sleep;
+        public int Version;
 
         public static Data AllowAll() {
             return new Data {
                 Pickup = Choice.AllowAll,
-                FeedBlood = Choice.AllowAll,
+                FeedBlood = Choice.Ask,
                 Inject = Choice.AllowAll,
                 Topical = Choice.AllowAll,
                 Push = Choice.AllowAll,
                 Throw = Choice.AllowAll,
-                DuneBite = Choice.AllowAll,
-                Hug = Choice.AllowAll,
+                DuneBite = Choice.Ask,
+                Hug = Choice.Ask,
                 Pat = Choice.AllowAll,
-                Amputate = Choice.AllowAll,
+                Amputate = Choice.AmputateDefault,
                 Sleep = SleepChoice.HostDecision,
+                Version = 2,
             };
         }
     }
@@ -333,9 +351,27 @@ public static class ProfileConsent {
             return;
         try {
             _data = JsonConvert.DeserializeObject<Data>(raw);
+            if (Upgrade(ref _data))
+                Save();
         } catch (Exception) {
             _data = Data.AllowAll();
         }
+    }
+
+    // Older profiles stored "Always" for these, and Always skips the question.
+    static bool Upgrade(ref Data data) {
+        if (data.Version >= 2)
+            return false;
+        if (data.FeedBlood.Strangers == Allow.Always && data.FeedBlood.Trusted == Allow.Always)
+            data.FeedBlood = Choice.Ask;
+        if (data.DuneBite.Strangers == Allow.Always && data.DuneBite.Trusted == Allow.Always)
+            data.DuneBite = Choice.Ask;
+        if (data.Hug.Strangers == Allow.Always && data.Hug.Trusted == Allow.Always)
+            data.Hug = Choice.Ask;
+        if (data.Amputate.Strangers == Allow.Always)
+            data.Amputate.Strangers = Allow.InfectedOnly;
+        data.Version = 2;
+        return true;
     }
 
     static void Save() {
@@ -417,13 +453,13 @@ public static class ProfileConsent {
         _scroll = GUILayout.BeginScrollView(_scroll);
         if (Category("mmct_profile_whitelist", ref _whitelistOpen)) {
             DrawRow("mmct_profile_pickup", ref _data.Pickup, Standard);
-            DrawRow("mmct_profile_feed", ref _data.FeedBlood, Standard);
+            DrawRow("mmct_profile_feed", ref _data.FeedBlood, Ask);
             DrawRow("mmct_profile_inject", ref _data.Inject, Standard);
             DrawRow("mmct_profile_topical", ref _data.Topical, Standard);
             DrawRow("mmct_profile_push", ref _data.Push, Touch);
             DrawRow("mmct_profile_throw", ref _data.Throw, Standard);
-            DrawRow("mmct_profile_dunebite", ref _data.DuneBite, Standard);
-            DrawRow("mmct_profile_hug", ref _data.Hug, Touch);
+            DrawRow("mmct_profile_dunebite", ref _data.DuneBite, Ask);
+            DrawRow("mmct_profile_hug", ref _data.Hug, AskTouch);
             DrawRow("mmct_profile_pat", ref _data.Pat, Standard);
             DrawRow("mmct_profile_amputate", ref _data.Amputate, AmputateOptions);
         }
@@ -802,6 +838,7 @@ public static class ProfileConsent {
             case Allow.UnconsciousOnly: return "mmct_allow_unconscious";
             case Allow.InfectedOnly: return "mmct_allow_infected";
             case Allow.Never: return "mmct_allow_never";
+            case Allow.Prompt: return "mmct_allow_prompt";
             default: return "mmct_allow_always";
         }
     }

@@ -240,6 +240,7 @@ namespace Together {
             _UpdatePlayerVisibleChunks();
             if (LocalWorldIsGenerated) {
                 HostPhysProbe.Tick();
+                SimTrace.Beat();
             }
 
             if (!Net.IsConnected) {

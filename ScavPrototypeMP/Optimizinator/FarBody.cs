@@ -61,6 +61,7 @@ static class FarBody
 		nb.body.transform.position = at;
 		if (nb.visual != null)
 			nb.visual.SnapToBody();
+		TalkerAnchor.Pull(nb.body);
 		return true;
 	}
 
@@ -90,9 +91,9 @@ static class FarBody
 			for (int i = 0; i < behaviours.Length; i++)
 			{
 				Behaviour behaviour = behaviours[i];
-				// nametag and status icons live on the character root, not the body.
-				// disabling their updater leaves them floating where the player last stood.
-				if (behaviour == null || behaviour is NetBody || behaviour is CharStatusVisuals || !behaviour.enabled)
+				// nametag, talk text, and the scarf line follow the body on their own.
+				// disabling those updaters leaves them where the player last stood.
+				if (behaviour == null || behaviour is NetBody || behaviour is CharStatusVisuals || behaviour is ScarfPhysics || !behaviour.enabled)
 					continue;
 				behaviour.enabled = false;
 				state.Off.Add(behaviour);

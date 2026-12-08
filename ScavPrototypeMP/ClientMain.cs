@@ -254,10 +254,12 @@ public class ClientMain : MonoBehaviour {
                         if (locbody.alive) {
 
                             var curmovedir_is_not_zero = locbody.moveDir != Vector2.zero;
+                            Vector2 liveVel = locbody.rb != null ? locbody.rb.velocity : Vector2.zero;
+                            bool fast = ClientToServer_NetBodySyncPacket.PoseFast(locbody.standing, locbody.moveDir, liveVel);
 
                             var newlook = (Vector2Int16)(locbody.targetLookPos);
 
-                            if (curmovedir_is_not_zero || !locbody.standing) {
+                            if (fast) {
                                 cansendsyncnow = current_sync_delta >= 0.035f; // faster
                             }
 
@@ -265,6 +267,8 @@ public class ClientMain : MonoBehaviour {
 
                                 if (newlook != last_looktarget) {
                                     cansendsyncnow = current_sync_delta >= 0.065f; // faster
+                                } else if (!last_pose_fast && fast) {
+                                    cansendsyncnow = true;
                                 } else {
                                     if (last_movedir_thing == Vector2.zero) {
                                         if (curmovedir_is_not_zero) {
@@ -278,6 +282,8 @@ public class ClientMain : MonoBehaviour {
                                 }
 
                             }
+
+                            last_pose_fast = fast;
 
                             last_movedir_thing = locbody.moveDir;
                             last_looktarget = (Vector2Int16)(locbody.targetLookPos);
@@ -305,14 +311,14 @@ public class ClientMain : MonoBehaviour {
         }
 
         var mydata = new ClientToServer_NetBodySyncPacket(loc_nb);
-        FindTheBugInator.NoteMove("send", loc_nb, mydata.pos, "tick=" + mydata.Tick + " stand=" + (mydata.standing ? 1 : 0) + " piggy=" + (mydata.is_piggyback ? 1 : 0) + " md=" + mydata.moveDir.x.ToString("0.00") + "," + mydata.moveDir.y.ToString("0.00") + " vel=" + ((Vector2)mydata.velocity).x.ToString("0.00") + "," + ((Vector2)mydata.velocity).y.ToString("0.00"));
 
         var writer = Net.CreateWriter(NetmsgId.SERVER_ClientCharacterSyncUpdate);
         writer.Put(mydata);
         if (mydata.IncludeRagData() && loc_nb.alive) {
             WriteRagdollPacket(ref writer, loc_nb.body);
         }
-        if (!OffMain.SendClient(DeliveryMethod.Unreliable, writer)) {
+        bool offMain = OffMain.SendClient(DeliveryMethod.Unreliable, writer);
+        if (!offMain) {
             writer.CompressWriter();
             Net.Client_Send(DeliveryMethod.Unreliable, writer);
         }
@@ -394,6 +400,7 @@ public class ClientMain : MonoBehaviour {
 
     double _last_sync_time = 0;
     Vector2 last_movedir_thing = Vector2.zero;
+    bool last_pose_fast;
     Vector2Int16 last_looktarget = new();
 
 
@@ -1096,7 +1103,8 @@ public class ClientMain : MonoBehaviour {
         reader.Get(out BodyTeleportPacket pack);
 
         if (NetBody.TryGetNetBodyFromId(body_netId, out var nb)) {
-            if ((nb.IsPlayer && nb.IsLocal)) {
+            bool localPlayer = nb.IsPlayer && nb.IsLocal;
+            if (localPlayer) {
                 if (Util.IsGeneratingWorld() || !Util.IsInWorld()) {
                     _last_reminderpack_while_generating_received = true;
                 }
@@ -1113,6 +1121,7 @@ public class ClientMain : MonoBehaviour {
             _last_reminderpack_while_generating = pack;
             _last_reminderpack_while_generating_received = true;
             log.l("CLIENT: spawn location arrived before the body. holding it.");
+        } else {
         }
     }
 

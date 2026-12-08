@@ -119,7 +119,11 @@ public static class UIServerBrowser {
     }
 
     static void TickPingSampler() {
-        if (!KSteam.Loaded || _pingPassDone) {
+        if (!KSteam.Loaded) {
+            return;
+        }
+        BrowserSteamPing.EstimatePending(CurFilteredServerList);
+        if (_pingPassDone) {
             return;
         }
 
@@ -390,8 +394,7 @@ public static class UIServerBrowser {
 
 
                                     GUI.skin.label.alignment = TextAnchor.UpperCenter;
-                                    GUILayout.Label(lobby.plr_count + "/" + lobby.plr_max);
-                                    GUILayout.Label(FormatPing(lobby), GUILayout.Width(70 * GetMenuUIScale()));
+                                    GUILayout.Label(lobby.plr_count + "/" + lobby.plr_max + " - " + FormatPing(lobby) + TrustedUsersSuffix(lobby));
 
                                     GUILayout.FlexibleSpace();
 
@@ -412,7 +415,7 @@ public static class UIServerBrowser {
 
                                         }
                                         if (lobby.steam_lobby_info != null) {
-                                            DoTooltipOnLastGUIRectNoLang(String.Join("\n", lobby.steam_lobby_info.members.Select(x => KSteam.GetSteamUsername(x.Key.m_SteamID))));
+                                            DoTooltipOnLastGUIRectNoLang(PlayerListTooltip(lobby));
                                         }
                                     }
                                     if (shape.listMods) {
@@ -699,6 +702,12 @@ public static class UIServerBrowser {
         if (info.steam_lobby_info != null) {
 
             if (CurServerList_ButOnlySteamLobbies.TryGetValue(info.steam_lobby_info.lobby_steamID.m_SteamID, out var l)) {
+                if (!string.IsNullOrEmpty(info.pingLoc))
+                    l.pingLoc = info.pingLoc;
+                if (!l.HasPing && info.HasPing)
+                    l.pingMs = info.pingMs;
+                else
+                    BrowserSteamPing.TryApply(l);
                 Together.log.warn($"[LobbyBrowser] DROP-DUP id={id} name=\"{info.name}\"");
                 return; //  lobby already exists
             } else {
@@ -797,9 +806,48 @@ public static class UIServerBrowser {
         return ap.CompareTo(bp);
     }
 
+    static string TrustedUsersSuffix(NetPublicServerInfo lobby) {
+        int trusted = CountTrusted(lobby);
+        if (trusted <= 0)
+            return "";
+        return " - [" + trusted + "] Trusted Users";
+    }
+
+    static int CountTrusted(NetPublicServerInfo lobby) {
+        if (lobby == null || lobby.steam_lobby_info == null || lobby.steam_lobby_info.members == null)
+            return 0;
+        int n = 0;
+        foreach (var member in lobby.steam_lobby_info.members) {
+            ulong id = member.Key.m_SteamID;
+            if (TrustList.IsTrusted(id, null))
+                n++;
+        }
+        return n;
+    }
+
+    static string PlayerListTooltip(NetPublicServerInfo lobby) {
+        if (lobby == null || lobby.steam_lobby_info == null || lobby.steam_lobby_info.members == null || lobby.steam_lobby_info.members.Count == 0)
+            return "";
+        var lines = new StringBuilder();
+        foreach (var member in lobby.steam_lobby_info.members) {
+            if (lines.Length > 0)
+                lines.Append('\n');
+            ulong id = member.Key.m_SteamID;
+            string name = KSteam.GetSteamUsername(id) ?? "";
+            bool trusted = TrustList.IsTrusted(id, name);
+            name = name.Replace("<", "(");
+            if (trusted)
+                lines.Append("<color=#FFD700>").Append(name).Append("</color>");
+            else
+                lines.Append(name);
+        }
+        return lines.ToString();
+    }
+
     static string FormatPing(NetPublicServerInfo lobby) {
+        // ascii only - custom menu fonts often lack unicode dashes and drew the unknown ping blank.
         if (lobby == null || !lobby.HasPing) {
-            return "— ms";
+            return "? ms";
         }
         return lobby.pingMs + " ms";
     }

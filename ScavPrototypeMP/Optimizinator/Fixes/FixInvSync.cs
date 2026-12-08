@@ -721,37 +721,34 @@ internal static class FixInvSync
         if (net == 0)
             ver = 0;
         bool changed = storedData != data || storedNet != net || storedVer != ver;
+        // same parent as last time. flipping the id to force a dirty bit was the hottest field in the room.
+        if (!changed)
+            return 0;
         info.container_data1.Value = data;
         info.container_netId.Value = net;
         info.container_ver.Value = ver;
         FixContainerInfo.Remember(item, net, data, ver);
-        // already 0 and still loose. do not Touch, or every loose item dirties a field on each refresh.
-        if (data == 0 && !changed)
-            return 0;
-        Touch(info, "container_data1");
-        Touch(info, "container_netId");
-        Touch(info, "container_ver");
+        // a sibling that did not change still has to ride along, or a client that missed the last packet keeps the old id.
+        if (storedData == data)
+            info.container_data1.MarkDirty();
+        if (storedNet == net)
+            info.container_netId.MarkDirty();
+        if (storedVer == ver)
+            info.container_ver.MarkDirty();
         return 1;
     }
 
-    // this LES only dirties a SyncVar when the value changes. flip it, then write the real value back.
+    // resend the stored value. MarkDirty does that without writing a different id first.
     static void Touch(SyncInfo info, string fieldName)
     {
         if (info == null)
             return;
-        if (fieldName == "container_data1") {
-            byte data = info.container_data1.Value;
-            info.container_data1.Value = (byte)(data == 0 ? 1 : 0);
-            info.container_data1.Value = data;
-        } else if (fieldName == "container_netId") {
-            ushort net = info.container_netId.Value;
-            info.container_netId.Value = (ushort)(net == 0 ? 1 : 0);
-            info.container_netId.Value = net;
-        } else if (fieldName == "container_ver") {
-            byte ver = info.container_ver.Value;
-            info.container_ver.Value = (byte)(ver == 0 ? 1 : 0);
-            info.container_ver.Value = ver;
-        }
+        if (fieldName == "container_data1")
+            info.container_data1.MarkDirty();
+        else if (fieldName == "container_netId")
+            info.container_netId.MarkDirty();
+        else if (fieldName == "container_ver")
+            info.container_ver.MarkDirty();
     }
 
     // client retry. data >= 100 is a body slot or worn limb. data 1 is a bag.
