@@ -767,9 +767,11 @@ namespace Together {
         private void OnVelocityUpdate() {
             if (Util.IsWorldGenerated() && CreateCharacter()) {
                 if (!nb.IsLocal && nb.body.standing && nb.body.rb != null && !nb.ShovePoseHeld()) {
-                    // carry the sample between poses. zeroing this is what made the body sit still and then teleport.
+                    // once per velocity sample, same moment V4 wrote it inside Apply. the visual
+                    // update used to paste it again every frame and wipe the steps in between.
                     RemoteLean.Note(nb.body, _velocity.Value);
                     nb.body.rb.velocity = _velocity.Value;
+                    nb.remotePoseAt = Time.unscaledTime;
                 }
             }
         }
@@ -815,12 +817,8 @@ namespace Together {
             }
         }
 
-        // still: ignore shifts under 0.05, same gate the ragdoll limb paste uses.
-        const float PoseStillSqr = 0.05f * 0.05f;
         float _poseWriteAt;
         bool _poseWasFast;
-        Vector2 _poseSent;
-        bool _poseSentHave;
         Vector2 _poseShown;
         bool _poseShownHave;
 
@@ -828,16 +826,12 @@ namespace Together {
             Vector2 liveVel = nb.rb != null ? nb.rb.velocity : Vector2.zero;
             bool fast = ClientToServer_NetBodySyncPacket.PoseFast(nb.body.standing, nb.body.moveDir, liveVel);
             float now = Time.unscaledTime;
-            // the first hop or step publishes now. the idle timer used to hold that sample for 100ms.
+            // V4 packed position on every 30 Hz pose. skipping a small move left the viewer
+            // on the last point while velocity kept updating, which is the low-fps jump.
             if (now >= _poseWriteAt || (fast && !_poseWasFast)) {
-                Vector2 p = nb.GetPosition();
-                if (fast || !_poseSentHave || (p - _poseSent).sqrMagnitude > PoseStillSqr) {
-                    _position.Value = p;
-                    _poseSent = p;
-                    _poseSentHave = true;
-                }
+                _position.Value = nb.GetPosition();
                 _velocity.Value = liveVel;
-                _poseWriteAt = now + (fast ? 0.035f : 0.1f);
+                _poseWriteAt = now + (fast ? (1f / 30f) : 0.1f);
             }
             _poseWasFast = fast;
 
@@ -899,7 +893,13 @@ namespace Together {
             // facing comes from the flag. pinning the look onto the body line, then letting
             // SwitchDir read it, flipped a sit or lay clip every time the cursor sat behind the model.
             bool faceRight = _isRight.Value;
-            body.moveDir = (Vector2)_moveDir.Value;
+            // the host still copies the input straight onto the body. a client eases it in FixedUpdate,
+            // the same ramp V4 used, so the raw stick is not a full AddForce every physics step.
+            if (Net.IsServer) {
+                body.moveDir = (Vector2)_moveDir.Value;
+            } else {
+                nb.remoteMoveDir = (Vector2)_moveDir.Value;
+            }
             body.crouching = _crouching.Value;
             body.handSlot = _offHand.Value ? 1 : 0;
 
@@ -923,19 +923,20 @@ namespace Together {
                     bool holdShove = nb.ShovePoseHeld() && _standing.Value;
                     if (holdShove) {
                     } else if (nb.body.standing) {
-                        // host simulates. viewers get one pose: place when the sample moves, and
-                        // keep the packet velocity so gravity does not stack between samples.
+                        // V4 applied the pose once per packet, then left the rigidbody alone until the next one.
+                        // placing and rewriting velocity every visual frame holds the last sample, so the
+                        // run waits and then jumps. the moveDir ramp is what keeps that in-between step small.
                         if (!Net.IsServer) {
                             Vector2 sample = _position.Value;
-                            Vector2 vel = _velocity.Value;
                             if (!_poseShownHave || (_poseShown - sample).sqrMagnitude > 0.000001f) {
                                 nb.SetBodyPosition(sample);
                                 _poseShown = sample;
                                 _poseShownHave = true;
+                                nb.remotePoseAt = Time.unscaledTime;
+                                if (body.rb != null)
+                                    body.rb.velocity = _velocity.Value;
                             }
-                            if (body.rb != null)
-                                body.rb.velocity = vel;
-                            EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, sample);
+                            EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, body.transform.position);
                         }
                         body.ApplyReplicatedFacing(faceRight);
                     } else {
