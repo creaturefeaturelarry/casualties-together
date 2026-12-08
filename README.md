@@ -51,10 +51,50 @@ Download Co-op Mod: [https://www.nexusmods.com/scavprototype/mods/67](https://ww
    - (To go back to singleplayer you need to press the `Deactivate MP Mod` button in `Settings > General`!)
 9. (optional) Upvote/Share/Support the mod.
 
-FOR LINUX USERS
+## Linux / Steam Deck
 
-1. Add this to launch options `WINEDLLOVERRIDES="winhttp=n,b" %command%`
-   - It tells proton to load BepInEx.
+The game runs through **Proton**. The mod works the same way, with one extra step: Proton has to be told to load BepInEx's `winhttp.dll`.
+
+### Option A: Install script (recommended)
+
+Open a terminal (on Steam Deck: switch to Desktop Mode and open **Konsole**). Close the game, then run:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/creaturefeaturelarry/casualties-together/main/scripts/install_linux.sh | bash
+```
+
+The script:
+- finds the game in any of your Steam libraries (native Steam, Flatpak and Snap are all supported),
+- downloads and installs BepInEx 5.4.23.5,
+- downloads and installs the latest Casualties: Together release,
+- tells you the launch option to set (see step 2 below).
+
+Options (add after `bash -s --` when piping, e.g. `... | bash -s -- --uninstall`):
+
+| Option | What it does |
+| --- | --- |
+| `--game-dir PATH` | Use this game folder instead of auto-detecting it |
+| `--mod-zip FILE.zip` | Install from a mod zip you already downloaded (for example from Nexus) |
+| `--uninstall` | Remove the mod and the BepInEx loader (keeps your BepInEx configs and logs) |
+
+### Option B: Manual install
+
+1. Follow steps 1–4 of the Windows guide above. Use the **same Windows BepInEx zip** (`BepInEx_win_x64`), not the Linux one, because the game runs under Proton.
+   - To find the game folder: Steam > right-click the game > `Manage > Browse local files`.
+   - Usually `~/.local/share/Steam/steamapps/common/CasualtiesUnknown`, or `~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/common/CasualtiesUnknown` for Flatpak Steam.
+2. **Set the launch option** (required with either option): Steam > right-click the game > `Properties > General > Launch Options`, and paste:
+   ```
+   WINEDLLOVERRIDES="winhttp=n,b" %command%
+   ```
+   This tells Proton to load BepInEx's `winhttp.dll` instead of its own.
+3. Launch the game through Steam.
+
+### Linux troubleshooting
+
+- **No multiplayer buttons and no `BepInEx/LogOutput.log` file:** BepInEx isn't loading. Check the launch option for typos. The quotes must be plain `"` characters, not the curly quotes some chat apps insert.
+- **`LogOutput.log` exists but there's no MP mod:** open the log and look for errors, then make sure `BepInEx/plugins/Together/CasualtiesMP.dll` exists.
+- **Game won't start at all:** in `Properties > Compatibility`, force a recent Proton version (Proton Experimental or the latest stable).
+- **To play vanilla temporarily:** clear the launch option. BepInEx stays installed but won't load.
 
   
 
