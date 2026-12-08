@@ -681,7 +681,7 @@ public class Multiplayer : MonoBehaviour {
 
 
     public static string SanitizeTextInputAllowSpaces(string s) {
-        return Regex.Replace(s, "[^a-zA-Z0-9_#$()+=\\- ]", "").TrimStart();
+        return Regex.Replace(s, "[^a-zA-Z0-9_#$()+=\\- !?,.:;]", "").TrimStart();
     }
     public static string SanitizeTextInput(string s) {
         return Regex.Replace(s, "[^a-zA-Z0-9_#$()+=-]", "");
