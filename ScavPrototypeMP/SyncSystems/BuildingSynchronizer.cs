@@ -2386,7 +2386,7 @@ static class ElderAim {
     }
 }
 
-[HarmonyPatch(typeof(SpiderHandler), "Update")]
+[HarmonyPatch(typeof(SpiderHandler), nameof(SpiderHandler.Update))]
 static class SpiderHandler_Update_ClientOff {
     static readonly Dictionary<int, float> _threatAt = new Dictionary<int, float>();
 
@@ -2424,12 +2424,17 @@ static class SpiderHandler_Update_ClientOff {
     static void TryClientThreatSound(SpiderHandler spider) {
         if (spider == null || spider.attackSounds == null || spider.attackSounds.Count == 0)
             return;
-        Body local = PlayerCamera.main != null ? PlayerCamera.main.body : null;
+        Body local = Util.GetLocalBodyNullable();
+
         if (local == null || !local.alive)
             return;
-        float see = spider.seeDistance > 0.1f ? spider.seeDistance : 8f;
-        if (((Vector2)local.transform.position - (Vector2)spider.transform.position).sqrMagnitude > see * see)
+        if (!spider.TryGetComponent(out SyncInfoGameObjectTracker aim) || aim.syncInfo == null
+            || !KM.DistanceCheck(local.GetPosition(), aim.syncInfo.spider_target.Value, 64))
             return;
+        float see = spider.seeDistance > 0.1f ? spider.seeDistance : 8f;
+        if (!KM.DistanceCheck(local, spider, see))
+            return;
+
         int id = spider.GetInstanceID();
         float now = Time.unscaledTime;
         if (_threatAt.TryGetValue(id, out float next) && now < next)
@@ -2443,8 +2448,8 @@ static class SpiderHandler_Update_ClientOff {
     }
 
     static void StepLegs(SpiderHandler spider) {
-        IKHandle[] legs = spider.legs;
-        Vector2[] targets = spider.targets;
+        var legs = spider.legs;
+        var targets = spider.targets;
         if (legs == null || targets == null || legs.Length == 0)
             return;
         BuildingEntity build = spider.GetComponent<BuildingEntity>();
