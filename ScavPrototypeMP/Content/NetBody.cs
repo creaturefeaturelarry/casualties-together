@@ -1561,6 +1561,9 @@ public class NetBody : MonoBehaviour {
 
 
     public SByteScalarVec2 moveDir;
+    // replicated walk input. the client eases body.moveDir toward this instead of stamping it.
+    internal Vector2 remoteMoveDir;
+    internal float remotePoseAt;
     public float last_mood = 0;
 
 
@@ -1685,6 +1688,15 @@ internal static class RevivePlace {
                 if (time_since_last_packet > 0.055f) { // timing out, stop em
                     body.moveDir = Vector2.zero;
                 }
+            } else if (Time.unscaledTime - remotePoseAt > 0.055f) {
+                // V4 zeroed a remote's walk input 55ms after the last pose packet.
+                body.moveDir = Vector2.zero;
+            } else if (Mathf.Abs(remoteMoveDir.x) < 0.1f) {
+                body.moveDir = remoteMoveDir;
+            } else if (Mathf.Abs(body.moveDir.x) > Mathf.Abs(remoteMoveDir.x) && Mathf.Sign(body.moveDir.x) == Mathf.Sign(remoteMoveDir.x)) {
+                body.moveDir = Vector2.MoveTowards(body.moveDir, remoteMoveDir, Time.fixedDeltaTime * 10f);
+            } else {
+                body.moveDir = Vector2.MoveTowards(body.moveDir, remoteMoveDir, Time.fixedDeltaTime * 30f);
             }
         } else {
             moveDir = (SByteScalarVec2)body.moveDir;
