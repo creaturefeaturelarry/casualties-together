@@ -1489,15 +1489,16 @@ public static class Util {
             if (world == null) {
                 return p;
             }
+            // the lab marker is fixed. a rejoin keeps their own save and never asks for this.
+            if (world.biomeDepth == 11) {
+                return LabSpawnPosition();
+            }
             // a point saved with this level replaces the generated landing.
             if (WorldSpawn.Applies(world)) {
                 return WorldSpawn.Pos;
             }
             if (world.biomeOverride == WorldGeneration.OverrideSceneType.Tutorial) {
                 return GameObject.Find("TUTORIALSPAWN").transform.position;
-            }
-            if (world.biomeDepth == 11) {
-                return GameObject.Find("ENDLABSPAWN").transform.position;
             }
             // ascent: the drill pod is built on this spot, then the body is lifted.
             // one point for the whole group, read from blocks so a missing collider cannot drop us into the floor.
@@ -1521,6 +1522,15 @@ public static class Util {
             log.error(e);
         }
         return p;
+    }
+
+    // Special/EndLab child ENDLABSPAWN, local (54, -10). the prefab root sits on the origin,
+    // so this is the world point. the live marker wins when the lab has already spawned.
+    public static Vector2 LabSpawnPosition() {
+        GameObject marker = GameObject.Find("ENDLABSPAWN");
+        if (marker != null)
+            return marker.transform.position;
+        return new Vector2(54f, -10f);
     }
 
     static Vector2 DebugMapSpawn(WorldGeneration world, float x, Body body) {

@@ -19,7 +19,6 @@ public class PlayerRadial {
 
     static readonly PlayerRadial Host = new PlayerRadial();
     static object _screen;
-    static Type _ui;
     static Sprite _hover;
     static int _actedFrame = -1;
     static int _openFrame = -1;
@@ -39,16 +38,14 @@ public class PlayerRadial {
         FinishClose();
         _closing = false;
         _openFrame = Time.frameCount;
-        Type ui = CoreUi();
-        if (ui == null) {
-            Plugin.log.LogError("CUCoreUI is not loaded. The player menu needs CUCoreLib.");
-            return;
-        }
         string json = LoadLayout();
         if (json == null)
             return;
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        _screen = open?.Invoke(null, new object[] { json, Host });
+        if (CoreLib.Ui == null) {
+            Plugin.log.LogError("CUCoreUI is not loaded. The player menu needs CUCoreLib. " + CoreLib.LoadedNote);
+            return;
+        }
+        _screen = CoreLib.OpenScreen(json, Host);
         if (_screen == null)
             return;
         object opened = _screen;
@@ -107,8 +104,8 @@ public class PlayerRadial {
     }
 
     internal static void ConsumeEscape() {
-        Type ui = CoreUi();
-        FieldInfo frame = ui?.GetField("lastEscapeFrame", BindingFlags.NonPublic | BindingFlags.Static);
+        Type ui = CoreLib.Ui;
+        FieldInfo frame = ui?.GetField("lastEscapeFrame", BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Public);
         frame?.SetValue(null, Time.frameCount);
     }
 
@@ -486,16 +483,6 @@ public class PlayerRadial {
             using (var reader = new StreamReader(stream))
                 return reader.ReadToEnd();
         }
-    }
-
-    static Type CoreUi() {
-        if (_ui != null)
-            return _ui;
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name == "CUCoreLib")
-                return _ui = assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static GameObject GetObject(string id) {

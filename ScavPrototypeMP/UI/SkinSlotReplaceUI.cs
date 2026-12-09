@@ -30,7 +30,6 @@ internal static class SkinSlotReplaceUI {
 
     static readonly SkinApplyHost Host = new SkinApplyHost();
     static object _screen;
-    static Type _ui;
     static string _json;
     static string _displayName;
     static int _species;
@@ -142,16 +141,14 @@ internal static class SkinSlotReplaceUI {
     internal static void OnCancel() => Close();
 
     static bool Open() {
-        Type ui = CoreUi();
-        if (ui == null) {
-            Plugin.log.LogError("CUCoreUI is not loaded. Skin replace needs CUCoreLib.");
-            return false;
-        }
         string layout = LoadLayout(ApplyLayout);
         if (layout == null)
             return false;
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        _screen = open?.Invoke(null, new object[] { layout, Host });
+        if (CoreLib.Ui == null) {
+            Plugin.log.LogError("CUCoreUI is not loaded. Skin replace needs CUCoreLib. " + CoreLib.LoadedNote);
+            return false;
+        }
+        _screen = CoreLib.OpenScreen(layout, Host);
         if (_screen == null)
             return false;
         _screen.GetType().GetEvent("Closed")?.AddEventHandler(_screen, (Action)OnClosed);
@@ -360,16 +357,6 @@ internal static class SkinSlotReplaceUI {
         FieldInfo field = type.GetField("gameObject", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             ?? type.GetField("root", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
         return field?.GetValue(item) as GameObject;
-    }
-
-    static Type CoreUi() {
-        if (_ui != null)
-            return _ui;
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name == "CUCoreLib")
-                return _ui = assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static string LoadLayout(string resource) {

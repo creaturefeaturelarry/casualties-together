@@ -27,18 +27,14 @@ public static class PlayerProfile {
             return;
         Register();
         Close();
-        Type ui = CoreUiType();
-        if (ui == null) {
-            Plugin.log.LogError("CUCoreUI is not loaded. Player profile needs CUCoreLib.");
-            return;
-        }
         string json = LoadLayout(Layout);
         if (json == null)
             return;
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        if (open == null)
+        if (CoreLib.Ui == null) {
+            Plugin.log.LogError("CUCoreUI is not loaded. Player profile needs CUCoreLib. " + CoreLib.LoadedNote);
             return;
-        _screen = open.Invoke(null, new object[] { json, null });
+        }
+        _screen = CoreLib.OpenScreen(json, null);
         SetText("title", player.playerName ?? "");
         if (player.IsLocal || !Net.IsRunning) {
             SetText("waiting", "");
@@ -140,14 +136,6 @@ public static class PlayerProfile {
         if (_screen == null)
             return;
         _screen.GetType().GetMethod("SetText")?.Invoke(_screen, new object[] { id, text ?? "" });
-    }
-
-    static Type CoreUiType() {
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name == "CUCoreLib")
-                return assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static string LoadLayout(string name) {
