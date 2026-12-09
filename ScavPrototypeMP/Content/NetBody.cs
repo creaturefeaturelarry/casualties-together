@@ -950,6 +950,7 @@ public class NetBody : MonoBehaviour {
         }
         if (body != null) {
         ScavPlayer.BodyToPlayerDict.Remove(body);
+            RemoteLean.Forget(body); // jyan you forgot to remove this lmaooooo
         }
 
         if (MoodleManager.main != null && MoodleManager.main.body == body && Util.TryGetLocalBody(out var locbody)) { // fix nullreference if player disconnects
@@ -988,6 +989,13 @@ public class NetBody : MonoBehaviour {
     internal bool healthConfirm;
     public ushort _lastHealthPacketReceiveTick = 0;
     public ushort _lastSyncPacketReceiveTick = 0;
+    internal bool _hasSyncPacket = false;
+    internal double _lastSyncPacketReceiveTime = 0;
+    internal double _netIgnoreUntil = 0;
+    internal double handSwitchUntil = 0;
+    internal bool _hasHostTarget;
+    internal Vector2 _hostTargetPos;
+    internal Vector2 _hostTargetVel;
     // movement packets from before the click still say main hand. ignore those.
         internal bool handSwitched;
         internal ushort handSwitchTick;
@@ -1002,23 +1010,22 @@ public class NetBody : MonoBehaviour {
             return Time.realtimeSinceStartupAsDouble < shoveHoldUntil;
         }
     public void SetNetIgnoreTime(float additionaltime = 0f) {
-        ushort oldTick = _lastSyncPacketReceiveTick;
+        // a future tick here made fresh packets look old.
+        // so this is more real time, and the client adds its rtt+margin to it
+        double wait = additionaltime;
         if (Net.IsClient) {
-            var t = ClientMain.RTT_IN_SECONDS_with_margin;
-            if (IsPlayer && !plr.IsLocal) {
-                t += (float)plr.rtt_in_seconds_with_margin;
+            wait += ClientMain.RTT_IN_SECONDS_with_margin;
+            if (IsPlayer && plr != null && !plr.IsLocal) {
+                wait += plr.rtt_in_seconds_with_margin;
             }
-            additionaltime += t;
-        } else {
-            if (this.IsPlayer) {
-                additionaltime += (float)plr.rtt_in_seconds_with_margin;
-            }
+        } else if (IsPlayer && plr != null && !plr.IsLocal) {
+            wait += plr.rtt_in_seconds_with_margin;
+        } else if (wait <= 0) {
+            wait = 0.1;
         }
-        var newTick = (ushort)(Net.ServerTick + ((additionaltime) * Net.ServerEntitySendRate));
-        var seqDiff = LiteEntitySystem.Utils.SequenceDiff(newTick, _lastSyncPacketReceiveTick);
-        if (seqDiff <= 0) {
-        } else {
-            _lastSyncPacketReceiveTick = newTick;
+        double until = Time.realtimeSinceStartupAsDouble + wait;
+        if (until > _netIgnoreUntil) {
+            _netIgnoreUntil = until;
         }
     }
     public void SetNetHealthSyncIgnoreTime(float additionaltime = 0f) {
@@ -1568,26 +1575,20 @@ public class NetBody : MonoBehaviour {
     public Vector2 pos => (body.standing) ? ((Vector2)body.transform.position) : ((Vector2)body.limbs[(int)Body.LimbNum.UpTorso].transform.position);
 
     public void SetBodyPosition(Vector2 pos) {
+        _hasHostTarget = false;
         if (!body.standing) {
-
-            var rb = body.limbs[(int)Body.LimbNum.UpTorso].rb;
-
-            var l = new List<(Vector2, Rigidbody2D)>();
-            foreach (var limbe in body.limbs) {
-                l.Add((limbe.rb.position, limbe.rb));
+            Rigidbody2D rb = body.limbs[(int)Body.LimbNum.UpTorso].rb;
+            // TODO try to use transform.position
+            Vector2 diff = pos - rb.position; // move all limbs by the same delta so the ragdoll stays together (heh)
+            for (int i = 0; i < body.limbs.Length; i++) {
+                Limb limb = body.limbs[i];
+                if (limb != null && limb.rb != null)
+                    limb.rb.position += diff;
             }
-
-            var diff = pos - rb.position;
-
-            //TODO try to use transform.position
-            rb.position = pos;
-
-            foreach (var joint in l) {
-                joint.Item2.position = (joint.Item1 + diff);
-            }
-
         } else {
             body.transform.position = pos;
+            if (body.rb != null)
+                body.rb.position = pos;
         }
     }
 
@@ -1679,11 +1680,23 @@ internal static class RevivePlace {
         if (!IsBodyLocal()) {
             //decay the input
 
-            if (Net.IsServer) {
-                var time_since_last_packet = (float)(Net.ServerTick - _lastSyncPacketReceiveTick) / (float)Net.ServerEntitySendRate;
-
-                if (time_since_last_packet > 0.055f) { // timing out, stop em
+            if (Net.IsServer && IsPlayer) {
+                if (_hasSyncPacket && Time.realtimeSinceStartupAsDouble - _lastSyncPacketReceiveTime > 0.15) { // real time, ServerTick delta bakes in rtt and zeroes moveDir
                     body.moveDir = Vector2.zero;
+                    _hasHostTarget = false;
+                } else if (_hasHostTarget && body.standing && piggybacking_on == null && body.rb != null) {
+                    // ease small host-side drift in FixedUpdate instead of snapping 
+                    // rb.position mid-frame (this caused micro-jitters)
+                    Vector2 err = _hostTargetPos - body.rb.position;
+                    if (err.sqrMagnitude > 6.25f) {
+                        SetBodyPosition(_hostTargetPos); // over 2.5 desync, just snap
+                    } else if (err.sqrMagnitude > 0.0004f) {
+                        if (body.moveDir == Vector2.zero && _hostTargetVel.sqrMagnitude < 0.01f) {
+                            body.rb.MovePosition(Vector2.Lerp(body.rb.position, _hostTargetPos, 0.35f)); // stopped, glide to rest
+                        } else {
+                            body.rb.velocity = _hostTargetVel + Vector2.ClampMagnitude(err * 6f, 4f); // moving, bleed drift into velocity
+                        }
+                    }
                 }
             }
         } else {

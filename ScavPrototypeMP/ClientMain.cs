@@ -250,45 +250,33 @@ public class ClientMain : MonoBehaviour {
                 if (locbody != null) {
 
                     if (!cansendsyncnow) {
-                        // i had an idea of sometypa adaptive sync, but maybe its just a waste of time. but i did it anyway, lets see how it works 
+                        // i had an idea of sometypa adaptive sync, but maybe its just a waste of time. but i did it anyway, lets see how it works
                         if (locbody.alive) {
+                            bool curmovedir_is_not_zero = locbody.moveDir != Vector2.zero;
+                            Vector2Int16 newlook = (Vector2Int16)(locbody.targetLookPos);
+                            bool isMoving = curmovedir_is_not_zero || !locbody.standing || (locbody.rb != null && locbody.rb.velocity.sqrMagnitude > 0.04f);
 
-                            var curmovedir_is_not_zero = locbody.moveDir != Vector2.zero;
-
-                            var newlook = (Vector2Int16)(locbody.targetLookPos);
-
-                            if (curmovedir_is_not_zero || !locbody.standing) {
-                                cansendsyncnow = current_sync_delta >= 0.035f; // faster
+                            if (isMoving) {
+                                cansendsyncnow = current_sync_delta >= 0.030f; // 0.030s hits every 2nd frame at 60fps instead of 3rd
                             }
 
-                            if (!cansendsyncnow) {
-
-                                if (newlook != last_looktarget) {
-                                    cansendsyncnow = current_sync_delta >= 0.065f; // faster
-                                } else {
-                                    if (last_movedir_thing == Vector2.zero) {
-                                        if (curmovedir_is_not_zero) {
-                                            cansendsyncnow = true;
-                                        }
-                                    } else {
-                                        if (locbody.moveDir == Vector2.zero) {
-                                            cansendsyncnow = true;
-                                        }
-                                    }
-                                }
-
+                            if (!cansendsyncnow && (locbody.moveDir != last_movedir_thing || locbody.standing != last_standing_thing || locbody.crouching != last_crouching_thing)) {
+                                cansendsyncnow = true;
                             }
 
-                            last_movedir_thing = locbody.moveDir;
-                            last_looktarget = (Vector2Int16)(locbody.targetLookPos);
+                            if (!cansendsyncnow && newlook != last_looktarget) {
+                                cansendsyncnow = current_sync_delta >= 0.065f;
+                            }
                         }
-
                     }
-
 
                     if (cansendsyncnow) {
                         ClientMain.Client_SendCharacterSyncPacket();
                         _last_sync_time = Time.realtimeSinceStartupAsDouble;
+                        last_movedir_thing = locbody.moveDir;
+                        last_standing_thing = locbody.standing;
+                        last_crouching_thing = locbody.crouching;
+                        last_looktarget = (Vector2Int16)(locbody.targetLookPos);
                     }
                 }
             }
@@ -392,8 +380,14 @@ public class ClientMain : MonoBehaviour {
 
 
 
+    // client-side seq so multiple sends between server snapshots dont share a tick and get dropped
+    private static ushort _clientSyncSeq;
+    internal static ushort NextSyncSeq() => unchecked(++_clientSyncSeq);
+
     double _last_sync_time = 0;
     Vector2 last_movedir_thing = Vector2.zero;
+    bool last_standing_thing = true;
+    bool last_crouching_thing = false;
     Vector2Int16 last_looktarget = new();
 
 
