@@ -1619,6 +1619,22 @@ public static class Body_Attack_MultiplayerPatch {
 
 // !!! current solution relies that   shotsPerFire is only used once in the gun script!!!!
 
+// holds a chamber-clear until the shot relay says it was spent. a real rack-out still drops the live round.
+sealed class ChamberEject : MonoBehaviour {
+    internal GunScript gun;
+    internal bool spent;
+    internal float spentUntil;
+    internal bool waiting;
+    internal float since;
+
+    void Update() {
+        if (!waiting || Time.time < since + 0.35f)
+            return;
+        waiting = false;
+        GunScript_Fire_MultiplayerPatch.SpawnEjectedRound(gun, RoundInChamber.Round);
+    }
+}
+
 public class TrackerGunScript : BaseComponentTracker<GunScript> {
     public int shotsPerFire { get; private set; }
     public SyncInfo si => tracker.syncInfo;
@@ -2319,6 +2335,8 @@ public static class GunScript_Fire_MultiplayerPatch {
         gst.ApplyRecoil();
 
         // picture only. chamber and the tube are applied by the server, then synced.
+        // the chamber clear arrives as a live round. this shot already spent it.
+        NoteSpentShot(gun);
         gst.replayOrigin = gun_barrel_origin;
         gst.replayAngles = pelletAngles ?? Array.Empty<float>();
         bool prevStatic = TurretScript_Shoot_MultiplayerPatch.HitOnlyStatic;
@@ -2353,14 +2371,15 @@ public static class GunScript_Fire_MultiplayerPatch {
         if (!hadLiveRound && gun.roundsInMag > 0)
             gun.roundsInMag--;
 
-        bool pump = gun.firingMode == FiringMode.Pump;
-        if (pump || !cycled) {
+        // Fire() writes the casing before the bolt opens. this copy still has the live round.
+        if (hadLiveRound || gun.roundInChamber == RoundInChamber.None)
             gun.roundInChamber = RoundInChamber.Casing;
-            return;
-        }
 
-        if (gun.roundInChamber != RoundInChamber.None)
-            SpawnEjectedRound(gun, gun.roundInChamber);
+        bool pump = gun.firingMode == FiringMode.Pump;
+        if (pump || !cycled)
+            return;
+
+        SpawnEjectedRound(gun, RoundInChamber.Casing);
         gun.roundInChamber = RoundInChamber.None;
         gun.racked = true;
         gun.lastRacked = true;
@@ -2395,6 +2414,44 @@ public static class GunScript_Fire_MultiplayerPatch {
         var spawned = UnityEngine.Object.Instantiate(Resources.Load(res), gun.transform.position, gun.transform.rotation) as GameObject;
         if (spawned != null && spawned.TryGetComponent(out Rigidbody2D rb))
             rb.velocity = gun.transform.up * 12f;
+    }
+
+    // a fired semi or auto clears the chamber from a live round straight to empty.
+    // observers would throw that live round. the shot relay marks it spent first.
+    internal static void NoteSpentShot(GunScript gun) {
+        if (gun == null || gun.firingMode == FiringMode.Pump)
+            return;
+        ChamberEject watch = gun.GetComponent<ChamberEject>();
+        if (watch == null)
+            watch = gun.gameObject.AddComponent<ChamberEject>();
+        watch.gun = gun;
+        watch.spent = true;
+        watch.spentUntil = Time.time + 0.5f;
+        if (!watch.waiting)
+            return;
+        watch.waiting = false;
+        SpawnEjectedRound(gun, RoundInChamber.Casing);
+    }
+
+    internal static void EjectClearedChamber(GunScript gun, RoundInChamber prev) {
+        if (gun == null || prev == RoundInChamber.None)
+            return;
+        if (prev != RoundInChamber.Round) {
+            SpawnEjectedRound(gun, prev);
+            return;
+        }
+        ChamberEject watch = gun.GetComponent<ChamberEject>();
+        if (watch != null && watch.spent && Time.time <= watch.spentUntil) {
+            watch.spent = false;
+            watch.waiting = false;
+            SpawnEjectedRound(gun, RoundInChamber.Casing);
+            return;
+        }
+        if (watch == null)
+            watch = gun.gameObject.AddComponent<ChamberEject>();
+        watch.gun = gun;
+        watch.waiting = true;
+        watch.since = Time.time;
     }
 
     static void WritePelletAngles(LiteNetLib.Utils.NetDataWriter writer, List<float> angles) {

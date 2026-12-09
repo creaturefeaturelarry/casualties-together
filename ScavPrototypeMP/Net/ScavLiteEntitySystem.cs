@@ -3015,7 +3015,7 @@ namespace Together {
                     gun.gasTime = -100f;
                     Body holder = gun.GetComponentInParent<Body>();
                     if ((holder == null || !holder.IsBodyLocal()) && prevChamber != RoundInChamber.None && gun.roundInChamber == RoundInChamber.None)
-                        GunScript_Fire_MultiplayerPatch.SpawnEjectedRound(gun, prevChamber);
+                        GunScript_Fire_MultiplayerPatch.EjectClearedChamber(gun, prevChamber);
                 } else if (item.TryGetComponent(out AmmoScript ammo)) {
                     ammo.rounds = rounds;
                 }
