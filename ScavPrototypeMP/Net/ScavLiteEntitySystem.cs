@@ -2719,6 +2719,9 @@ namespace Together {
                         rb.rotation = angle;
                     }
                     shouldApplyAng = false;
+#if FULLGAME
+                    CeilingTurretHostSim.Repose(go);
+#endif
                 }
             }
         }

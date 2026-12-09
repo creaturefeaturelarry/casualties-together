@@ -912,6 +912,16 @@ static class CeilingTurret_OnWillRenderObject_HostSim_MultiplayerPatch {
 sealed class CeilingTurretClient : MonoBehaviour {
     public bool Seeing;
     public float TimeSaw;
+    public bool HasAngle;
+    public float Angle;
+
+    void LateUpdate() {
+        if (!HasAngle)
+            return;
+        CeilingTurret gun = GetComponent<CeilingTurret>();
+        if (gun != null)
+            CeilingTurretHostSim.ApplyAngle(gun, Angle);
+    }
 }
 
 // host replacement for Update + OnWillRenderObject. picks any living player below the gun.
@@ -1059,9 +1069,14 @@ internal static class CeilingTurretHostSim {
         }
         if (ct != null) {
             Pose(ct, angle);
+            PoseStacked(ct, pos, angle);
             CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
+            if (heard == null)
+                heard = ct.gameObject.AddComponent<CeilingTurretClient>();
             heard.Seeing = seeing;
             heard.TimeSaw = timeSaw;
+            heard.HasAngle = true;
+            heard.Angle = angle;
             if (fired) {
                 Traverse.Create(ct).Field("timeSinceShot").SetValue(0f);
                 if (ct.lowerGun != null && ct.barrelAnimCurve != null) {
@@ -1094,12 +1109,76 @@ internal static class CeilingTurretHostSim {
         }
     }
 
+    internal static void ApplyAngle(CeilingTurret ct, float angle) {
+        if (ct == null)
+            return;
+        Transform gun = Barrel(ct);
+        if (gun == null)
+            return;
+        Traverse.Create(ct).Field("gunAngle").SetValue(angle);
+        gun.eulerAngles = new Vector3(0f, 0f, angle);
+        if (gun != ct.transform)
+            gun.localPosition = gun.up * -0.75f;
+    }
+
     static void Pose(CeilingTurret ct, float angle) {
-        if (ct.upperGun != null) {
-            Traverse.Create(ct).Field("gunAngle").SetValue(angle);
-            ct.upperGun.eulerAngles = new Vector3(0f, 0f, angle);
-            ct.upperGun.localPosition = ct.upperGun.up * -0.75f;
+        ApplyAngle(ct, angle);
+    }
+
+    // a building pose write lands on the turret root after the aim packet. put the barrel back.
+    internal static void Repose(GameObject go) {
+        if (go == null || Net.IsServer)
+            return;
+        CeilingTurret ct = go.GetComponent<CeilingTurret>();
+        if (ct == null)
+            ct = go.GetComponentInChildren<CeilingTurret>(true);
+        if (ct == null)
+            return;
+        CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
+        if (heard == null || !heard.HasAngle)
+            return;
+        ApplyAngle(ct, heard.Angle);
+    }
+
+    // the synced copy and a leftover worldgen gun can sit on the same mount. turn both.
+    static void PoseStacked(CeilingTurret primary, Vector2 pos, float angle) {
+        for (int i = _guns.Count - 1; i >= 0; i--) {
+            CeilingTurret ct = _guns[i];
+            if (ct == null) {
+                _guns.RemoveAt(i);
+                continue;
+            }
+            if (ct == primary)
+                continue;
+            if (((Vector2)ct.transform.position - pos).sqrMagnitude > 1f)
+                continue;
+            ApplyAngle(ct, angle);
+            CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
+            if (heard == null)
+                heard = ct.gameObject.AddComponent<CeilingTurretClient>();
+            heard.HasAngle = true;
+            heard.Angle = angle;
         }
+    }
+
+    static Transform Barrel(CeilingTurret ct) {
+        if (ct.upperGun != null)
+            return ct.upperGun;
+        if (ct.GetComponent<SpriteRenderer>() != null)
+            return ct.transform;
+        Transform lower = ct.lowerGun;
+        SpriteRenderer[] sprites = ct.GetComponentsInChildren<SpriteRenderer>(true);
+        for (int i = 0; i < sprites.Length; i++) {
+            Transform t = sprites[i] != null ? sprites[i].transform : null;
+            if (t == null || t == ct.transform)
+                continue;
+            if (lower != null && (t == lower || t.IsChildOf(lower)))
+                continue;
+            if (ct.lights != null && t == ct.lights.transform)
+                continue;
+            return t;
+        }
+        return null;
     }
 
     internal static void ClientBarrel(CeilingTurret ct) {
@@ -1107,6 +1186,8 @@ internal static class CeilingTurretHostSim {
             return;
         }
         CeilingTurretClient heard = ct.GetComponent<CeilingTurretClient>();
+        if (heard != null && heard.HasAngle)
+            ApplyAngle(ct, heard.Angle);
         float timeSaw = heard != null ? heard.TimeSaw : 0f;
         bool seeing = heard != null && heard.Seeing;
         if (ct.lowerGun != null && ct.barrelAnimCurve != null) {
@@ -1141,6 +1222,8 @@ internal static class CeilingTurretHostSim {
         if (gun != null && !_guns.Contains(gun)) {
             _guns.Add(gun);
         }
+        if (gun != null && Net.IsRunning && !Net.IsServer && gun.GetComponent<CeilingTurretClient>() == null)
+            gun.gameObject.AddComponent<CeilingTurretClient>();
     }
 
     internal static void Forget(CeilingTurret gun) {
