@@ -254,12 +254,10 @@ public class ClientMain : MonoBehaviour {
                         if (locbody.alive) {
 
                             var curmovedir_is_not_zero = locbody.moveDir != Vector2.zero;
-                            Vector2 liveVel = locbody.rb != null ? locbody.rb.velocity : Vector2.zero;
-                            bool fast = ClientToServer_NetBodySyncPacket.PoseFast(locbody.standing, locbody.moveDir, liveVel);
 
                             var newlook = (Vector2Int16)(locbody.targetLookPos);
 
-                            if (fast) {
+                            if (curmovedir_is_not_zero || !locbody.standing) {
                                 cansendsyncnow = current_sync_delta >= 0.035f; // faster
                             }
 
@@ -267,8 +265,6 @@ public class ClientMain : MonoBehaviour {
 
                                 if (newlook != last_looktarget) {
                                     cansendsyncnow = current_sync_delta >= 0.065f; // faster
-                                } else if (!last_pose_fast && fast) {
-                                    cansendsyncnow = true;
                                 } else {
                                     if (last_movedir_thing == Vector2.zero) {
                                         if (curmovedir_is_not_zero) {
@@ -282,8 +278,6 @@ public class ClientMain : MonoBehaviour {
                                 }
 
                             }
-
-                            last_pose_fast = fast;
 
                             last_movedir_thing = locbody.moveDir;
                             last_looktarget = (Vector2Int16)(locbody.targetLookPos);
@@ -400,7 +394,6 @@ public class ClientMain : MonoBehaviour {
 
     double _last_sync_time = 0;
     Vector2 last_movedir_thing = Vector2.zero;
-    bool last_pose_fast;
     Vector2Int16 last_looktarget = new();
 
 

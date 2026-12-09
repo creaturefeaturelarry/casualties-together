@@ -45,14 +45,6 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         return !this.standing && !this.is_piggyback;
     }
 
-    // a jump in place keeps standing and a zero move key. speed is what makes that the fast path.
-    // 1.5 is above idle drift and below a real step or hop.
-    internal static bool PoseFast(bool standing, Vector2 moveDir, Vector2 velocity) {
-        if (!standing || moveDir.sqrMagnitude >= 0.0001f)
-            return true;
-        return velocity.sqrMagnitude >= 1.5f * 1.5f;
-    }
-
     public ClientToServer_NetBodySyncPacket(NetBody pb) {
 
         WritePiggyback(pb);
@@ -91,10 +83,9 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         bool alreadyCarried = nb.piggybacking_on != null;
         // the crate hit already put them down. this packet was built while they were still standing.
         bool keepCrateRagdoll = this.standing && PlayerFallCrate.RecentlyHurt(body);
-        bool keepShove = this.standing && nb.ShovePoseHeld();
         {
             // a packet still in flight from the ground must not stand them up or clear the carry
-            if (!alreadyCarried && !keepCrateRagdoll && !keepShove) {
+            if (!alreadyCarried && !keepCrateRagdoll) {
                 if (this.standing) {
                     is_piggyback = false;
                     body.shock = 0; // ensure that he will not get ragdolled later imidietly
@@ -141,9 +132,13 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             WritePiggyback(nb);
         }
 
-        if (nb.piggybacking_on == null && !keepCrateRagdoll && !keepShove) {
+        Vector2 poseBefore = body.transform.position;
+        Vector2 velBefore = body.rb != null ? body.rb.velocity : Vector2.zero;
+        bool placedPose = false;
+        if (nb.piggybacking_on == null && !keepCrateRagdoll) {
             // every packet places the body, then the velocity below carries it until the next one.
             nb.SetBodyPosition(this.pos);
+            placedPose = true;
 
             if (body.IsBodyLocal() && body.alive) {
                 ConsoleScript.instance.noClipPos = this.pos;
@@ -172,7 +167,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
         // setVelocity writes every limb. doing that while carried cancels the ragdoll flop and yanks them off the chest.
         // a standing packet's velocity is ~0 and would cancel the fall that just ragdolled them.
-        if (nb.piggybacking_on == null && !keepCrateRagdoll && !keepShove) {
+        if (nb.piggybacking_on == null && !keepCrateRagdoll) {
             if (body.standing) {
                 RemoteLean.Note(body, targetvel);
                 body.rb.velocity = targetvel;
@@ -190,7 +185,10 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
         RagdollProbe.Pack(body, this.standing, (Vector2)this.velocity, nb.piggybacking_on != null);
 
-        if (Net.IsServer && !keepShove) {
+        if (!body.IsBodyLocal())
+            PoseTrace.Applied(nb, "packet", poseBefore, this.pos, velBefore, targetvel, placedPose);
+
+        if (Net.IsServer) {
             nb.syncBody.WriteBodyData();
         }
 
@@ -298,6 +296,7 @@ static class Body_FixedUpdate_RemoteLean {
         if (!Net.IsRunning)
             return;
         LeanTrace.AfterFixed(__instance);
+        PoseTrace.AfterPhysics(__instance);
     }
 }
 
@@ -450,6 +449,262 @@ static class LeanTrace {
             File.WriteLine(line);
         } catch {
             // the main log line is enough if the side file cannot be opened
+        }
+    }
+}
+
+// why a remote body leaves the sample. one file per process: PoseTrace-server.log / PoseTrace-client.log.
+// a normal step stays in a short ring. crossing a wild threshold dumps that ring, then every physics step until it settles.
+static class PoseTrace {
+    struct Step {
+        public float T;
+        public Vector2 Pos, Rb, Vel, Move, Remote, Sample;
+        public float Grav, Age, Span;
+        public bool Grounded, Standing;
+        public string Branch;
+    }
+
+    sealed class Watch {
+        public readonly Step[] Ring = new Step[48];
+        public int Count;
+        public int Head;
+        public bool Wild;
+        public float NextBeat;
+        public float CalmAt;
+        public string Branch = "-";
+        public Vector2 Sample;
+        public bool HaveSample;
+        public float LastApply;
+        public int Skips;
+    }
+
+    static readonly Dictionary<int, Watch> Map = new Dictionary<int, Watch>();
+    static StreamWriter File;
+    static bool Opened;
+
+    public static void Branch(NetBody nb, string branch) {
+        Watch w = Get(nb);
+        if (w == null)
+            return;
+        string prev = w.Branch;
+        w.Branch = branch;
+        if (branch == "timeout" && prev != "timeout" && nb.body != null && nb.body.rb != null && nb.body.rb.velocity.sqrMagnitude > 16f)
+            Line(nb, "MOVE timeout vel=" + V(nb.body.rb.velocity) + " move=" + V(nb.body.moveDir) + " remote=" + V((Vector2)nb.moveDir) + " age=" + Age(nb).ToString("0.000"));
+    }
+
+    public static void Applied(NetBody nb, string how, Vector2 before, Vector2 sample, Vector2 velBefore, Vector2 velAfter, bool placed) {
+        Watch w = Get(nb);
+        if (w == null)
+            return;
+        float jump = (before - sample).magnitude;
+        float dt = w.LastApply > 0f ? Time.unscaledTime - w.LastApply : 0f;
+        w.Sample = sample;
+        w.HaveSample = true;
+        if (placed)
+            w.LastApply = Time.unscaledTime;
+        string why = "";
+        if (placed && jump > 2f)
+            why = " snap";
+        if (nb.body != null && nb.body.standing && nb.body.rb != null && ((Vector2)nb.body.transform.position - (Vector2)nb.body.rb.position).sqrMagnitude > 1f)
+            why += " rb-split";
+        Line(nb, "POSE " + how
+            + " placed=" + (placed ? 1 : 0)
+            + " dt=" + dt.ToString("0.000")
+            + " jump=" + jump.ToString("0.00")
+            + " before=" + V(before)
+            + " sample=" + V(sample)
+            + " velFrom=" + V(velBefore)
+            + " velTo=" + V(velAfter)
+            + " move=" + (nb.body != null ? V(nb.body.moveDir) : "-")
+            + " remote=" + V((Vector2)nb.moveDir)
+            + " gnd=" + (nb.body != null && nb.body.grounded ? 1 : 0)
+            + " grav=" + (nb.body != null && nb.body.rb != null ? nb.body.rb.gravityScale.ToString("0.00") : "-")
+            + " stand=" + (nb.body != null && nb.body.standing ? 1 : 0)
+            + " age=" + Age(nb).ToString("0.000")
+            + why);
+        if (why.Length > 0)
+            Mark(nb, w, "pose" + why);
+    }
+
+    public static void Velocity(NetBody nb, Vector2 before, Vector2 after) {
+        Watch w = Get(nb);
+        if (w == null)
+            return;
+        float d = (before - after).magnitude;
+        if (d < 0.4f && after.sqrMagnitude < 18f * 18f)
+            return;
+        Line(nb, "VEL from=" + V(before) + " to=" + V(after) + " d=" + d.ToString("0.00") + " age=" + Age(nb).ToString("0.000") + " branch=" + w.Branch);
+        if (after.sqrMagnitude > 25f * 25f)
+            Mark(nb, w, "vel " + V(after));
+    }
+
+    public static void Skip(NetBody nb, string why, Vector2 at) {
+        Watch w = Get(nb);
+        if (w == null)
+            return;
+        w.Skips++;
+        if (Time.unscaledTime < w.NextBeat)
+            return;
+        w.NextBeat = Time.unscaledTime + 0.5f;
+        Line(nb, "SKIP " + why + " at=" + V(at) + " skips=" + w.Skips + " stand=" + (nb.body != null && nb.body.standing ? 1 : 0));
+    }
+
+    public static void AfterPhysics(Body body) {
+        if (body == null || !body.TryGetNetBody(out NetBody nb))
+            return;
+        Watch w = Get(nb);
+        if (w == null || body.rb == null)
+            return;
+        Step s = new Step {
+            T = Time.unscaledTime,
+            Pos = body.transform.position,
+            Rb = body.rb.position,
+            Vel = body.rb.velocity,
+            Move = body.moveDir,
+            Remote = (Vector2)nb.moveDir,
+            Sample = w.HaveSample ? w.Sample : (Vector2)body.transform.position,
+            Grav = body.rb.gravityScale,
+            Age = Age(nb),
+            Span = Span(body),
+            Grounded = body.grounded,
+            Standing = body.standing,
+            Branch = w.Branch
+        };
+        w.Ring[w.Head] = s;
+        w.Head = (w.Head + 1) % w.Ring.Length;
+        if (w.Count < w.Ring.Length)
+            w.Count++;
+
+        string why = Why(s);
+        if (why.Length > 0) {
+            Mark(nb, w, why);
+            Line(nb, "STEP " + Format(s) + " WHY" + why);
+            w.CalmAt = 0f;
+        } else if (w.Wild) {
+            if (w.CalmAt <= 0f)
+                w.CalmAt = Time.unscaledTime;
+            Line(nb, "STEP " + Format(s));
+            if (Time.unscaledTime - w.CalmAt > 0.4f) {
+                w.Wild = false;
+                Line(nb, "SETTLE " + Format(s));
+                Plugin.log.LogInfo("POSE SETTLE " + Who(nb));
+            }
+        } else if (Time.unscaledTime >= w.NextBeat && (s.Vel.sqrMagnitude > 0.25f || s.Move.sqrMagnitude > 0.0001f)) {
+            w.NextBeat = Time.unscaledTime + 0.25f;
+            Line(nb, "BEAT " + Format(s));
+        }
+    }
+
+    static void Mark(NetBody nb, Watch w, string why) {
+        if (w.Wild)
+            return;
+        w.Wild = true;
+        w.CalmAt = 0f;
+        string head = "WILD " + why + " " + Who(nb);
+        Line(nb, head);
+        Plugin.log.LogInfo("POSE " + head);
+        int n = w.Count;
+        int start = (w.Head - n + w.Ring.Length) % w.Ring.Length;
+        for (int i = 0; i < n; i++)
+            Line(nb, "LEAD " + Format(w.Ring[(start + i) % w.Ring.Length]));
+    }
+
+    static string Why(Step s) {
+        string why = "";
+        float speed = s.Vel.magnitude;
+        float drift = (s.Pos - s.Sample).magnitude;
+        float split = (s.Pos - s.Rb).magnitude;
+        if (speed > 25f)
+            why += " speed=" + speed.ToString("0.0");
+        if (s.Standing && drift > 2f)
+            why += " drift=" + drift.ToString("0.00");
+        if (s.Standing && split > 1f)
+            why += " rb-split=" + split.ToString("0.00");
+        if (s.Standing && s.Span > 3.5f)
+            why += " stretch=" + s.Span.ToString("0.00");
+        if (s.Age > 0.2f && speed > 10f && drift > 1f)
+            why += " stale=" + s.Age.ToString("0.000");
+        if (!s.Grounded && s.Move.sqrMagnitude > 0.04f && speed > 20f)
+            why += " air-force";
+        if (s.Grav > 2f && s.Vel.y > 18f)
+            why += " grav=" + s.Grav.ToString("0.00");
+        return why;
+    }
+
+    static string Format(Step s) {
+        return "t=" + s.T.ToString("0.000")
+            + " pos=" + V(s.Pos)
+            + " rb=" + V(s.Rb)
+            + " vel=" + V(s.Vel)
+            + " spd=" + s.Vel.magnitude.ToString("0.00")
+            + " move=" + V(s.Move)
+            + " remote=" + V(s.Remote)
+            + " branch=" + s.Branch
+            + " sample=" + V(s.Sample)
+            + " drift=" + (s.Pos - s.Sample).magnitude.ToString("0.00")
+            + " split=" + (s.Pos - s.Rb).magnitude.ToString("0.00")
+            + " span=" + s.Span.ToString("0.00")
+            + " age=" + s.Age.ToString("0.000")
+            + " grav=" + s.Grav.ToString("0.00")
+            + " gnd=" + (s.Grounded ? 1 : 0)
+            + " stand=" + (s.Standing ? 1 : 0);
+    }
+
+    static float Span(Body body) {
+        if (body.limbs == null || body.limbs.Length == 0)
+            return 0f;
+        int torso = (int)Body.LimbNum.UpTorso;
+        if (torso >= body.limbs.Length || body.limbs[torso] == null)
+            return 0f;
+        Vector2 origin = body.limbs[torso].transform.position;
+        float max = 0f;
+        for (int i = 0; i < body.limbs.Length; i++) {
+            if (body.limbs[i] == null)
+                continue;
+            float d = ((Vector2)body.limbs[i].transform.position - origin).magnitude;
+            if (d > max)
+                max = d;
+        }
+        return max;
+    }
+
+    static float Age(NetBody nb) {
+        if (nb == null)
+            return -1f;
+        return -1f;
+    }
+
+    static Watch Get(NetBody nb) {
+        if (nb == null || nb.body == null || nb.IsBodyLocal() || !nb.IsPlayer)
+            return null;
+        int id = nb.body.GetInstanceID();
+        if (!Map.TryGetValue(id, out Watch w)) {
+            w = new Watch();
+            Map[id] = w;
+        }
+        return w;
+    }
+
+    static string Who(NetBody nb) {
+        return (Net.IsServer ? "host" : "client") + " id=" + nb.netId + " name=" + (nb.playerName ?? "?");
+    }
+
+    static string V(Vector2 v) {
+        return v.x.ToString("0.00") + "," + v.y.ToString("0.00");
+    }
+
+    static void Line(NetBody nb, string text) {
+        string line = System.DateTime.Now.ToString("HH:mm:ss.fff") + " " + Who(nb) + " " + text;
+        try {
+            if (!Opened) {
+                Opened = true;
+                string role = Net.IsServer ? "server" : "client";
+                string path = Path.Combine(BepInEx.Paths.BepInExRootPath, "PoseTrace-" + role + ".log");
+                File = new StreamWriter(path, false) { AutoFlush = true };
+                File.WriteLine("open " + role + " " + System.DateTime.Now.ToString("HH:mm:ss.fff"));
+            }
+            File.WriteLine(line);
+        } catch {
         }
     }
 }
