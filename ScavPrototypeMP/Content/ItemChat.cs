@@ -316,8 +316,13 @@ internal static class ItemChat {
 
     static bool guiCtrl;
     internal static void TrackGuiCtrl(Event e) { if (e.isKey || e.isMouse) guiCtrl = e.control; }
-    internal static bool CtrlHeld => Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl)
-        || (Chat.CHAT_textbox_input_focused && guiCtrl);
+    internal static bool CtrlHeld {
+        get {
+            KeyCode key = KeyBinds.GetBind(CoopKeybinds.itemlink);
+            return Input.GetKey(key)
+                || (Chat.CHAT_textbox_input_focused && guiCtrl && (key == KeyCode.LeftControl || key == KeyCode.RightControl));
+        }
+    }
 
     internal static Item HoveredItem() {
         var hits = UIUtil.GetEventSystemRaycastResults();
