@@ -527,6 +527,8 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
 
     void OnEnable() {
         NoteAlive();
+        ApplyWidth();
+        CullWorld.NoteClimbable(gameObject);
         // cull parks with SetActive(false); keep Climbable out of allClimbables while inactive.
         Climbable climb = GetComponent<Climbable>();
         if (climb == null)
@@ -683,7 +685,13 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
                 return;
             }
             if (is_mushroomrope_or_sandvine) {
-                GetComponent<SpriteRenderer>().size = new Vector2(2.5f, value);
+                SpriteRenderer spr = GetComponent<SpriteRenderer>();
+                if (spr == null)
+                    return;
+                float w = !float.IsNaN(_pinSizeX) ? _pinSizeX : spr.size.x;
+                if (w < 0.05f)
+                    w = 2.5f;
+                spr.size = new Vector2(w, value);
             }
             if (is_climbingropeextended || is_spicevine) {
                 // spicevine is a fixed plant mesh - flip via localScale only
@@ -692,6 +700,54 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
     }
 
     bool isPointless = false;
+    float _pinScaleX = float.NaN;
+    float _pinSizeX = float.NaN;
+
+    // width is the host's first scale and sprite width. later wakes and resyncs were putting the prefab width back.
+    internal void CaptureWidth() {
+        if (!float.IsNaN(_pinScaleX))
+            return;
+        float sizeX = 0f;
+        SpriteRenderer spr = GetComponent<SpriteRenderer>();
+        if (spr != null)
+            sizeX = spr.size.x;
+        PinWidth(spritescale.x, sizeX);
+    }
+
+    internal void PinWidth(float scaleX, float sizeX) {
+        if (float.IsNaN(_pinScaleX) && Mathf.Abs(scaleX) > 0.01f)
+            _pinScaleX = scaleX;
+        if (float.IsNaN(_pinSizeX) && sizeX > 0.05f)
+            _pinSizeX = sizeX;
+        ApplyWidth();
+    }
+
+    internal float PinnedScaleX => float.IsNaN(_pinScaleX) ? spritescale.x : _pinScaleX;
+    internal float PinnedSizeX => float.IsNaN(_pinSizeX) ? 0f : _pinSizeX;
+
+    internal void ApplyWidth() {
+        if (float.IsNaN(_pinScaleX))
+            return;
+        if (is_climbingropeextended) {
+            if (transform.childCount > 0) {
+                Transform child = transform.GetChild(0);
+                Vector3 childScale = child.localScale;
+                childScale.x = _pinScaleX;
+                child.localScale = childScale;
+            }
+        } else {
+            Vector3 scale = transform.localScale;
+            scale.x = _pinScaleX;
+            transform.localScale = scale;
+        }
+        if (float.IsNaN(_pinSizeX))
+            return;
+        SpriteRenderer spr = GetComponent<SpriteRenderer>();
+        if (spr == null)
+            return;
+        spr.size = new Vector2(_pinSizeX, spr.size.y);
+    }
+
     public bool announce_reliable = true;
     internal readonly HashSet<ScavPlayer> _told = new();
     GameObject _capTop;
@@ -867,8 +923,12 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
         writer.Put(build.id, true);
         writer.Put(climbable.points.ToArray());
         writer.Put((float)climbable.downwardsVelocity);
-        writer.Put(rope.spritescale);
+        rope.CaptureWidth();
+        Vector2 scale = rope.spritescale;
+        scale.x = rope.PinnedScaleX;
+        writer.Put(scale);
         writer.Put(rope.spritey);
+        writer.Put(rope.PinnedSizeX);
         Net.Server_SendToClients(
             reliable ? DeliveryMethod.ReliableUnordered : DeliveryMethod.Unreliable,
             writer,
@@ -962,6 +1022,9 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
         reader.Get(out float downwardsVelocity);
         reader.Get(out Vector2 scale);
         reader.Get(out float spritey);
+        float sizeX = 0f;
+        if (!reader.EndOfData)
+            reader.Get(out sizeX);
 
         var rope = FindNear(rope_pos, rope_resourceid);
         if (rope == null) {
@@ -987,6 +1050,7 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
             rope.gameObject.SetActive(true);
         rope.spritescale = scale;
         rope.spritey = spritey;
+        rope.PinWidth(scale.x, sizeX);
         climbable.points = new List<Vector2>(newpoints);
         climbable.downwardsVelocity = downwardsVelocity;
 
@@ -1002,6 +1066,7 @@ public class TrackerClimbableEntity : BaseSpecialStaticEntityTracker {
         }
 
         climbable.CalculateTotalLength();
+        CullWorld.NoteClimbable(rope.gameObject);
         rope.EnsureCaps();
         SweepOrphanDecorations(false);
     }
