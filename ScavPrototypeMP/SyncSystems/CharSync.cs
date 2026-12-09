@@ -278,6 +278,8 @@ static class Body_FixedUpdate_RemoteLean {
         if (!Net.IsRunning)
             return;
         RemoteLean.Step(__instance);
+        if (__instance.TryGetNetBody(out NetBody carried))
+            carried.MatchCarryRootVelocity();
     }
 }
 
