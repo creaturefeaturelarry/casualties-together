@@ -349,6 +349,10 @@ public class OnWillRenderObject_ForceForMPComponent : MonoBehaviour {
             TickTrader(trader);
             return;
         }
+        if (target is StalactiteDropper drop) {
+            StalactiteDropMp.Tick(drop);
+            return;
+        }
         if (Net.IsClient) {
             if (target is GunmineScript gun) {
                 TrapClaim.TickClientGun(gun);
