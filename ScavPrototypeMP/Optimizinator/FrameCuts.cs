@@ -343,7 +343,7 @@ static class Limb_Update_Tick {
         MethodInfo owed = AccessTools.Method(typeof(SlowTick), nameof(SlowTick.Delta));
         MethodInfo setFloat = AccessTools.Method(typeof(Material), nameof(Material.SetFloat), new[] { typeof(string), typeof(float) });
         MethodInfo setCached = AccessTools.Method(typeof(Limb_Update_Tick), nameof(SetFloat));
-        foreach (CodeInstruction code in instructions) {
+        foreach (CodeInstruction code in CutsceneHold.Release(instructions, CutsceneHold.LimbMethod)) {
             if (code.Calls(delta))
                 yield return CrystalSeptic_Update_Tick.KeepTarget(code, owed);
             else if (code.Calls(setFloat))
@@ -351,6 +351,86 @@ static class Limb_Update_Tick {
             else
                 yield return code;
         }
+    }
+}
+
+// cutsceneActive is one bool on this machine. stock Limb.Update and HandleBody return
+// before bleed, bandage spend, and circulation while it is set. a host finale or a
+// brain-death hold left it true and froze every body the host simulates.
+static class CutsceneHold {
+    internal static readonly MethodInfo BodyMethod = AccessTools.Method(typeof(CutsceneHold), nameof(HoldsBody));
+    internal static readonly MethodInfo LimbMethod = AccessTools.Method(typeof(CutsceneHold), nameof(HoldsLimb));
+
+    static readonly FieldInfo Flag = AccessTools.Field(typeof(WorldGeneration), "cutsceneActive");
+
+    // offline keeps the stock pause. in a session the pause is the local camera body,
+    // and only while that cutscene is still on screen or holding movement.
+    internal static bool HoldsBody(Body body) {
+        WorldGeneration world = WorldGeneration.world;
+        if (world == null || !world.cutsceneActive)
+            return false;
+        if (!Net.IsRunning)
+            return true;
+        PlayerCamera cam = PlayerCamera.main;
+        if (cam == null || body == null || cam.body != body)
+            return false;
+        if (ScrollableText.textExists)
+            return true;
+        return body.forceNoMovement;
+    }
+
+    internal static bool HoldsLimb(Limb limb) {
+        return HoldsBody(limb != null ? limb.body : null);
+    }
+
+    internal static IEnumerable<CodeInstruction> Release(IEnumerable<CodeInstruction> instructions, MethodInfo holds) {
+        foreach (CodeInstruction code in instructions) {
+            if (Flag != null && code.operand is FieldInfo field && field == Flag) {
+                CodeInstruction pop = new CodeInstruction(OpCodes.Pop);
+                pop.labels.AddRange(code.labels);
+                pop.blocks.AddRange(code.blocks);
+                yield return pop;
+                yield return new CodeInstruction(OpCodes.Ldarg_0);
+                yield return new CodeInstruction(OpCodes.Call, holds);
+            } else {
+                yield return code;
+            }
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Body), "HandleBody")]
+static class Body_HandleBody_CutsceneHold {
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        return CutsceneHold.Release(instructions, CutsceneHold.BodyMethod);
+    }
+}
+
+[HarmonyPatch(typeof(Body), "HandleBodyTemperature")]
+static class Body_HandleBodyTemperature_CutsceneHold {
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        return CutsceneHold.Release(instructions, CutsceneHold.BodyMethod);
+    }
+}
+
+[HarmonyPatch(typeof(Body), "HandlePeriodicChecks")]
+static class Body_HandlePeriodicChecks_CutsceneHold {
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        return CutsceneHold.Release(instructions, CutsceneHold.BodyMethod);
+    }
+}
+
+[HarmonyPatch(typeof(Body), "HandleVariableUpdates")]
+static class Body_HandleVariableUpdates_CutsceneHold {
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        return CutsceneHold.Release(instructions, CutsceneHold.BodyMethod);
+    }
+}
+
+[HarmonyPatch(typeof(Body), "HandleRadiationSickness")]
+static class Body_HandleRadiationSickness_CutsceneHold {
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
+        return CutsceneHold.Release(instructions, CutsceneHold.BodyMethod);
     }
 }
 

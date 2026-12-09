@@ -711,6 +711,12 @@ public class ServerMain : MonoBehaviour {
 
 
     public static void LateSpawnLocation(NetBody b) {
+        if (WorldGeneration.world != null && WorldGeneration.world.biomeDepth == 11) {
+            b.SetBodyPosition(Util.LabSpawnPosition());
+            if (b != null && b.plr != null)
+                PlayerCheckpoint.ReclaimGear(b.plr.playerId);
+            return;
+        }
         if (WorldSpawn.Applies(WorldGeneration.world)) {
             b.SetBodyPosition(WorldSpawn.Pos);
             if (b != null && b.plr != null)

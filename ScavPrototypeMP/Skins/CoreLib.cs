@@ -46,8 +46,25 @@ namespace Together {
         }
 
         internal static Type Type(string fullName) {
-            Assembly assembly = Latest;
-            return assembly == null ? null : assembly.GetType(fullName, false);
+            Type best = null;
+            Version bestVersion = null;
+            foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+                if (!IsCoreAssembly(assembly, out Version version))
+                    continue;
+                Type type;
+                try {
+                    type = assembly.GetType(fullName, false);
+                } catch (Exception) {
+                    continue;
+                }
+                if (type == null)
+                    continue;
+                if (best == null || version > bestVersion) {
+                    best = type;
+                    bestVersion = version;
+                }
+            }
+            return best;
         }
 
         internal static Type Api {
@@ -61,6 +78,171 @@ namespace Together {
         }
 
         internal static Type Bridge => Type("CUCoreLib.Networking.MultiplayerBridge");
+
+        static readonly Version MinUiVersion = new Version(1, 2);
+        static Type _ui;
+        static int _uiAssemblyCount = -1;
+
+        // any loaded 1.2+ build. the type stayed CUCoreUI, the namespace and Open signature did not.
+        internal static Type Ui {
+            get {
+                Assembly[] loaded = AppDomain.CurrentDomain.GetAssemblies();
+                if (loaded.Length == _uiAssemblyCount)
+                    return _ui;
+                _uiAssemblyCount = loaded.Length;
+                _ui = FindUi(loaded);
+                return _ui;
+            }
+        }
+
+        internal static string LoadedNote {
+            get {
+                string note = null;
+                foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
+                    if (!IsCoreAssembly(assembly, out Version version))
+                        continue;
+                    string bit = assembly.GetName().Name + " " + version;
+                    note = note == null ? bit : note + ", " + bit;
+                }
+                return note == null ? "No CUCore assembly is loaded." : "Loaded " + note + ".";
+            }
+        }
+
+        internal static object OpenScreen(string json, object host) {
+            Type ui = Ui;
+            if (ui == null || json == null)
+                return null;
+            MethodInfo open = PickOpen(ui);
+            if (open == null)
+                return null;
+            try {
+                return open.Invoke(null, OpenArgs(open, json, host));
+            } catch (TargetInvocationException ex) {
+                Plugin.log.LogError("CUCoreUI.Open failed: " + (ex.InnerException ?? ex).Message);
+                return null;
+            } catch (Exception ex) {
+                Plugin.log.LogError("CUCoreUI.Open failed: " + ex.Message);
+                return null;
+            }
+        }
+
+        static Type FindUi(Assembly[] loaded) {
+            Type best = null;
+            Version bestVersion = null;
+            bool bestExact = false;
+            for (int i = 0; i < loaded.Length; i++) {
+                Assembly assembly = loaded[i];
+                if (!IsCoreAssembly(assembly, out Version version))
+                    continue;
+                if (version.Major > 0 && version < MinUiVersion)
+                    continue;
+                Type exact = null;
+                try {
+                    exact = assembly.GetType("CUCoreLib.Helpers.CUCoreUI", false);
+                } catch (Exception) {
+                }
+                Type type = PickOpen(exact) != null ? exact : FindUiByName(assembly);
+                if (type == null)
+                    continue;
+                bool exactHit = type == exact;
+                if (best == null || version > bestVersion || (version == bestVersion && exactHit && !bestExact)) {
+                    best = type;
+                    bestVersion = version;
+                    bestExact = exactHit;
+                }
+            }
+            return best;
+        }
+
+        static Type FindUiByName(Assembly assembly) {
+            Type[] types;
+            try {
+                types = assembly.GetTypes();
+            } catch (ReflectionTypeLoadException ex) {
+                types = ex.Types;
+            } catch (Exception) {
+                return null;
+            }
+            if (types == null)
+                return null;
+            for (int i = 0; i < types.Length; i++) {
+                Type type = types[i];
+                if (type == null || type.Name != "CUCoreUI")
+                    continue;
+                if (PickOpen(type) != null)
+                    return type;
+            }
+            return null;
+        }
+
+        static MethodInfo PickOpen(Type type) {
+            if (type == null)
+                return null;
+            MethodInfo withHost = null;
+            MethodInfo textOnly = null;
+            BindingFlags flags = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+            foreach (MethodInfo method in type.GetMethods(flags)) {
+                if (method.Name != "Open" || method.IsGenericMethodDefinition)
+                    continue;
+                ParameterInfo[] ps = method.GetParameters();
+                if (ps.Length == 0 || ps[0].ParameterType != typeof(string))
+                    continue;
+                if (ps.Length == 1) {
+                    if (textOnly == null)
+                        textOnly = method;
+                    continue;
+                }
+                Type hostType = ps[1].ParameterType;
+                if (hostType == typeof(object))
+                    return method;
+                if (!hostType.IsValueType && withHost == null)
+                    withHost = method;
+            }
+            return withHost ?? textOnly;
+        }
+
+        static object[] OpenArgs(MethodInfo open, string json, object host) {
+            ParameterInfo[] ps = open.GetParameters();
+            object[] args = new object[ps.Length];
+            args[0] = json;
+            for (int i = 1; i < ps.Length; i++) {
+                ParameterInfo p = ps[i];
+                Type want = p.ParameterType;
+                if (i == 1 && host != null && (want == typeof(object) || want.IsAssignableFrom(host.GetType()))) {
+                    args[i] = host;
+                    continue;
+                }
+                if (p.HasDefaultValue && p.DefaultValue != DBNull.Value) {
+                    args[i] = p.DefaultValue;
+                    continue;
+                }
+                if (want.IsValueType && Nullable.GetUnderlyingType(want) == null)
+                    args[i] = Activator.CreateInstance(want);
+                else
+                    args[i] = null;
+            }
+            return args;
+        }
+
+        static bool IsCoreAssembly(Assembly assembly, out Version version) {
+            version = new Version(0, 0);
+            AssemblyName name;
+            try {
+                name = assembly.GetName();
+            } catch (Exception) {
+                return false;
+            }
+            string n = name.Name;
+            if (string.IsNullOrEmpty(n))
+                return false;
+            bool core = string.Equals(n, "CUCoreLib", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, "CUCoreUI", StringComparison.OrdinalIgnoreCase)
+                || n.StartsWith("CUCoreLib.", StringComparison.OrdinalIgnoreCase);
+            if (!core)
+                return false;
+            version = name.Version ?? version;
+            return true;
+        }
     }
 
     internal static class CoreMp {

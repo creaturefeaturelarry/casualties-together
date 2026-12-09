@@ -658,16 +658,14 @@ public static class ProfileConsent {
 
     static void OpenDialog() {
         CloseScreen();
-        Type ui = CoreUiType();
         string json = LoadLayout();
-        if (ui == null || json == null) {
-            Plugin.log.LogError("Ban reason dialog needs the CUCoreLib UI runtime.");
+        if (CoreLib.Ui == null || json == null) {
+            Plugin.log.LogError("Ban reason dialog needs the CUCoreLib UI runtime. " + CoreLib.LoadedNote);
             _banOpen = false;
             return;
         }
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
         _confirmed = false;
-        _screen = open.Invoke(null, new object[] { json, _host });
+        _screen = CoreLib.OpenScreen(json, _host);
         if (_screen == null) {
             Plugin.log.LogError("CUCoreUI could not open BanReasonDialog.");
             _banOpen = false;
@@ -789,15 +787,6 @@ public static class ProfileConsent {
         if (get == null)
             return null;
         return get.MakeGenericMethod(typeof(TMP_InputField)).Invoke(_screen, new object[] { "reason" }) as TMP_InputField;
-    }
-
-    static Type CoreUiType() {
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name != "CUCoreLib")
-                continue;
-            return assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static string LoadLayout() {
