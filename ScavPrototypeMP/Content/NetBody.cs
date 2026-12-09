@@ -1837,6 +1837,7 @@ internal static class RevivePlace {
     // stale client sync still has the ground position until the pickup packet lands
     public float piggybackStartedUnscaled;
     bool carryPoseAligned;
+    Vector2[] carryRootLimbPos;
 
     // charType: 0 experiment, 1 milky, 2 dune - milky sits lower half while carried
     public bool WantsMilkyCarrySit() {
@@ -2028,8 +2029,64 @@ internal static class RevivePlace {
                 torsorb.MoveRotation(targettorsorb.rotation);
             }
 
+            Vector2 withCarrier = targetbody.rb != null ? targetbody.rb.velocity : Vector2.zero;
+            FollowCarryRoot(target_uppertorso_pos, withCarrier);
         }
 
+    }
+
+    // root velocity matches the carrier, so the main body cannot fall off.
+    // limb positions are put back after the root moves, and those limbs stay simulated.
+    void FollowCarryRoot(Vector2 rootPos, Vector2 vel) {
+        if (body == null || body.rb == null)
+            return;
+        Limb[] limbs = body.limbs;
+        int n = limbs != null ? limbs.Length : 0;
+        if (carryRootLimbPos == null || carryRootLimbPos.Length < n)
+            carryRootLimbPos = new Vector2[n];
+        for (int i = 0; i < n; i++) {
+            Rigidbody2D limbRb = limbs[i] != null ? limbs[i].rb : null;
+            carryRootLimbPos[i] = limbRb != null ? limbRb.position : Vector2.zero;
+        }
+        body.rb.gravityScale = 0f;
+        body.rb.velocity = vel;
+        body.rb.angularVelocity = 0f;
+        body.rb.position = rootPos;
+        for (int i = 0; i < n; i++) {
+            if (limbs[i] == null || limbs[i].rb == null)
+                continue;
+            limbs[i].rb.position = carryRootLimbPos[i];
+        }
+    }
+
+    internal void MatchCarryRootVelocity() {
+        if (piggybacking_on == null || body == null || body.rb == null)
+            return;
+        Body carrier = piggybacking_on.body;
+        if (carrier == null || carrier.rb == null)
+            return;
+        body.rb.gravityScale = 0f;
+        body.rb.velocity = carrier.rb.velocity;
+        body.rb.angularVelocity = 0f;
+    }
+
+    static void SetCarryCollision(Body a, Body b, bool ignore) {
+        if (a == null || b == null)
+            return;
+        Collider2D[] ac = a.GetComponentsInChildren<Collider2D>(true);
+        Collider2D[] bc = b.GetComponentsInChildren<Collider2D>(true);
+        for (int i = 0; i < ac.Length; i++) {
+            Collider2D ca = ac[i];
+            if (ca == null || ca.isTrigger)
+                continue;
+            for (int j = 0; j < bc.Length; j++) {
+                Collider2D cb = bc[j];
+                if (cb == null || cb.isTrigger || cb == ca)
+                    continue;
+                if (Physics2D.GetIgnoreCollision(ca, cb) != ignore)
+                    Physics2D.IgnoreCollision(ca, cb, ignore);
+            }
+        }
     }
 
 
@@ -2124,6 +2181,7 @@ internal static class RevivePlace {
             piggybacking_on = target;
             target.carrying_person = this;
             piggybackStartedUnscaled = Time.unscaledTime;
+            SetCarryCollision(body, target.body, true);
 
             // play climbing sound effect, maybe backpack is good enough
             //OG: PlayerCamera.PlayBackpackSound (but only the sound id)
@@ -2160,6 +2218,8 @@ internal static class RevivePlace {
 
 
             var carrier = piggybacking_on;
+            if (body.rb != null)
+                body.rb.gravityScale = 1f;
             carryPoseAligned = false;
             piggybacking_on.carrying_person = null;
             piggybacking_on = null;
