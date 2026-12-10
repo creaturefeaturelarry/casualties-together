@@ -17,6 +17,7 @@ internal static class PatchLoader {
         Patch(harmony, typeof(WoundView), "Start", Type.EmptyTypes, typeof(WoundViewStartPatch), null, "Postfix");
         Patch(harmony, typeof(WoundView), "UpdateView", Type.EmptyTypes, typeof(WoundViewUpdatePatch), null, "Postfix");
         Patch(harmony, typeof(PlayerCamera), "Awake", Type.EmptyTypes, typeof(PlayerCameraAwakePatch), null, "Postfix");
+        Patch(harmony, typeof(MinigameBase), "Start", Type.EmptyTypes, typeof(MinigameHandPatch), null, "Postfix");
         PatchSetter(harmony, typeof(SpriteRenderer), "sprite", typeof(SkinSpritePatch), "Prefix");
         Patch(harmony, typeof(Body), "SwitchDir", Type.EmptyTypes, typeof(BodySwitchDirPatch), null, "Postfix");
         Patch(harmony, typeof(Wearable), "CreateSprites", new[] { typeof(Body), typeof(WearableSpriteSwap) },

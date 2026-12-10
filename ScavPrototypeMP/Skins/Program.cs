@@ -666,10 +666,12 @@ public class SpriteReplacerPlugin : MonoBehaviour {
 
         string bodyPath = Path.Combine(basePath, "Body");
         string headPath = Path.Combine(basePath, "Head");
+        string minigamePath = Path.Combine(basePath, "Hands");
         string itemPath = Path.Combine(basePath, ItemSkins.FolderName);
         // empty prepared dirs are not a character. need pngs.
         return (Directory.Exists(bodyPath) && Directory.GetFiles(bodyPath, "*.png").Length > 0) ||
                (Directory.Exists(headPath) && Directory.GetFiles(headPath, "*.png").Length > 0) ||
+               (Directory.Exists(minigamePath) && Directory.GetFiles(minigamePath, "*.png").Length > 0) ||
                (Directory.Exists(itemPath) && Directory.GetFiles(itemPath, "*.png").Length > 0);
     }
 
@@ -681,11 +683,14 @@ public class SpriteReplacerPlugin : MonoBehaviour {
 
         // skin.json is the whole skin, PNG folders are not read.
         if (SkinJsonFile.Exists(SlotDirectory(character))) {
+            // json is not well documented so minigame temporarily loads from folder..
             LoadSpritesFromJson(character);
+            LoadSpritesFromFolder(character,"Hands");
         } else {
             LoadSpritesFromFolder(character, "Body");
             LoadSpritesFromFolder(character, "Head");
             LoadSpritesFromFolder(character, "WoundView");
+            LoadSpritesFromFolder(character,"Hands");
         }
 
         LocalSkinLeft.Link(LoadedSprites);
@@ -792,6 +797,28 @@ public class SpriteReplacerPlugin : MonoBehaviour {
                 sr.sprite = replacement;
             }
         }
+    }
+
+    public static void ApplyReplacementToMinigameHand() {
+        log.l("replace");
+        for (int i = 0; i < MinigameBase.main.handSprites.Length; i++) {
+            if (LoadedSprites.TryGetValue(MinigameBase.main.handSprites[i].name, out Sprite handSprite)) {
+                MinigameBase.main.handSprites[i] = handSprite;
+            }
+        }
+
+        
+        
+        //Image minigameHand = null;
+        //foreach (var image in PlayerCamera.main.mainCanvas.GetComponentsInChildren<Image>()) {
+        //    if (image.name.Contains("Hand")) {
+        //        minigameHand = image;
+        //    }
+        //}
+        //if (minigameHand == null) return;
+        //if (LoadedSprites.TryGetValue(minigameHand.sprite.name, out Sprite handSprite)) {
+        //    minigameHand.sprite = handSprite;
+        //}
     }
 
     public static bool IsDefaultSlotName(string slot) {

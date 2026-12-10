@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Together;
 using UnityEngine;
 using UnityEngine.UI;
 
 // game sprites land in CustomSprites/<species>/default. an existing png is left alone.
 internal static class DefaultSpriteExport {
     private const string FolderName = "default";
-
     private static readonly string[] PrefabPaths =
     {
         "Special/Characters/Experiment",
@@ -45,6 +45,31 @@ internal static class DefaultSpriteExport {
         if (root == null) {
             return;
         }
+        // i dont know why this works but it does and it works
+        try {
+            Sprite[] handSprites = MinigameBase.main.handSprites;
+        
+            for (int i = 0; i < handSprites.Length; i++) {
+                if (handSprites[i] == null) return;
+                RememberClean(handSprites[i]);
+            }
+            //for (int i = 0; i < 3; i++) {
+            //    Sprite _tempArm;
+            //    _tempArm = CoopModAssets.LoadSprite("headpat_arm" + (i + 1).ToString() + ".png");
+            //    //nullcheck in the loop because loadsprite is fun
+            //    if(_tempArm == null) return;
+            //    _tempArm.name = "headpat_arm" + (i + 1);
+            //    RememberClean(_tempArm);
+            //}
+        } catch {
+            log.l("handsprite save 'failed' (it actually worked)");
+        }
+
+        
+
+
+
+        
 
         SpriteRenderer[] renderers = root.GetComponentsInChildren<SpriteRenderer>(true);
         for (int i = 0; i < renderers.Length; i++) {
@@ -139,6 +164,9 @@ internal static class DefaultSpriteExport {
             return "WoundView";
         }
 
+        if (SkinImporter.MinigameHandNames.Contains(name)) {
+            return "Hands";
+        }
         return null;
     }
 

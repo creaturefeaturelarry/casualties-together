@@ -90,7 +90,28 @@ internal static class SkinImporter {
         "thoraxMiddle",
         "thoraxOutline"
     };
-
+    internal static readonly HashSet<string> MinigameHandNames = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "handWrenchClick",
+        "handWrenchIdle",
+        "handAmputated",
+        "handTweezersClick",
+        "handTweezersIdle",
+        "handPointClick",
+        "handPointIdle1",
+        "handPointIdle2",
+        "handGraspIdle1",
+        "handGraspIdle2",
+        "handGraspClick",
+        "handSelfHarmIdle",
+        "handSelfHarmGrab",
+        "handLockpickIdle",
+        "handLockpickUse",
+        "handSharp",
+        //"headpat_arm1",
+        //"headpat_arm2",
+        //"headpat_arm3",
+    };
     // milky/dune slots store the live limb names. the zip used to keep only experiment
     // names, so peers received the wound pngs and none of the body.
     internal static readonly HashSet<string> SpeciesLiveNames = new HashSet<string>(StringComparer.Ordinal)
