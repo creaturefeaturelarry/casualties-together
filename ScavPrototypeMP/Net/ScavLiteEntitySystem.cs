@@ -142,7 +142,7 @@ namespace Together {
 
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.AlwaysRollback)]
         internal SyncVar<Vector2> _position;
-        private SyncVar<Vector2_4byte_200> _velocity;
+        internal SyncVar<Vector2_4byte_200> _velocity; // from private for CharSync remote climber fix
 
         private SyncVar<SByteScalarVec2> _moveDir;
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.SyncGroup4)]
@@ -797,7 +797,7 @@ namespace Together {
             base.Update();
 
             if (IsServer) {
-                if (CreateCharacter() && nb.IsLocal) {
+                if (CreateCharacter() && (nb.IsLocal || nb.IsPlayer)) { // keep remote players publishing on missed/smoothed ticks wo the 30hz tick on every npc
                     WriteBodyData();
                 }
             }
@@ -816,6 +816,10 @@ namespace Together {
         }
 
         internal void WriteBodyData() {
+            if (nb == null || nb.body == null)
+                // body might've been destroyed but keep the syncbody alive
+                return;
+
             _position.Value = nb.GetPosition();
             _velocity.Value = nb.rb != null ? nb.rb.velocity : Vector2.zero;
 
@@ -898,6 +902,9 @@ namespace Together {
 
                 if (Net.IsServer || SharedMain.PositionIsInSimulatedChunk(nb.position)) {
                     if (nb.body.standing) {
+                        if (!Net.IsServer && body.rb != null && body.rb.interpolation != RigidbodyInterpolation2D.None) {
+                            body.rb.interpolation = RigidbodyInterpolation2D.None; // unity rb interp fights _position.InterpolatedValue
+                        }
                         Vector2 interp = _position.InterpolatedValue;
                         nb.SetBodyPosition(interp);
                         EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, interp);

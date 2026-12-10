@@ -71,7 +71,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             }
         }
 
-        Tick = Net.ServerTick;
+        Tick = ClientMain.NextSyncSeq(); // Net.ServerTick; 
     }
 
 
@@ -131,9 +131,16 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             WritePiggyback(nb);
         }
 
+        Vector2 targetvel = (Vector2)this.velocity;
+
         if (nb.piggybacking_on == null && !keepCrateRagdoll) {
-            // every packet places the body, then the velocity below carries it until the next one.
-            nb.SetBodyPosition(this.pos);
+            if (Net.IsServer && nb.IsPlayer && !nb.IsBodyLocal() && body.standing && (this.pos - (Vector2)body.transform.position).sqrMagnitude <= 6.25f) {
+                nb._hostTargetPos = this.pos;
+                nb._hostTargetVel = targetvel;
+                nb._hasHostTarget = true; // smooth in FixedUpdate instead of snapping rb.position mid-frame
+            } else {
+                nb.SetBodyPosition(this.pos);
+            }
 
             if (body.IsBodyLocal() && body.alive) {
                 ConsoleScript.instance.noClipPos = this.pos;
@@ -149,16 +156,20 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             body.targetLookPos = this.targetLookPos;
         body.ApplyReplicatedFacing(isRight);
         body.crouching = this.crouching;
-        // same tick or older than the hand toggle. that packet was built on the main hand.
-        if (!nb.handSwitched || LiteEntitySystem.Utils.SequenceDiff(Tick, nb.handSwitchTick) > 0)
+        // old in-flight packets still carry pre-toggle hand, wait for echo or rtt window
+        if (nb.handSwitched) {
+            if (offHand == (body.handSlot != 0) || Time.realtimeSinceStartupAsDouble >= nb.handSwitchUntil) {
+                nb.handSwitched = false;
+                body.handSlot = offHand ? 1 : 0;
+            }
+        } else {
             body.handSlot = offHand ? 1 : 0;
+        }
 
         nb.moveDir = compressedmoveDir;
         if (body.conscious) {
             body.moveDir = moveDir;
         }
-
-        Vector2 targetvel = (Vector2)this.velocity;
 
         // setVelocity writes every limb. doing that while carried cancels the ragdoll flop and yanks them off the chest.
         // a standing packet's velocity is ~0 and would cancel the fall that just ragdolled them.
@@ -228,6 +239,11 @@ static class RemoteLean {
 
     static readonly Dictionary<int, Sample> Map = new Dictionary<int, Sample>();
 
+    internal static void Forget(Body body) {
+        if (body != null)
+            Map.Remove(body.GetInstanceID());
+    }
+
     public static void Note(Body body, Vector2 packetVel) {
         if (body == null || body.IsBodyLocal() || !body.standing)
             return;
@@ -278,8 +294,15 @@ static class Body_FixedUpdate_RemoteLean {
         if (!Net.IsRunning)
             return;
         RemoteLean.Step(__instance);
-        if (__instance.TryGetNetBody(out NetBody carried))
-            carried.MatchCarryRootVelocity();
+        if (__instance.TryGetNetBody(out NetBody nb)) {
+            if (!Net.IsServer && !__instance.IsBodyLocal() && __instance.standing && __instance.rb != null && nb.syncBody != null) {
+                __instance.rb.gravityScale = 0f;
+                __instance.rb.velocity = nb.syncBody._velocity.Value;
+            }
+            // currentClimbable was null and grounded was False, so on every 
+            // FixedUpdate tick rb.velocity.y was increasing due to gravity.
+            nb.MatchCarryRootVelocity();
+        }
     }
 }
 
