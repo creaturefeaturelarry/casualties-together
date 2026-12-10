@@ -294,8 +294,15 @@ static class Body_FixedUpdate_RemoteLean {
         if (!Net.IsRunning)
             return;
         RemoteLean.Step(__instance);
-        if (__instance.TryGetNetBody(out NetBody carried))
-            carried.MatchCarryRootVelocity();
+        if (__instance.TryGetNetBody(out NetBody nb)) {
+            if (!Net.IsServer && !__instance.IsBodyLocal() && __instance.standing && __instance.rb != null && nb.syncBody != null) {
+                __instance.rb.gravityScale = 0f;
+                __instance.rb.velocity = nb.syncBody._velocity.Value;
+            }
+            // currentClimbable was null and grounded was False, so on every 
+            // FixedUpdate tick rb.velocity.y was increasing due to gravity.
+            nb.MatchCarryRootVelocity();
+        }
     }
 }
 

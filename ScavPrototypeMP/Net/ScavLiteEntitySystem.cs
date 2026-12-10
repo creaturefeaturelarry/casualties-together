@@ -142,7 +142,7 @@ namespace Together {
 
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.AlwaysRollback)]
         internal SyncVar<Vector2> _position;
-        private SyncVar<Vector2_4byte_200> _velocity;
+        internal SyncVar<Vector2_4byte_200> _velocity; // from private for CharSync remote climber fix
 
         private SyncVar<SByteScalarVec2> _moveDir;
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.SyncGroup4)]
