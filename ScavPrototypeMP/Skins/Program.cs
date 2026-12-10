@@ -800,25 +800,12 @@ public class SpriteReplacerPlugin : MonoBehaviour {
     }
 
     public static void ApplyReplacementToMinigameHand() {
-        log.l("replace");
         for (int i = 0; i < MinigameBase.main.handSprites.Length; i++) {
             if (LoadedSprites.TryGetValue(MinigameBase.main.handSprites[i].name, out Sprite handSprite)) {
                 MinigameBase.main.handSprites[i] = handSprite;
             }
         }
-
         
-        
-        //Image minigameHand = null;
-        //foreach (var image in PlayerCamera.main.mainCanvas.GetComponentsInChildren<Image>()) {
-        //    if (image.name.Contains("Hand")) {
-        //        minigameHand = image;
-        //    }
-        //}
-        //if (minigameHand == null) return;
-        //if (LoadedSprites.TryGetValue(minigameHand.sprite.name, out Sprite handSprite)) {
-        //    minigameHand.sprite = handSprite;
-        //}
     }
 
     public static bool IsDefaultSlotName(string slot) {
