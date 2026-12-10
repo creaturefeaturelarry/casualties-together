@@ -34,6 +34,7 @@ public static class CoopKeybinds {
     public const string inventory = prefix + "inventory"; // keyCode.I 
     public const string piggyback = prefix + "piggyback"; // keyCode.P 
     public const string showplrs = prefix + "showplrs"; // keyCode.LeftShift 
+    public const string itemlink = prefix + "itemlink"; // keyCode.LeftControl. Holding this and clicking LMB links an item in chat! (and opens chat)
 
     public static Dictionary<string, KeyCode> as_dict = new Dictionary<string, KeyCode> {
         { CoopKeybinds.pointfingerat, KeyCode.Mouse2 },
@@ -48,6 +49,7 @@ public static class CoopKeybinds {
         { CoopKeybinds.carry, KeyCode.O },
         { CoopKeybinds.inventory, KeyCode.I },
         { CoopKeybinds.showplrs, KeyCode.LeftShift },
+        { CoopKeybinds.itemlink, KeyCode.LeftControl },
     };
     public static bool IsWoundViewSameAsOG() {
         return KeyBinds.GetBind(CoopKeybinds.woundview) == KeyBinds.GetBind("woundview");

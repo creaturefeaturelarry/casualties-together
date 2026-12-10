@@ -328,7 +328,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
         var guiEv = Event.current;
         ItemChat.TrackGuiCtrl(guiEv);
-        if (CHAT_textbox_input_focused && guiEv.type == EventType.MouseDown && guiEv.button == 0 && guiEv.control) {
+        if (CHAT_textbox_input_focused && guiEv.type == EventType.MouseDown && guiEv.button == 0 && ItemChat.CtrlHeld) {
             if (LinkHovered()) guiEv.Use();
         }
 
@@ -437,7 +437,7 @@ public class Chat : CasualtiesTogetherSingleton {
                         te.MoveTextEnd();
                         _chatinput_changed = true;
                     }
-                    if (ev.type == EventType.MouseDown && ev.button == 0 && ev.control) {
+                    if (ev.type == EventType.MouseDown && ev.button == 0 && ItemChat.CtrlHeld) {
                         ev.Use();
                     } else if (ev.type == EventType.KeyDown && ev.keyCode == KeyCode.Backspace) {
                         // Delete entire [ItemName (xx%)] when deleted w/a single backspace 
