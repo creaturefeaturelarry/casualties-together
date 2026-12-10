@@ -1992,16 +1992,14 @@ internal static class RevivePlace {
             body.crouchAmount = piggybacking_on.body.crouchAmount;
 
             if (body.alive) {
-                // alive: shift the whole pose onto the back and lerp limb velocity toward the carrier.
-                // that is the old piggyback. only a dead body stays loose.
-                SetBodyPosition(target_uppertorso_pos);
-                Vector2 carrierVel = targetbody.rb.velocity;
-                foreach (Limb item in body.limbs) {
-                    if (item == null || item.rb == null) {
-                        continue;
-                    }
-                    item.rb.velocity = Vector2.Lerp(item.rb.velocity, carrierVel, 0.2f);
+                // only pin the torso so limbs swing at normal physics speed
+                Vector2 chestDelta = target_uppertorso_pos - torsorb.position;
+                if (chestDelta.sqrMagnitude > 1f) {
+                    SetBodyPosition(target_uppertorso_pos);
+                } else {
+                    torsorb.position = target_uppertorso_pos;
                 }
+                Vector2 carrierVel = targetbody.rb.velocity;
                 torsorb.velocity = carrierVel;
                 Limb upperLimb = body.GetUpperTorso();
                 Rigidbody2D upper = upperLimb != null && upperLimb.rb != null ? upperLimb.rb : torsorb;
