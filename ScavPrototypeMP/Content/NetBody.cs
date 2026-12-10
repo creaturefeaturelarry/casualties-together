@@ -695,9 +695,9 @@ public class NetBody : MonoBehaviour {
         HugSession.TickArms();
 
         // consoleScript noclip writes carrier transform in Update - after FixedUpdate pin.
-        if (piggybacking_on != null && body != null) {
-            HandlePiggybackUpdate();
-        }
+        // if (piggybacking_on != null && body != null) {
+        //     HandlePiggybackUpdate();
+        // }
 
         if (!last_alive && !body.alive) { // because body is not losing its temperature when dead for some reason
             body.temperature = Mathf.Lerp(36.6f, WorldGeneration.world.ambientTemperature, Mathf.Clamp01((float)((Time.timeAsDouble - timeOfDeath) / 30.0)));
@@ -2042,8 +2042,8 @@ internal static class RevivePlace {
                 torsorb.MoveRotation(targettorsorb.rotation);
             }
 
-            Vector2 withCarrier = targetbody.rb != null ? targetbody.rb.velocity : Vector2.zero;
-            FollowCarryRoot(target_uppertorso_pos, withCarrier);
+            // Vector2 withCarrier = targetbody.rb != null ? targetbody.rb.velocity : Vector2.zero;
+            // FollowCarryRoot(target_uppertorso_pos, withCarrier);
         }
 
     }
