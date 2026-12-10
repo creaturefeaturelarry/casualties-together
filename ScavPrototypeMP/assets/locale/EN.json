@@ -555,6 +555,7 @@
     "casualtiestogether_gameset_casualtiestogether_woundview": "MP Another's Healthpanel",
     "casualtiestogether_gameset_casualtiestogether_inventory": "MP Another's Inventory",
     "casualtiestogether_gameset_casualtiestogether_showplrs": "MP Show players",
+    "casualtiestogether_gameset_casualtiestogether_itemlink": "MP Display item in chat",
     "casualtiestogether_gameset_mpmute": "Mute",
     "casualtiestogether_gameset_mpmutedsc": "Silence this window. This is not saved. A headless server turns it on by itself.",
     "casualtiestogether_discord_joinrequest": "Discord Join Request",
