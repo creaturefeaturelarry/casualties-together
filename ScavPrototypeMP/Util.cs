@@ -1817,6 +1817,10 @@ public static class Util {
 
 
 
+    public static float GetFacing(this Body body) {
+        return body.isRight ? 1f : -1f;
+    }
+
     public static void SwitchDirLookAt(this Body body, Vector2 targetLookAt) {
         if ((body.isRight && body.targetLookPos.x < body.transform.position.x) || (!body.isRight && body.targetLookPos.x > body.transform.position.x)) {
             body.SwitchDir();
