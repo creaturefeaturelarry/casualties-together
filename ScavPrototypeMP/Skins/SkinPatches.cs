@@ -103,3 +103,11 @@ public class PlayerCameraAwakePatch {
         WoundViewIntegration.ApplyAll();
     }
 }
+
+[HarmonyPatch(typeof(MinigameBase), "Start")]
+public class MinigameHandPatch {
+    static void Postfix() {
+        SpriteReplacerPlugin.ApplyReplacementToMinigameHand();
+        
+    }
+}

@@ -11,6 +11,7 @@ internal static class StockSpriteCopy {
             return false;
         string name = Path.GetFileName(file);
         return Same(file, Path.Combine(species, "default", "Head", name))
+            || Same(file, Path.Combine(species, "default", "Hands", name))
             || Same(file, Path.Combine(species, "default", "Body", name));
     }
 
