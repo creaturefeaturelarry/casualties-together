@@ -12,7 +12,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/creaturefeaturelarry/casualties-together?style=flat-square&include_prereleases&logo=github&label=Version)](https://github.com/creaturefeaturelarry/casualties-together/releases/latest)
 [![Github Downloads](https://img.shields.io/github/downloads/creaturefeaturelarry/casualties-together/total?style=flat-square&color=blue&logo=github&label=Downloads)](https://github.com/creaturefeaturelarry/casualties-together/releases)
 [![NexusMods](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fjimmyking9999999%2FMetadata-generator%2Fmain%2Fbadges%2Fcasualties-together.json&style=flat-square&label=NexusMods)](https://www.nexusmods.com/scavprototype/mods/67?tab=files)
-[![Thunderstore](https://img.shields.io/badge/4.6k-a?style=flat-square&color=0066cc&logo=thunderstore&logoColor=white&label=Thunderstore)](https://thunderstore.io/c/casualties-unknown/p/CasualtiesTogether/CasualtiesTogether)
+[![Thunderstore](https://img.shields.io/badge/5.9k-a?style=flat-square&color=0066cc&logo=thunderstore&logoColor=white&label=Thunderstore)](https://thunderstore.io/c/casualties-unknown/p/CasualtiesTogether/CasualtiesTogether)
 [![Game Version](https://img.shields.io/badge/Game_Version-v1.0.2-darkgreen?style=flat-square&logo=steam)](https://store.steampowered.com/app/4576490)
 
 [![Website](https://img.shields.io/badge/Website-a?style=flat-square&color=gray)](https://casutogether.com)
