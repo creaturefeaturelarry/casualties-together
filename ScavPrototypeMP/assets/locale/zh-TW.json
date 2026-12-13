@@ -555,6 +555,7 @@
   "casualtiestogether_gameset_casualtiestogether_woundview": "多人遊戲他人健康介面",
   "casualtiestogether_gameset_casualtiestogether_inventory": "多人遊戲他人物品欄",
   "casualtiestogether_gameset_casualtiestogether_showplrs": "多人遊戲顯示玩家",
+  "casualtiestogether_gameset_casualtiestogether_itemlink": "多人遊戲聊天顯示物品",
   "casualtiestogether_gameset_mpmute": "靜音",
   "casualtiestogether_gameset_mpmutedsc": "停用此視窗。此選項不會儲存。無頭伺服器會自動打開。",
   "casualtiestogether_discord_joinrequest": "Discord 加入請求",
