@@ -28,9 +28,6 @@ public static class Util_MiscSystemExtensions {
             list.Add(value);
     }
 
-    public static T PickRandom<T>(this IEnumerable<T> source) {
-        return source.ElementAt(UnityEngine.Random.Range(0, source.Count()));
-    }
 
     public static float NextFloat(this System.Random r, float min, float max) {
         return (float)(r.NextDouble() * (max - min) + min);
@@ -160,7 +157,7 @@ public static class Util_MiscSystemExtensions {
         return reeeee;
     }
 
-    public static int StableHash(this string s) { // ai generated
+    public static int StableHash(this string s) {
         if (s == null)
             return 0;
 
@@ -198,8 +195,9 @@ public static class Util_MiscSystemExtensions {
         return arr.ToString();
     }
 
-
-    // ai generated
+    public static T PickRandom<T>(this IEnumerable<T> source) {
+        return source.ElementAt(UnityEngine.Random.Range(0, source.Count()));
+    }
     public static void ShuffleRandom<T>(this IList<T> array) {
         for (int i = array.Count - 1; i > 0; i--) {
             int randomIndex = UnityEngine.Random.Range(0, i + 1);
