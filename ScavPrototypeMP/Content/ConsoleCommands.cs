@@ -57,6 +57,18 @@ static class ConsoleScript_HandleDescriptionText_MapNames_MultiplayerPatch {
         names.Sort(StringComparer.OrdinalIgnoreCase);
         return names;
     }
+
+    // stock paints [short - long]. saveandquit's open hint is just the range.
+    static void Postfix(string[] args) {
+        if (args == null || args.Length < 2 || args[0] != "saveandquit")
+            return;
+        ConsoleScript ui = ConsoleScript.instance;
+        if (ui == null || ui.descriptionText == null)
+            return;
+        string from = "[slot - " + SavesystemPatch.MinSlot + " - " + SavesystemPatch.MaxSlot + "]";
+        string to = "[" + SavesystemPatch.MinSlot + " - " + SavesystemPatch.MaxSlot + "]";
+        ui.descriptionText.text = ui.descriptionText.text.Replace(from, to);
+    }
 }
 
 [HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.RegisterAllCommands))]
@@ -1307,6 +1319,40 @@ public class Con : CasualtiesTogetherSingleton {
                 };
 
 
+            }
+
+            {
+                Command saveandquit = ConsoleScript.SearchExact("saveandquit");
+                if (saveandquit == null) throw new Exception("vanilla command 'saveandquit' missing");
+                string slotRange = "[Slots " + SavesystemPatch.MinSlot + " - " + SavesystemPatch.MaxSlot + "] ";
+                if (saveandquit.description == null || !saveandquit.description.StartsWith("[Slots "))
+                    saveandquit.description = slotRange + saveandquit.description;
+                saveandquit.argDescription = new (string shortDesc, string longDesc)[] {
+                    ("slot", SavesystemPatch.MinSlot + " - " + SavesystemPatch.MaxSlot),
+                };
+                saveandquit.action = delegate (string[] args) {
+                    con.CheckArgumentCount(args, 1);
+                    if (!int.TryParse(args[1], out int slot))
+                        throw new Exception("\"" + args[1] + "\" is not a valid integer value! (0, 1, 5, etc)");
+                    if (slot < SavesystemPatch.MinSlot || slot > SavesystemPatch.MaxSlot)
+                        throw new Exception("Slot must be " + SavesystemPatch.MinSlot + " to " + SavesystemPatch.MaxSlot + ".");
+                    con.CheckForWorld();
+                    ConFailIfNotHost();
+                    try {
+                        AccessTools.DeclaredMethod(typeof(ConsoleScript), "CheckForCheats")?.Invoke(con, null);
+                    } catch (TargetInvocationException wrapped) {
+                        if (wrapped.InnerException != null)
+                            throw wrapped.InnerException;
+                        throw;
+                    }
+                    if (WorldGeneration.world.biomeDepth >= 9)
+                        throw new Exception("Cannot save the game at WHERE WE MUST REACH and beyond!");
+                    SavesystemPatch.TrySelectSlot(slot);
+                    WorldGeneration.world.biomeDepth--;
+                    SaveSystem.SaveGame();
+                    PlayerCamera.main.ToMainMenu();
+                    con.LogToConsole("Saved the game to slot " + slot + " and quit to menu.");
+                };
             }
 
         } catch (Exception e) {

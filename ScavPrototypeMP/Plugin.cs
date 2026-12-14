@@ -1247,7 +1247,7 @@ namespace Together {
 
                         yield return new WaitForSecondsRealtime(3f);
 
-                        Con.RunCommand("saveandquit");
+                        Con.RunCommand("saveandquit 1");
 
                     } else {
 
@@ -1267,7 +1267,7 @@ namespace Together {
 
                         yield return new WaitForSecondsRealtime(3f);
 
-                        Con.RunCommand("saveandquit");
+                        Con.RunCommand("saveandquit 1");
 
                         yield return new WaitForSecondsRealtime(3f);
 

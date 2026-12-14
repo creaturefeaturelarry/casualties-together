@@ -1,0 +1,121 @@
+{
+  "version": 2,
+  "name": "SlotSave",
+  "target": "overlay",
+  "width": 1920,
+  "height": 1080,
+  "sortingOrder": 6400,
+  "closeOnEscape": true,
+  "hand": "Grasp",
+  "handIdle": "",
+  "handClick": "",
+  "backdrop": "game",
+  "elements": [
+    {
+      "id": "dimmer",
+      "name": "Dimmer",
+      "type": "image",
+      "anchorMin": [0, 0],
+      "anchorMax": [1, 1],
+      "pos": [0, 0],
+      "size": [0, 0],
+      "sprite": "whitesquare",
+      "imageType": "simple",
+      "color": "#000000C8",
+      "preserveAspect": false,
+      "raycast": true,
+      "children": [
+        {
+          "id": "window",
+          "name": "Window",
+          "type": "panel",
+          "sprite": "uiBlock",
+          "size": [720, 640],
+          "layout": {
+            "type": "vertical",
+            "padding": [24, 24, 64, 24],
+            "spacing": 8,
+            "childAlign": "UpperCenter",
+            "controlWidth": true,
+            "controlHeight": true,
+            "expandWidth": true,
+            "expandHeight": false
+          },
+          "children": [
+            {
+              "id": "close",
+              "name": "Close",
+              "type": "button",
+              "anchorMin": [1, 1],
+              "anchorMax": [1, 1],
+              "pivot": [1, 1],
+              "pos": [-10, -10],
+              "size": [44, 44],
+              "sprite": "uiBlockSmall",
+              "text": "X",
+              "textColor": "#FFFFFFFF",
+              "align": "Center",
+              "onClick": "",
+              "action": "close",
+              "layoutElement": { "ignore": true }
+            },
+            {
+              "id": "title",
+              "name": "Title",
+              "type": "text",
+              "size": [660, 48],
+              "text": "Save slot",
+              "fontSize": 28,
+              "align": "Center",
+              "layoutElement": { "preferredHeight": 48 }
+            },
+            {
+              "id": "slotScroll",
+              "name": "Slot list",
+              "type": "scroll",
+              "size": [660, 500],
+              "sprite": "uiBlockNano",
+              "color": "#3C3C3CFF",
+              "vertical": true,
+              "horizontal": false,
+              "scrollbar": true,
+              "scrollbarWidth": 16,
+              "scrollbarColor": "#2A2A2AFF",
+              "scrollHandleColor": "#8A8A8AFF",
+              "viewportPadding": [8, 20, 8, 8],
+              "fitHeight": "preferred",
+              "layoutElement": { "preferredHeight": 500 },
+              "layout": {
+                "type": "vertical",
+                "padding": [8, 8, 8, 8],
+                "spacing": 6,
+                "childAlign": "UpperCenter",
+                "controlWidth": true,
+                "controlHeight": true,
+                "expandWidth": true,
+                "expandHeight": false
+              },
+              "children": [
+                {
+                  "id": "slotRow",
+                  "name": "Slot",
+                  "type": "button",
+                  "template": true,
+                  "size": [620, 52],
+                  "sprite": "uiBlockSmall",
+                  "text": "Slot",
+                  "textColor": "#FFFFFFFF",
+                  "fontSize": 20,
+                  "align": "Left",
+                  "textPadding": [16, 0, 0, 0],
+                  "onClick": "",
+                  "layoutElement": { "preferredHeight": 52 }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
