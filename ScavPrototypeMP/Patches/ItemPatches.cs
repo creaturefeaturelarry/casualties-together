@@ -74,19 +74,21 @@ public static class Item_OnCollisionEnter2D_MultiplayerPatch {
 internal static class GeigerCounterAudio_Update_MultiplayerPatch {
     internal static bool Prefix(GeigerCounterAudio __instance) {
         if (Net.IsRunning) {
-            if (!__instance.item.battery.hasCharge) {
-                __instance.active = false;
+            var geiger = __instance;
+            var item = geiger.item;
+            if (!geiger.item.battery.hasCharge) {
+                geiger.active = false;
             }
-            if (!__instance.active) {
-                __instance.audioSource.Stop();
+            if (!geiger.active) {
+                geiger.audioSource.Stop();
                 return false;
             }
-            if (!__instance.audioSource.isPlaying) {
-                __instance.audioSource.Play();
+            if (!geiger.audioSource.isPlaying) {
+                geiger.audioSource.Play();
             }
             float irradiateIntensity = 0;
 
-            var overider = __instance.GetOrAddComponent<BodyGetterOverrider>();
+            var overider = geiger.GetOrAddComponent<BodyGetterOverrider>();
             if (overider.TryGetBodyFromParent(out var body) && body.TryGetNetBody(out var nb)) {
                 irradiateIntensity = nb.irradiateIntensity;
             } else if (PlayerCamera.main != null) {
@@ -94,12 +96,13 @@ internal static class GeigerCounterAudio_Update_MultiplayerPatch {
                 irradiateIntensity = PlayerCamera.main.irradiateIntensity;
             }
 
-            int clipIndex = __instance.GetClipIndex(irradiateIntensity);
-            if (__instance.audioSource.clip != __instance.radiationClips[clipIndex]) {
-                __instance.audioSource.clip = __instance.radiationClips[clipIndex];
-                __instance.audioSource.Play();
+            int clipIndex = geiger.GetClipIndex(irradiateIntensity);
+            if (geiger.audioSource.clip != geiger.radiationClips[clipIndex]) {
+                geiger.audioSource.clip = geiger.radiationClips[clipIndex];
+                geiger.audioSource.Play();
             }
 
+            item.nameAppend = Locale.GetOther(geiger.audioSource.isPlaying ? "itemon" : "itemoff");
             return false;
         }
 

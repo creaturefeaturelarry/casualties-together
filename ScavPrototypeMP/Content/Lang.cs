@@ -508,6 +508,9 @@ public static class Lang {
         if (localeName == null) {
             localeName = String.IsNullOrEmpty(SelectedLocale) ? Locale.currentLangName : SelectedLocale;
         }
+        if (String.IsNullOrEmpty(localeName)) {
+            throw new ArgumentNullException();
+        }
         cachedLocaleName = localeName;
         cachedLocale = null;
         failed.Clear();

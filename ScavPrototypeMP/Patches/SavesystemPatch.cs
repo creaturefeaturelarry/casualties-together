@@ -1,5 +1,5 @@
-using HarmonyLib;
 using CasualtiesTogetherUtils;
+using HarmonyLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
@@ -7,6 +7,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Emit;
+using TMPro;
+using Unity.VisualScripting;
 using UnityEngine;
 
 namespace Together;
@@ -709,6 +711,14 @@ public static class SavesystemPatch {
                 return false;
         }
         return true;
+    }
+
+    //OG: PreRunScript.RefreshSaves V1.1.0
+    public static int GetCharacter(string filePath) {
+        byte[] compressed = File.ReadAllBytes(filePath);
+        JObject obj = JObject.Parse(SaveSystem.Unzip(compressed));
+        int charLoad = (int)obj["character"];
+        return charLoad;
     }
 
     internal static string DebugFolder(string name) {

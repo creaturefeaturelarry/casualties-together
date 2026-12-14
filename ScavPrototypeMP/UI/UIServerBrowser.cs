@@ -486,15 +486,15 @@ public static class UIServerBrowser {
                                             } else {
                                                 log.error("TODO: JOIN TO IP");
 
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
-                                                //tODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
+                                                //TODO
                                             }
                                         }
                                         if (Net.IsRunning) {

@@ -2334,6 +2334,9 @@ public class Con : CasualtiesTogetherSingleton {
                     log.l("Loading vanilla world");
                     if (splited.Contains("loadsave")) {
                         PlayerPrefs.SetInt("didbasiccourse", 1);
+
+                        //TODO Read splited to get a file
+
                         prs.LoadRun();
                     } else {
                         prs.StartRun();

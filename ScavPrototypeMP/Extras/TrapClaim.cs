@@ -1509,8 +1509,14 @@ internal static class TrapClaim {
         return false;
     }
 
+    //OG: GroundGlass.OnCollisionEnter2D V1.1.0
     static void ApplyGlassLimb(Limb limb) {
         if (limb == null) {
+            return;
+        }
+        if (limb.prostheticInfo.hasProsthetic) {
+            limb.skinHealth -= 10f;
+            Sound.Play("glass", limb.GetPosition());
             return;
         }
         limb.skinHealth -= Random.Range(25f, 40f);
