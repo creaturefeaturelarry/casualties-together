@@ -94,7 +94,7 @@ public class AutoUpdater : BaseUnityPlugin {
     // separate these functions so that the missing fields can be ignored 
     static bool ShouldStartImmidiately() {
         try {
-            var TARGET_GAME_VERSION = Traverse.Create(typeof(Together.Plugin)).Field(nameof(Together.Plugin.TARGET_GAME_VERSION)).GetValue<string[]>();
+            var TARGET_GAME_VERSION = Traverse.Create(typeof(Together.Plugin)).Field(nameof(Together.Plugin.TARGET_GAME_VERSION_ARRAY)).GetValue<string[]>();
             return (!Together.Plugin.FORCE_DISABLE_MP_MOD && (!Together.Plugin.SUCCESFULLY_INITIALIZED ||
                 !TARGET_GAME_VERSION.Contains(Application.version)
             ));

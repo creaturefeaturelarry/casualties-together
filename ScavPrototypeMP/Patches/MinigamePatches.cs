@@ -1031,9 +1031,10 @@ namespace Together {
 
                 handTransform.eulerAngles = new Vector3(0f, 0f, handVelocity.x * 0.5f);
 
-                //OG: MinigameBase.UpdateHandSprite V501 
-                handTransform.localScale = new Vector3((plr.body?.handSlot == 0) ? 1f : (-1f), 1f, 1f);
-
+                //OG: MinigameBase.UpdateHandSprite V1.1.0
+                if (plr.body != null) {
+                    handTransform.localScale = new Vector3((plr.body.handSlot == 0 || plr.minigame_handsprite == 13) ? 1f : (-1f), 1f, 1f);
+                }
 
                 handSprite.sprite = MinigameBase.main.handSprites[plr.minigame_handsprite];
 

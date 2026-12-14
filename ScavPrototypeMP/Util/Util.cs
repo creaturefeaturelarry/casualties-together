@@ -72,6 +72,18 @@ internal static class SettingsMenu_SelectTab_Patch {
 
 public static class Util_MiscCUExtensions {
 
+    [Obsolete]
+    public static void LoadRun(this PreRunScript prs) {
+        string[] array = (from file in Directory.GetFiles(Application.persistentDataPath, "*.sv")
+                          orderby File.GetLastWriteTime(file) descending
+                          select file).ToArray();
+        if (array.Count() > 0) {
+            var toLoad = array[0];
+            prs.LoadRun(toLoad, SavesystemPatch.GetCharacter(toLoad));
+        } else {
+            throw new Exception("No save file found!");
+        }
+    }
     public static Dictionary<int, List<string>> GetArgAutofill(this Command com) {
         if (com.argAutofill == null) {
             com.argAutofill = new();

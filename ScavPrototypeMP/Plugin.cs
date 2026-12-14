@@ -45,9 +45,11 @@ namespace Together {
 
         internal Harmony harmony;
 
-        public static readonly string[] TARGET_GAME_VERSION = new string[] {
+        public static readonly string TARGET_GAME_VERSION = "1.1.0";
+        public static readonly string[] TARGET_GAME_VERSION_ARRAY = new string[] {
             #if FULLGAME
-            "1.0.2",
+            TARGET_GAME_VERSION,
+            "1.1.0",
             #else
             "7.0.1",
             #endif
@@ -276,7 +278,7 @@ namespace Together {
             harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
             OptimizerMain.Log = Logger;
 
-            if (!TARGET_GAME_VERSION.Contains(Application.version)) {
+            if (!TARGET_GAME_VERSION_ARRAY.Contains(Application.version)) {
                 LoadErrorNotifier.errorstr += $"Mismatching version detected!";
 
                 Together.log.error(LoadErrorNotifier.errorstr);
