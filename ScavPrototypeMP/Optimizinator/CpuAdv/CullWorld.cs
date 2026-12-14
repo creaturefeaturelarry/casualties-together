@@ -30,7 +30,9 @@ internal static class CullWorld
 		internal float OffAt;
 		internal bool Parked;
 		internal bool InGrid;
+		internal bool Wide;
 		internal long Cell;
+		internal List<long> Span;
 		internal bool BodyReady;
 		internal int BodyGen;
 	}
@@ -508,7 +510,8 @@ internal static class CullWorld
 		if (ById.ContainsKey(id))
 			return;
 
-		Bake(go, out Vector2 offset, out Vector2 half);
+		bool climb = go.GetComponent<Climbable>() != null;
+		Bake(go, climb, out Vector2 offset, out Vector2 half);
 		var entry = new Entry
 		{
 			Id = id,
@@ -516,9 +519,12 @@ internal static class CullWorld
 			Pos = go.transform.position,
 			CenterOffset = offset,
 			Half = half,
+			Wide = climb,
 			Enemy = Keep.IsEnemy(go),
 			OffAt = -1f,
 		};
+		if (climb && Net.IsServer && go.TryGetComponent(out TrackerClimbableEntity rope))
+			rope.CaptureWidth();
 		int index = Entries.Count;
 		Entries.Add(entry);
 		ById[id] = index;
@@ -526,8 +532,28 @@ internal static class CullWorld
 		_added++;
 	}
 
-	private static void Bake(GameObject go, out Vector2 offset, out Vector2 half)
+	// a rope's collider is a short box at the middle. the sprite runs the whole drop.
+	internal static void NoteClimbable(GameObject go)
 	{
+		if (go == null || !ById.TryGetValue(go.GetInstanceID(), out int index))
+			return;
+		if (index < 0 || index >= Entries.Count)
+			return;
+		Entry entry = Entries[index];
+		if (entry == null || entry.Go == null)
+			return;
+		Bake(go, true, out Vector2 offset, out Vector2 half);
+		entry.Pos = go.transform.position;
+		entry.CenterOffset = offset;
+		entry.Half = half;
+		entry.Wide = true;
+		Place(entry, index);
+	}
+
+	private static void Bake(GameObject go, bool climb, out Vector2 offset, out Vector2 half)
+	{
+		if (climb && SpanClimbable(go, out offset, out half))
+			return;
 		bool any = false;
 		Bounds box = new Bounds(go.transform.position, Vector3.zero);
 		Collider2D[] cols = go.GetComponentsInChildren<Collider2D>(true);
@@ -840,8 +866,57 @@ internal static class CullWorld
 		return view.DistanceToBox(center.x - entry.Half.x, center.y - entry.Half.y, center.x + entry.Half.x, center.y + entry.Half.y);
 	}
 
+	// endpoints, or the tiled sprite when the points are not built yet. either one is the whole vine.
+	private static bool SpanClimbable(GameObject go, out Vector2 offset, out Vector2 half)
+	{
+		offset = Vector2.zero;
+		half = new Vector2(0.5f, 0.5f);
+		Climbable climb = go.GetComponent<Climbable>();
+		if (climb == null)
+			return false;
+		SpriteRenderer spr = go.GetComponent<SpriteRenderer>();
+		Vector3 lossy = go.transform.lossyScale;
+		float hx = spr != null ? Mathf.Abs(spr.size.x * lossy.x) * 0.5f : 0.5f;
+		float hy = spr != null ? Mathf.Abs(spr.size.y * lossy.y) * 0.5f : 0.5f;
+		Vector2 pos = go.transform.position;
+		bool points = climb.points != null && climb.points.Count >= 2;
+		if (!points && hy < 1f)
+			return false;
+		float minX = pos.x;
+		float maxX = pos.x;
+		float minY = pos.y - hy;
+		float maxY = pos.y + hy;
+		if (points)
+		{
+			minX = maxX = climb.points[0].x;
+			minY = maxY = climb.points[0].y;
+			for (int i = 1; i < climb.points.Count; i++)
+			{
+				Vector2 p = climb.points[i];
+				if (p.x < minX)
+					minX = p.x;
+				if (p.x > maxX)
+					maxX = p.x;
+				if (p.y < minY)
+					minY = p.y;
+				if (p.y > maxY)
+					maxY = p.y;
+			}
+		}
+		float cx = (minX + maxX) * 0.5f;
+		float cy = (minY + maxY) * 0.5f;
+		offset = new Vector2(cx - pos.x, cy - pos.y);
+		half = new Vector2(Mathf.Max(hx, (maxX - minX) * 0.5f, 0.5f), Mathf.Max(hy, (maxY - minY) * 0.5f, 0.5f));
+		return true;
+	}
+
 	private static void Place(Entry entry, int index)
 	{
+		if (entry.Wide)
+		{
+			PlaceWide(entry, index);
+			return;
+		}
 		long next = Key(CellOf(entry.Pos.x), CellOf(entry.Pos.y));
 		if (entry.InGrid && entry.Cell == next && Cells.ContainsKey(next))
 		{
@@ -870,6 +945,79 @@ internal static class CullWorld
 		list.Add(index);
 		if (entry.Go != null && entry.Go.activeSelf)
 			NoteHot(next);
+	}
+
+	// one cell at the middle misses a vine whose end is on screen and whose middle is not.
+	private static void PlaceWide(Entry entry, int index)
+	{
+		Unplace(entry, index);
+		Vector2 center = entry.Pos + entry.CenterOffset;
+		int x0 = CellOf(center.x - entry.Half.x);
+		int x1 = CellOf(center.x + entry.Half.x);
+		int y0 = CellOf(center.y - entry.Half.y);
+		int y1 = CellOf(center.y + entry.Half.y);
+		if (x1 - x0 > 4)
+		{
+			int mid = CellOf(center.x);
+			x0 = mid - 2;
+			x1 = mid + 2;
+		}
+		if (y1 - y0 > 48)
+		{
+			int mid = CellOf(center.y);
+			y0 = mid - 24;
+			y1 = mid + 24;
+		}
+		if (entry.Span == null)
+			entry.Span = new List<long>(8);
+		bool on = entry.Go != null && entry.Go.activeSelf;
+		for (int y = y0; y <= y1; y++)
+		{
+			for (int x = x0; x <= x1; x++)
+			{
+				long key = Key(x, y);
+				entry.Span.Add(key);
+				if (!Cells.TryGetValue(key, out List<int> list))
+				{
+					list = new List<int>(4);
+					Cells[key] = list;
+				}
+				list.Add(index);
+				if (on)
+					NoteHot(key);
+			}
+		}
+		entry.Cell = Key(CellOf(center.x), CellOf(center.y));
+		entry.InGrid = true;
+	}
+
+	private static void Unplace(Entry entry, int index)
+	{
+		if (!entry.InGrid)
+			return;
+		if (entry.Span != null && entry.Span.Count > 0)
+		{
+			for (int s = 0; s < entry.Span.Count; s++)
+			{
+				if (!Cells.TryGetValue(entry.Span[s], out List<int> list))
+					continue;
+				for (int i = list.Count - 1; i >= 0; i--)
+				{
+					if (list[i] == index)
+						list.RemoveAt(i);
+				}
+			}
+			entry.Span.Clear();
+		}
+		else if (Cells.TryGetValue(entry.Cell, out List<int> old))
+		{
+			for (int i = old.Count - 1; i >= 0; i--)
+			{
+				if (old[i] == index)
+					old.RemoveAt(i);
+			}
+		}
+		entry.InGrid = false;
 	}
 
 	private static void NoteHot(long cell)

@@ -1081,6 +1081,7 @@ public static class PlayerCamera_SwitchHands_MultiplayerPatch {
             if (nb != null) {
                 nb.handSwitched = true;
                 nb.handSwitchTick = Net.ServerTick;
+                nb.handSwitchUntil = Time.realtimeSinceStartupAsDouble + plr.rtt_in_seconds_with_margin + 0.15;
                 if (nb.syncBody != null)
                     nb.syncBody.WriteBodyData();
             }

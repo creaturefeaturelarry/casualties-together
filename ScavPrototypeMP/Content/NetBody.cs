@@ -655,8 +655,8 @@ public class NetBody : MonoBehaviour {
             return;
         }
 
-            if (chip_punishment_protocol) {
-                body.eyePanicTime = 1f;
+        if (chip_punishment_protocol) {
+            body.eyePanicTime = 1f;
             // old radiation tick (replaced by mood offset):
             // body.radiationSickness += Time.deltaTime;
             scatterMoodTick += Time.deltaTime;
@@ -695,16 +695,28 @@ public class NetBody : MonoBehaviour {
         HugSession.TickArms();
 
         // consoleScript noclip writes carrier transform in Update - after FixedUpdate pin.
-        if (piggybacking_on != null && body != null) {
-            HandlePiggybackUpdate();
-        }
+        // if (piggybacking_on != null && body != null) {
+        //     HandlePiggybackUpdate();
+        // }
 
         if (!last_alive && !body.alive) { // because body is not losing its temperature when dead for some reason
             body.temperature = Mathf.Lerp(36.6f, WorldGeneration.world.ambientTemperature, Mathf.Clamp01((float)((Time.timeAsDouble - timeOfDeath) / 30.0)));
             body.reversedControls = false;
         } else {
-            if (!SharedMain.LocalWorldIsGenerated) return;
+            UpdateVisuals();
 
+            UpdateMultiplayerBonuses();
+        }
+    }
+
+    void UpdateMultiplayerBonuses() {
+        if (!Net.IsRunning) return;
+        if (!SharedMain.LocalWorldIsGenerated) return;
+
+        var npc = this;
+
+        // Average mood with nearby players
+        {
             if (body.happiness < last_mood && NearBodies.Count > 0) {
                 var happier_body_count = 0;
                 foreach (var ob in NearBodies) {
@@ -716,46 +728,303 @@ public class NetBody : MonoBehaviour {
                 var l = Mathf.Min(((float)happier_body_count) / 8f, 0.5f); // i want this to cap out at 4 players near
                 body.happiness = Mathf.Lerp(body.happiness, last_mood, l);
             }
-
             last_mood = body.happiness;
-        
-
-
-
-            if (NearBodiesDistanceIs5) {
-                //TODO if sleeping bump up the sleep qual
-                // BUT CURRENTLY NOT POSSIBLE CUZ ITS DONE IN ONE FRAME LIKE THAT IN THE Body AA
-            }
-
-            NetBody cprPacient = null;
-            var doCPR = IsPlayer && CPRHandler.PlayerIsPerformingCPR(plr, out cprPacient);
-
-            if (doCPR) {
-                if (plr != null) {
-                    var targetHeight = 0f;
-                    if (plr.BasePlayer.ButtonAttack.Value) {
-                        targetHeight = 1f;
-                    }
-                    cprPress = Mathf.Lerp(cprPress, targetHeight, Time.deltaTime * CPRHandler.GetPushSpeed(this, cprPacient, plr.BasePlayer.ButtonAttack.Value));
-                }
-
-                if (cprPacient.body.IsRagdolling() || cprPacient.body.crouching) {
-                    body.crouching = true;
-                }
-                
-            } else {
-                if (lastCpr) {
-                    cprPress = 0;
-                    body.armsAnimator.StopPlayback();
-                    body.armsAnimator.Play("Grounded");
-                }
-            }
-            lastCpr = doCPR;
-
         }
     }
+
+    internal void _PostUpdateHealthMultiplayer() {
+        if (!Net.IsRunning) return;
+        if (!SharedMain.LocalWorldIsGenerated) return;
+
+
+        var npc = this;
+
+        if (body.alive) {
+
+            // override some values for non-myself characters
+            if (!Util.IsBodyLocal(body)) {
+                body.attackCooldown -= Time.deltaTime * 0.05f; // speed it up a bit for remote peers
+            }
+
+            {
+                // do radiation visuals
+
+                var standingOn = body.standingOn;
+
+                //OG: Body.Update V5t4   im checking if its actually the local body doing this
+                if (body.grounded && standingOn != null && standingOn.toxicity > 0f) {
+                    body.radiationSickness += standingOn.toxicity * Time.deltaTime;
+                    PlayerCamera_SetIrradiateIntensity_MultiplayerPatch.RealSetIrradiateIntensity(npc, standingOn.toxicity * 0.25f);
+                }
+            }
+
+            // host scores every body. a client only needs the local one.
+            // one other player every half second. the pass keeps the last finished nearest.
+            if (Net.IsServer || Util.IsBodyLocal(body)) {
+                DyingAloneScan.Read(body, out bool anyNear, out float nearSqr);
+                var last_standing = !anyNear;
+                var is_dying_alone = (
+                        last_standing ||
+                        nearSqr > 1600 // or everyones too far (  40 blocks )
+                    );
+                var isLastAlive = ScavPlayer.AllLivingPlayers.Count == 1 && body.alive;
+
+                if (ScavPlayer.ClientIdToPlayerDict.Count == 1) {
+                    last_standing = false;
+                }
+
+
+                float total_brainhealth_loss = 0;
+                {
+                    //OG: Body.Update() V520dev
+                    if (body.brainDying) {
+                        total_brainhealth_loss += 1.5f;
+                    } else {
+                        if (body.bloodOxygen < 80f) {
+                            total_brainhealth_loss += ((80f - body.bloodOxygen) / 600f)
+                                * 0.4f; // but sligtly slower
+                        }
+                    }
+                    if (body.temperature > 42f) {
+                        total_brainhealth_loss += 0.5f;
+                    }
+                    if (body.radiationSickness > 0f) {
+                        total_brainhealth_loss += body.radiationSickness * 0.0005f;// a little more cuz why not
+                    }
+
+                    if (body.TryGetComponent(out Painkillers painkill)) { // speed up unrecoverable overdose death
+                        if (!body.conscious && painkill.actualOpiateReception > 50f && body.energy < 40 && body.bloodOxygen < 30) {
+                            total_brainhealth_loss += (painkill.actualOpiateReception - 40) * 0.015f;
+                        }
+                    }
+                    if (!body.conscious && body.radiationSickness > 90) {
+                        total_brainhealth_loss += 0.3f;
+                    }
+                }
+
+
+
+                if ((!last_standing) && !body.brainDying && body.brainHealth < 100f && body.IsAirBreathable()) { // speed up brain regen if well fed (it shouldnt matter if unconscious
+
+                    float realregenmultiplier = Multiplayer.rules.AdditionalBrainRegen;
+                    if (realregenmultiplier > 0f) {
+                        var hungerBrainregenMultiplier = Mathf.Clamp(body.hunger / 100f, 0, 1.3f) * Mathf.Clamp(body.thirst / 100f, 0, 1.3f) * KM.RemapClamped(body.brainHealth, 100, 70, 0, 1);
+                        //if (hungerBrainregenMultiplier < 1)  hungerBrainregenMultiplier = hungerBrainregenMultiplier * hungerBrainregenMultiplier;
+
+                        var finalRegen = realregenmultiplier * hungerBrainregenMultiplier - total_brainhealth_loss * 0.7f;
+                        if (finalRegen > 0) {
+                            body.brainHealth += 0.16f * finalRegen * Time.deltaTime;
+                        }
+                    }
+
+                }
+
+                // red circle is brainDying (blood pressure under 10 and consciousness under 5).
+                // stock DyingFast is 3.5 while that circle is red. plain unconscious stays at normal speed.
+                if (body.consciousness < 19f) {
+
+                    if (
+                        body.brainDying &&
+                        body.lastTimeStepVelocity.magnitude < 7f &&
+                        !body.sleeping &&
+                        is_dying_alone
+                    ) {
+                        // slower than DyingFast while someone else is still alive somewhere
+                        float timespeedup = 1.0f;
+                        if (last_standing) {
+                            timespeedup = 3.5f;
+                        }
+                        if (isLastAlive) {
+                            timespeedup = 10f;
+                        }
+
+                        if (npc.piggybacking_on != null) {
+                            timespeedup = 0;
+                        } else if (body.succesfullyRolledLastStand && body.lastStandTime > 280) {
+                            timespeedup = 0;
+                        }
+
+
+                        { // speedup death from brain death uh
+                            float realmultiplier = timespeedup * Math.Max(Multiplayer.rules.AdditionalHealthDecay, 0f);
+                            if (realmultiplier > 0f) {
+                                var DELTAMULTIPLIED = Time.deltaTime * realmultiplier;
+
+                                if (body.totalBleedSpeed > 0) {
+                                    body.bloodVolume -= body.totalBleedSpeed * DELTAMULTIPLIED;
+                                }
+
+
+                                //OG: Painkillers.Update() V5t4 
+                                if (body.TryGetComponent<Painkillers>(out var pain)) {
+
+                                    if (pain.actualOpiateReception > 30f) {
+                                        body.energy -= pain.actualOpiateReception * 0.0025f * DELTAMULTIPLIED;
+                                    }
+                                }
+
+                                body.brainHealth -= total_brainhealth_loss * DELTAMULTIPLIED;
+
+                            }
+                        }
+                    }
+                } else {
+
+                    { // regen
+                        float realregenmultiplier = Math.Max(Multiplayer.rules.AdditionalHealthRegen, 0f);
+                        if (realregenmultiplier > 0f) {
+                            var REGENDELTAMULTIPLIED = Time.deltaTime * realregenmultiplier;
+
+                            if (!body.brainDying && body.IsAirBreathable()) { // faster brain regen
+                                body.brainHealth += 0.003f * REGENDELTAMULTIPLIED;
+                            }
+
+                            body.hearingLoss = Mathf.Clamp(body.hearingLoss - 0.05f * REGENDELTAMULTIPLIED, 0f, 100f);
+
+                            body.clawHealth = Mathf.Clamp(body.clawHealth + REGENDELTAMULTIPLIED * body.clawGrowthRate * 0.5f, 0f, 100f); // additional 0.5 cuz i dont want it to be too fast
+
+                            body.hungerLimbHealCurrent = body.hungerLimbHealCurrent * realregenmultiplier;
+
+                            if (body.totalBleedSpeed <= 0) {
+                                body.bloodVolume = Mathf.MoveTowards(body.bloodVolume, 100f, REGENDELTAMULTIPLIED * body.bloodRegenSpeed);
+                            }
+
+                            // speed up stamina regen 
+                            if (body.stamina > 60f && ((body.standing && Mathf.Abs(body.moveDir.x) < 0.1f && !npc.exercising) || !body.standing)) {
+                                body.stamina += REGENDELTAMULTIPLIED * 0.5f;
+                            }
+
+
+                        }
+                    }
+
+                }
+            }
+        } else {
+
+            if (body.sleeping)
+                body.WakeUp();
+        }
+
+
+
+
+        // disable sleep (profile Enabled opts out of the host DisableSleep force-wake)
+        bool sleepBlocked = Multiplayer.rules.DisableSleep;
+        if (sleepBlocked && body.TryGetNetBody(out NetBody sleepNb) && sleepNb.IsPlayer && sleepNb.plr != null
+            && ProfileConsent.SleepAllowed(sleepNb.plr)) {
+            sleepBlocked = false;
+        }
+        if (sleepBlocked) {
+            if (!body.isCriticallyDying) {
+                if (body.conscious) {
+                    body.energy = Mathf.MoveTowards(body.energy, 100f, Time.deltaTime);
+                } else {
+                    body.energy = Mathf.MoveTowards(body.energy, 100f, Time.deltaTime * 0.25f);
+                }
+            }
+
+            if (body.sleeping)
+                body.WakeUp();
+        }
+
+        // consciousness regain, wait for what? i want to be able to lose conscoiusness, just not for too long ig
+        //if (!body.sleeping) {
+        //    body.consciousness = 100f;
+        //      if (body.sleeping) body.WakeUp();
+        //}
+    }
+
+
+    bool doRenderUpdate = false;
+    float animLastGunAngle = 0.0f;
     internal float cprPress = 0;
-    bool lastCpr = false;
+    bool lastCprButtonDown = false;
+    void UpdateVisuals() {
+        doRenderUpdate = SharedMain.LocalWorldIsGenerated && SharedMain.WorldInSimRange(GetPosition());
+
+        if (body.standing) {
+            // CPR animation
+            {
+                NetBody pacient = null;
+                var doingHealAnim = doRenderUpdate && IsPlayer && plr.IsInMinigame && plr.minigame_targetobject.TryGetNetBody(out pacient);
+
+                //SwitchDirLookAt
+                if (doingHealAnim) {
+                    if (plr != null) {
+                        var targetHeight = 0f;
+                        if (plr.BasePlayer.ButtonAttack.Value) {
+                            targetHeight = 1f;
+                        }
+                        cprPress = Mathf.Lerp(cprPress, targetHeight, Time.deltaTime * CPRHandler.GetPushSpeed(this, pacient, plr.BasePlayer.ButtonAttack.Value));
+                    }
+
+                    body.overrideLookTime = Mathf.Max(body.overrideLookTime, 0.5f);
+                    body.overrideLookPos = pacient.GetPosition();
+                    body.idleTime = 0f;
+                    body.SwitchDirLookAt(body.overrideLookPos);
+
+                    var animProgress = 1f - cprPress;
+
+                    if (CPRHandler.PlayerIsPerformingCPR(plr, out pacient)) {// Doing CPR
+                        if (pacient.body.IsRagdolling() || pacient.body.crouching) {
+                            body.crouching = true;
+                        }
+                        body.overrideLookPos += Vector2.up * (-cprPress * 10f);
+                        animProgress *= 0.4f;
+                    } else {// Just stretch out the arms
+                        animProgress = 0.3f;
+                    }
+
+                    if (!lastCprButtonDown) {
+                        body.armsAnimator.StopPlayback();
+                    }
+                    body.armsAnimator.Play("ArmsSquats", -1, animProgress);
+                } else {
+                    if (lastCprButtonDown) {
+                        cprPress = 0;
+                        body.armsAnimator.StopPlayback();
+                        body.armsAnimator.Play("Grounded");
+                    }
+                }
+                lastCprButtonDown = doingHealAnim;
+            }
+
+            if (doRenderUpdate) {
+                // Do pointing animation
+                if (IsPlayer) {
+                    if (plr.is_pointingfingerat && !body.armsAnimator.GetBool("gun")) {
+
+                        //OG: Body.Update
+                        float num21 = body.limbs[1].transform.eulerAngles.z;
+                        if (num21 > 180f) {
+                            num21 -= 360f;
+                        }
+
+                        float num7 = 1f;
+                        if (!body.isRight) {
+                            num7 = -1f;
+                        }
+
+                        //OG: Body.Update
+                        body.armsAnimator.SetBool("gun", true);
+
+                        float value2 = Mathf.Lerp(animLastGunAngle,
+                            Vector2.SignedAngle(body.transform.right * num7, (plr.is_pointingfingeratTARGET - (Vector2)body.limbs[1].transform.position).normalized) * num7 - num21 * num7,
+                            Time.deltaTime * 8f * body.slots[body.handSlot].armPowerMult
+                        );
+                        body.armsAnimator.SetFloat("gunangle", value2);
+                        animLastGunAngle = value2;
+
+                    } else {
+                        animLastGunAngle = body.armsAnimator.GetFloat("gunangle");
+                    }
+                }
+            }
+        }
+
+    }
+
 
 
     public void HearinglossDistortMessage(NetBody yapper, ref string message, ref string chattag) {
@@ -950,6 +1219,7 @@ public class NetBody : MonoBehaviour {
         }
         if (body != null) {
         ScavPlayer.BodyToPlayerDict.Remove(body);
+            RemoteLean.Forget(body); // jyan you forgot to remove this lmaooooo
         }
 
         if (MoodleManager.main != null && MoodleManager.main.body == body && Util.TryGetLocalBody(out var locbody)) { // fix nullreference if player disconnects
@@ -988,6 +1258,13 @@ public class NetBody : MonoBehaviour {
     internal bool healthConfirm;
     public ushort _lastHealthPacketReceiveTick = 0;
     public ushort _lastSyncPacketReceiveTick = 0;
+    internal bool _hasSyncPacket = false;
+    internal double _lastSyncPacketReceiveTime = 0;
+    internal double _netIgnoreUntil = 0;
+    internal double handSwitchUntil = 0;
+    internal bool _hasHostTarget;
+    internal Vector2 _hostTargetPos;
+    internal Vector2 _hostTargetVel;
     // movement packets from before the click still say main hand. ignore those.
         internal bool handSwitched;
         internal ushort handSwitchTick;
@@ -1002,23 +1279,22 @@ public class NetBody : MonoBehaviour {
             return Time.realtimeSinceStartupAsDouble < shoveHoldUntil;
         }
     public void SetNetIgnoreTime(float additionaltime = 0f) {
-        ushort oldTick = _lastSyncPacketReceiveTick;
+        // a future tick here made fresh packets look old.
+        // so this is more real time, and the client adds its rtt+margin to it
+        double wait = additionaltime;
         if (Net.IsClient) {
-            var t = ClientMain.RTT_IN_SECONDS_with_margin;
-            if (IsPlayer && !plr.IsLocal) {
-                t += (float)plr.rtt_in_seconds_with_margin;
+            wait += ClientMain.RTT_IN_SECONDS_with_margin;
+            if (IsPlayer && plr != null && !plr.IsLocal) {
+                wait += plr.rtt_in_seconds_with_margin;
             }
-            additionaltime += t;
-        } else {
-            if (this.IsPlayer) {
-                additionaltime += (float)plr.rtt_in_seconds_with_margin;
-            }
+        } else if (IsPlayer && plr != null && !plr.IsLocal) {
+            wait += plr.rtt_in_seconds_with_margin;
+        } else if (wait <= 0) {
+            wait = 0.1;
         }
-        var newTick = (ushort)(Net.ServerTick + ((additionaltime) * Net.ServerEntitySendRate));
-        var seqDiff = LiteEntitySystem.Utils.SequenceDiff(newTick, _lastSyncPacketReceiveTick);
-        if (seqDiff <= 0) {
-        } else {
-            _lastSyncPacketReceiveTick = newTick;
+        double until = Time.realtimeSinceStartupAsDouble + wait;
+        if (until > _netIgnoreUntil) {
+            _netIgnoreUntil = until;
         }
     }
     public void SetNetHealthSyncIgnoreTime(float additionaltime = 0f) {
@@ -1561,9 +1837,6 @@ public class NetBody : MonoBehaviour {
 
 
     public SByteScalarVec2 moveDir;
-    // replicated walk input. the client eases body.moveDir toward this instead of stamping it.
-    internal Vector2 remoteMoveDir;
-    internal float remotePoseAt;
     public float last_mood = 0;
 
 
@@ -1571,26 +1844,20 @@ public class NetBody : MonoBehaviour {
     public Vector2 pos => (body.standing) ? ((Vector2)body.transform.position) : ((Vector2)body.limbs[(int)Body.LimbNum.UpTorso].transform.position);
 
     public void SetBodyPosition(Vector2 pos) {
+        _hasHostTarget = false;
         if (!body.standing) {
-
-            var rb = body.limbs[(int)Body.LimbNum.UpTorso].rb;
-
-            var l = new List<(Vector2, Rigidbody2D)>();
-            foreach (var limbe in body.limbs) {
-                l.Add((limbe.rb.position, limbe.rb));
+            Rigidbody2D rb = body.limbs[(int)Body.LimbNum.UpTorso].rb;
+            // TODO try to use transform.position
+            Vector2 diff = pos - rb.position; // move all limbs by the same delta so the ragdoll stays together (heh)
+            for (int i = 0; i < body.limbs.Length; i++) {
+                Limb limb = body.limbs[i];
+                if (limb != null && limb.rb != null)
+                    limb.rb.position += diff;
             }
-
-            var diff = pos - rb.position;
-
-            //TODO try to use transform.position
-            rb.position = pos;
-
-            foreach (var joint in l) {
-                joint.Item2.position = (joint.Item1 + diff);
-            }
-
         } else {
             body.transform.position = pos;
+            if (body.rb != null)
+                body.rb.position = pos;
         }
     }
 
@@ -1682,21 +1949,24 @@ internal static class RevivePlace {
         if (!IsBodyLocal()) {
             //decay the input
 
-            if (Net.IsServer) {
-                var time_since_last_packet = (float)(Net.ServerTick - _lastSyncPacketReceiveTick) / (float)Net.ServerEntitySendRate;
-
-                if (time_since_last_packet > 0.055f) { // timing out, stop em
+            if (Net.IsServer && IsPlayer) {
+                if (_hasSyncPacket && Time.realtimeSinceStartupAsDouble - _lastSyncPacketReceiveTime > 0.15) { // real time, ServerTick delta bakes in rtt and zeroes moveDir
                     body.moveDir = Vector2.zero;
+                    _hasHostTarget = false;
+                } else if (_hasHostTarget && body.standing && piggybacking_on == null && body.rb != null) {
+                    // ease small host-side drift in FixedUpdate instead of snapping 
+                    // rb.position mid-frame (this caused micro-jitters)
+                    Vector2 err = _hostTargetPos - body.rb.position;
+                    if (err.sqrMagnitude > 6.25f) {
+                        SetBodyPosition(_hostTargetPos); // over 2.5 desync, just snap
+                    } else if (err.sqrMagnitude > 0.0004f) {
+                        if (body.moveDir == Vector2.zero && _hostTargetVel.sqrMagnitude < 0.01f) {
+                            body.rb.MovePosition(Vector2.Lerp(body.rb.position, _hostTargetPos, 0.35f)); // stopped, glide to rest
+                        } else {
+                            body.rb.velocity = _hostTargetVel + Vector2.ClampMagnitude(err * 6f, 4f); // moving, bleed drift into velocity
+                        }
+                    }
                 }
-            } else if (Time.unscaledTime - remotePoseAt > 0.055f) {
-                // V4 zeroed a remote's walk input 55ms after the last pose packet.
-                body.moveDir = Vector2.zero;
-            } else if (Mathf.Abs(remoteMoveDir.x) < 0.1f) {
-                body.moveDir = remoteMoveDir;
-            } else if (Mathf.Abs(body.moveDir.x) > Mathf.Abs(remoteMoveDir.x) && Mathf.Sign(body.moveDir.x) == Mathf.Sign(remoteMoveDir.x)) {
-                body.moveDir = Vector2.MoveTowards(body.moveDir, remoteMoveDir, Time.fixedDeltaTime * 10f);
-            } else {
-                body.moveDir = Vector2.MoveTowards(body.moveDir, remoteMoveDir, Time.fixedDeltaTime * 30f);
             }
         } else {
             moveDir = (SByteScalarVec2)body.moveDir;
@@ -1849,6 +2119,7 @@ internal static class RevivePlace {
     // stale client sync still has the ground position until the pickup packet lands
     public float piggybackStartedUnscaled;
     bool carryPoseAligned;
+    Vector2[] carryRootLimbPos;
 
     // charType: 0 experiment, 1 milky, 2 dune - milky sits lower half while carried
     public bool WantsMilkyCarrySit() {
@@ -2040,8 +2311,64 @@ internal static class RevivePlace {
                 torsorb.MoveRotation(targettorsorb.rotation);
             }
 
+            // Vector2 withCarrier = targetbody.rb != null ? targetbody.rb.velocity : Vector2.zero;
+            // FollowCarryRoot(target_uppertorso_pos, withCarrier);
         }
 
+    }
+
+    // root velocity matches the carrier, so the main body cannot fall off.
+    // limb positions are put back after the root moves, and those limbs stay simulated.
+    void FollowCarryRoot(Vector2 rootPos, Vector2 vel) {
+        if (body == null || body.rb == null)
+            return;
+        Limb[] limbs = body.limbs;
+        int n = limbs != null ? limbs.Length : 0;
+        if (carryRootLimbPos == null || carryRootLimbPos.Length < n)
+            carryRootLimbPos = new Vector2[n];
+        for (int i = 0; i < n; i++) {
+            Rigidbody2D limbRb = limbs[i] != null ? limbs[i].rb : null;
+            carryRootLimbPos[i] = limbRb != null ? limbRb.position : Vector2.zero;
+        }
+        body.rb.gravityScale = 0f;
+        body.rb.velocity = vel;
+        body.rb.angularVelocity = 0f;
+        body.rb.position = rootPos;
+        for (int i = 0; i < n; i++) {
+            if (limbs[i] == null || limbs[i].rb == null)
+                continue;
+            limbs[i].rb.position = carryRootLimbPos[i];
+        }
+    }
+
+    internal void MatchCarryRootVelocity() {
+        if (piggybacking_on == null || body == null || body.rb == null)
+            return;
+        Body carrier = piggybacking_on.body;
+        if (carrier == null || carrier.rb == null)
+            return;
+        body.rb.gravityScale = 0f;
+        body.rb.velocity = carrier.rb.velocity;
+        body.rb.angularVelocity = 0f;
+    }
+
+    static void SetCarryCollision(Body a, Body b, bool ignore) {
+        if (a == null || b == null)
+            return;
+        Collider2D[] ac = a.GetComponentsInChildren<Collider2D>(true);
+        Collider2D[] bc = b.GetComponentsInChildren<Collider2D>(true);
+        for (int i = 0; i < ac.Length; i++) {
+            Collider2D ca = ac[i];
+            if (ca == null || ca.isTrigger)
+                continue;
+            for (int j = 0; j < bc.Length; j++) {
+                Collider2D cb = bc[j];
+                if (cb == null || cb.isTrigger || cb == ca)
+                    continue;
+                if (Physics2D.GetIgnoreCollision(ca, cb) != ignore)
+                    Physics2D.IgnoreCollision(ca, cb, ignore);
+            }
+        }
     }
 
 
@@ -2136,6 +2463,7 @@ internal static class RevivePlace {
             piggybacking_on = target;
             target.carrying_person = this;
             piggybackStartedUnscaled = Time.unscaledTime;
+            SetCarryCollision(body, target.body, true);
 
             // play climbing sound effect, maybe backpack is good enough
             //OG: PlayerCamera.PlayBackpackSound (but only the sound id)
@@ -2172,6 +2500,8 @@ internal static class RevivePlace {
 
 
             var carrier = piggybacking_on;
+            if (body.rb != null)
+                body.rb.gravityScale = 1f;
             carryPoseAligned = false;
             piggybacking_on.carrying_person = null;
             piggybacking_on = null;

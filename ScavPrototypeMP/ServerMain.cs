@@ -711,6 +711,12 @@ public class ServerMain : MonoBehaviour {
 
 
     public static void LateSpawnLocation(NetBody b) {
+        if (WorldGeneration.world != null && WorldGeneration.world.biomeDepth == 11) {
+            b.SetBodyPosition(Util.LabSpawnPosition());
+            if (b != null && b.plr != null)
+                PlayerCheckpoint.ReclaimGear(b.plr.playerId);
+            return;
+        }
         if (WorldSpawn.Applies(WorldGeneration.world)) {
             b.SetBodyPosition(WorldSpawn.Pos);
             if (b != null && b.plr != null)
@@ -2037,25 +2043,30 @@ public class ServerMain : MonoBehaviour {
                 if (!plr.IsLocal) {
                     plr.ServerPlayerState.is_loaded_in = true;
                     if (pb.alive && !plr.Server_HasForcedServerOwnershipOfBody()) {
-                        {
-
+                        // dropped ClientMain._last_reminderpack_while_generating_received bc it's a 
+                        // client-only flag (always false on host, so ooo rejection was dead)
+                        if (pb._hasSyncPacket) {
                             var seqDiff = LiteEntitySystem.Utils.SequenceDiff(pack.Tick, pb._lastSyncPacketReceiveTick);
-                            if (
-                                seqDiff <= 0 && ClientMain._last_reminderpack_while_generating_received
-                            ) {
+                            if (seqDiff <= 0) {
                                 NetTrace.PoseDropped();
 #if !RELEASE
                                 if (log.verbose) log.l($"OnReceiveSyncPacket {pb}: received packet that is too old, ignoring it.");
 #endif
                                 return;
                             }
-                            ushort prevTick = pb._lastSyncPacketReceiveTick;
-                            pb._lastSyncPacketReceiveTick = pack.Tick;
+                        }
+                        pb._hasSyncPacket = true;
+                        pb._lastSyncPacketReceiveTick = pack.Tick;
 
-                            if (pb.body != null) {
-                                pack.Apply(pb);
-                            } else {
-                            }
+                        // rt ignore window instead of pushing _lastSyncPacketReceiveTick into the future
+                        double now = Time.realtimeSinceStartupAsDouble;
+                        if (now < pb._netIgnoreUntil) {
+                            return;
+                        }
+                        pb._lastSyncPacketReceiveTime = now;
+
+                        if (pb.body != null) {
+                            pack.Apply(pb);
                         }
 
                         if (pack.IncludeRagData() && !reader.EndOfData && pb.piggybacking_on == null) {

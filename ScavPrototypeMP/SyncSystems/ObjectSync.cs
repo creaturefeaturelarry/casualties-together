@@ -662,6 +662,8 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
     }
 
     static bool IsSaveStateItem(GameObject go) {
+        if (go == null)
+            return false;
         Transform walk = go.transform.parent;
         while (walk != null) {
             if (walk.name != null && walk.name.StartsWith("SAVESTATE_"))
@@ -669,6 +671,60 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
             walk = walk.parent;
         }
         return false;
+    }
+
+    // a destroyed GameObject stays in the dictionary. its hash is the instance id, so Remove still finds it.
+    // if that misses, rebuild without the dead keys. reading transform on one throws every host pass.
+    static void ForgetDestroyedKeys(List<GameObject> keys, List<SyncInfo> infos) {
+        for (int i = 0; i < keys.Count; i++) {
+            try {
+                SyncRegistry.Remove(keys[i]);
+            } catch (Exception) {
+            }
+        }
+        bool leftover = false;
+        foreach (KeyValuePair<GameObject, SyncInfo> pair in SyncRegistry) {
+            if (pair.Key == null) {
+                leftover = true;
+                break;
+            }
+        }
+        if (leftover) {
+            var live = new Dictionary<GameObject, SyncInfo>(SyncRegistry.Count);
+            foreach (KeyValuePair<GameObject, SyncInfo> pair in SyncRegistry) {
+                if (pair.Key == null)
+                    continue;
+                live[pair.Key] = pair.Value;
+            }
+            SyncRegistry = live;
+        }
+        if (!Net.IsServer)
+            return;
+        for (int i = 0; i < infos.Count; i++) {
+            SyncInfo si = infos[i];
+            GameObject key = keys[i];
+            if (si == null || si.IsDestroyed || !ReferenceEquals(si.go, key))
+                continue;
+            bool moved = false;
+            foreach (KeyValuePair<GameObject, SyncInfo> pair in SyncRegistry) {
+                if (pair.Key == null || !ReferenceEquals(pair.Value, si))
+                    continue;
+                si.go = pair.Key;
+                moved = true;
+                break;
+            }
+            if (moved)
+                continue;
+            if (KeepFarMesh(si, null)) {
+                si.tracker = null;
+                si.go = null;
+                continue;
+            }
+            try {
+                si.Destroy();
+            } catch (Exception) {
+            }
+        }
     }
 
     // parked on SAVESTATE_. keep the id on this object. dropping it made the
@@ -925,7 +981,20 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
                     List<SyncInfo> dropWhole = null;
 
                     // unregister all items that are out of range of all players
+                    List<GameObject> deadKeys = null;
+                    List<SyncInfo> deadInfos = null;
+                    try {
                     foreach (var item in SyncRegistry) {
+                        // destroyed mesh. transform throws, and the key would stay forever.
+                        if (item.Key == null) {
+                            if (deadKeys == null) {
+                                deadKeys = new List<GameObject>();
+                                deadInfos = new List<SyncInfo>();
+                            }
+                            deadKeys.Add(item.Key);
+                            deadInfos.Add(item.Value);
+                            continue;
+                        }
                         // parked gear. dropping the tracker cleared go, and the rejoin minted a second id on the same mesh.
                         if (IsSaveStateItem(item.Key))
                             continue;
@@ -958,6 +1027,10 @@ public class NetObjectRegistry : CasualtiesTogetherSingleton {
                                 }
                             }
                         }
+                    }
+                    } finally {
+                        if (deadKeys != null)
+                            ForgetDestroyedKeys(deadKeys, deadInfos);
                     }
 
                     if (dropWhole != null) {

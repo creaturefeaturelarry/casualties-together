@@ -25,7 +25,6 @@ internal static class SkinCatalogBrowser {
 
     static readonly SkinCatalogHost Host = new SkinCatalogHost();
     static object _screen;
-    static Type _ui;
     static int _species;
     static int _page = 1;
     static int _pages = 1;
@@ -47,16 +46,14 @@ internal static class SkinCatalogBrowser {
     internal static void Open() {
         if (ScreenIsOpen())
             return;
-        Type ui = CoreUi();
-        if (ui == null) {
-            Plugin.log.LogError("CUCoreUI is not loaded. Skin Browser needs CUCoreLib.");
-            return;
-        }
         string json = LoadLayout(Layout);
         if (json == null)
             return;
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        _screen = open?.Invoke(null, new object[] { json, Host });
+        if (CoreLib.Ui == null) {
+            Plugin.log.LogError("CUCoreUI is not loaded. Skin Browser needs CUCoreLib. " + CoreLib.LoadedNote);
+            return;
+        }
+        _screen = CoreLib.OpenScreen(json, Host);
         if (_screen == null) {
             Plugin.log.LogError("CUCoreUI could not open SkinBrowser.");
             return;
@@ -599,16 +596,6 @@ internal static class SkinCatalogBrowser {
 
     internal static GameObject PreviewHostObject() {
         return GetObject(_screen, "previewImage");
-    }
-
-    static Type CoreUi() {
-        if (_ui != null)
-            return _ui;
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name == "CUCoreLib")
-                return _ui = assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static string LoadLayout(string resource) {

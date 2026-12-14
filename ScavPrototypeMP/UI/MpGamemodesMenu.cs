@@ -46,14 +46,12 @@ public static class MpGamemodesMenu {
         }
         if (ScreenIsOpen())
             return;
-        Type ui = CoreUiType();
         string json = LoadLayout("MpGamemodes.cclui.json");
-        if (ui == null || json == null) {
-            Plugin.log.LogError("Multiplayer gamemodes menu needs the CUCoreLib UI runtime.");
+        if (CoreLib.Ui == null || json == null) {
+            Plugin.log.LogError("Multiplayer gamemodes menu needs the CUCoreLib UI runtime. " + CoreLib.LoadedNote);
             return;
         }
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        _screen = open.Invoke(null, new object[] { json, _host });
+        _screen = CoreLib.OpenScreen(json, _host);
         if (_screen == null) {
             Plugin.log.LogError("CUCoreUI could not open MpGamemodes.");
             return;
@@ -192,14 +190,12 @@ public static class MpGamemodesMenu {
     }
 
     static void OpenMaps(string gamemode) {
-        Type ui = CoreUiType();
         string json = LoadLayout("MpGamemodeMaps.cclui.json");
-        if (ui == null || json == null) {
-            Plugin.log.LogError("Map menu needs the CUCoreLib UI runtime.");
+        if (CoreLib.Ui == null || json == null) {
+            Plugin.log.LogError("Map menu needs the CUCoreLib UI runtime. " + CoreLib.LoadedNote);
             return;
         }
-        MethodInfo open = ui.GetMethod("Open", new[] { typeof(string), typeof(object) });
-        _screen = open.Invoke(null, new object[] { json, _maps });
+        _screen = CoreLib.OpenScreen(json, _maps);
         if (_screen == null) {
             Plugin.log.LogError("CUCoreUI could not open the map menu.");
             return;
@@ -330,14 +326,6 @@ public static class MpGamemodesMenu {
         object screen = _screen;
         _screen = null;
         screen.GetType().GetMethod("Close")?.Invoke(screen, null);
-    }
-
-    static Type CoreUiType() {
-        foreach (Assembly assembly in AppDomain.CurrentDomain.GetAssemblies()) {
-            if (assembly.GetName().Name == "CUCoreLib")
-                return assembly.GetType("CUCoreLib.Helpers.CUCoreUI");
-        }
-        return null;
     }
 
     static string LoadLayout(string name) {

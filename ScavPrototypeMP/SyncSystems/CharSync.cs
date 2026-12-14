@@ -2,7 +2,6 @@ using CasualtiesTogetherUtils;
 using HarmonyLib;
 using LiteNetLib.Utils;
 using System.Collections.Generic;
-using System.IO;
 using Together;
 using Unity.VisualScripting;
 using UnityEngine;
@@ -45,14 +44,6 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         return !this.standing && !this.is_piggyback;
     }
 
-    // a jump in place keeps standing and a zero move key. speed is what makes that the fast path.
-    // 1.5 is above idle drift and below a real step or hop.
-    internal static bool PoseFast(bool standing, Vector2 moveDir, Vector2 velocity) {
-        if (!standing || moveDir.sqrMagnitude >= 0.0001f)
-            return true;
-        return velocity.sqrMagnitude >= 1.5f * 1.5f;
-    }
-
     public ClientToServer_NetBodySyncPacket(NetBody pb) {
 
         WritePiggyback(pb);
@@ -80,7 +71,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             }
         }
 
-        Tick = Net.ServerTick;
+        Tick = ClientMain.NextSyncSeq(); // Net.ServerTick; 
     }
 
 
@@ -91,10 +82,9 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
         bool alreadyCarried = nb.piggybacking_on != null;
         // the crate hit already put them down. this packet was built while they were still standing.
         bool keepCrateRagdoll = this.standing && PlayerFallCrate.RecentlyHurt(body);
-        bool keepShove = this.standing && nb.ShovePoseHeld();
         {
             // a packet still in flight from the ground must not stand them up or clear the carry
-            if (!alreadyCarried && !keepCrateRagdoll && !keepShove) {
+            if (!alreadyCarried && !keepCrateRagdoll) {
                 if (this.standing) {
                     is_piggyback = false;
                     body.shock = 0; // ensure that he will not get ragdolled later imidietly
@@ -141,9 +131,16 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             WritePiggyback(nb);
         }
 
-        if (nb.piggybacking_on == null && !keepCrateRagdoll && !keepShove) {
-            // every packet places the body, then the velocity below carries it until the next one.
-            nb.SetBodyPosition(this.pos);
+        Vector2 targetvel = (Vector2)this.velocity;
+
+        if (nb.piggybacking_on == null && !keepCrateRagdoll) {
+            if (Net.IsServer && nb.IsPlayer && !nb.IsBodyLocal() && body.standing && (this.pos - (Vector2)body.transform.position).sqrMagnitude <= 6.25f) {
+                nb._hostTargetPos = this.pos;
+                nb._hostTargetVel = targetvel;
+                nb._hasHostTarget = true; // smooth in FixedUpdate instead of snapping rb.position mid-frame
+            } else {
+                nb.SetBodyPosition(this.pos);
+            }
 
             if (body.IsBodyLocal() && body.alive) {
                 ConsoleScript.instance.noClipPos = this.pos;
@@ -159,20 +156,24 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
             body.targetLookPos = this.targetLookPos;
         body.ApplyReplicatedFacing(isRight);
         body.crouching = this.crouching;
-        // same tick or older than the hand toggle. that packet was built on the main hand.
-        if (!nb.handSwitched || LiteEntitySystem.Utils.SequenceDiff(Tick, nb.handSwitchTick) > 0)
+        // old in-flight packets still carry pre-toggle hand, wait for echo or rtt window
+        if (nb.handSwitched) {
+            if (offHand == (body.handSlot != 0) || Time.realtimeSinceStartupAsDouble >= nb.handSwitchUntil) {
+                nb.handSwitched = false;
+                body.handSlot = offHand ? 1 : 0;
+            }
+        } else {
             body.handSlot = offHand ? 1 : 0;
+        }
 
         nb.moveDir = compressedmoveDir;
         if (body.conscious) {
             body.moveDir = moveDir;
         }
 
-        Vector2 targetvel = (Vector2)this.velocity;
-
         // setVelocity writes every limb. doing that while carried cancels the ragdoll flop and yanks them off the chest.
         // a standing packet's velocity is ~0 and would cancel the fall that just ragdolled them.
-        if (nb.piggybacking_on == null && !keepCrateRagdoll && !keepShove) {
+        if (nb.piggybacking_on == null && !keepCrateRagdoll) {
             if (body.standing) {
                 RemoteLean.Note(body, targetvel);
                 body.rb.velocity = targetvel;
@@ -190,7 +191,7 @@ public partial struct ClientToServer_NetBodySyncPacket : INetSerializeByMemcpy {
 
         RagdollProbe.Pack(body, this.standing, (Vector2)this.velocity, nb.piggybacking_on != null);
 
-        if (Net.IsServer && !keepShove) {
+        if (Net.IsServer) {
             nb.syncBody.WriteBodyData();
         }
 
@@ -238,6 +239,11 @@ static class RemoteLean {
 
     static readonly Dictionary<int, Sample> Map = new Dictionary<int, Sample>();
 
+    internal static void Forget(Body body) {
+        if (body != null)
+            Map.Remove(body.GetInstanceID());
+    }
+
     public static void Note(Body body, Vector2 packetVel) {
         if (body == null || body.IsBodyLocal() || !body.standing)
             return;
@@ -262,10 +268,6 @@ static class RemoteLean {
         s.Dur = Mathf.Clamp(gap, 0.02f, 0.12f);
         s.At = Time.unscaledTime;
         s.On = true;
-        float steps = Mathf.Max(1f, s.Dur / Mathf.Max(0.01f, Time.fixedDeltaTime));
-        float leg = 6f - Mathf.Clamp01(body.legSpeedMult) * 5f;
-        float stepTgt = ((s.PrevX - s.CurrX) / steps) * 15f * leg;
-        LeanTrace.OnNote(body, (s.PrevX - s.CurrX) / steps, stepTgt, s.Shown, s.Shown, s.Dur);
     }
 
     public static void Step(Body body) {
@@ -288,168 +290,18 @@ static class RemoteLean {
 
 [HarmonyPatch(typeof(Body), "FixedUpdate")]
 static class Body_FixedUpdate_RemoteLean {
-    static void Prefix(Body __instance) {
-        if (!Net.IsRunning)
-            return;
-        LeanTrace.Before(__instance);
-    }
-
     static void Postfix(Body __instance) {
         if (!Net.IsRunning)
             return;
-        LeanTrace.AfterFixed(__instance);
-    }
-}
-
-[HarmonyPatch(typeof(Body), "Update")]
-static class Body_Update_RemoteLean {
-    static void Postfix(Body __instance) {
-        if (!Net.IsRunning)
-            return;
-        LeanTrace.AfterLate(__instance);
-    }
-}
-
-// host self vs someone viewing that body. one file per process so the two instances do not share a log.
-static class LeanTrace {
-    sealed class Watch {
-        public float LastVx;
-        public bool HaveLast;
-        public float PeakShown;
-        public float PeakVan;
-        public float PeakTgt;
-        public float PeakDvx;
-        public float LastVan;
-        public int Notes;
-        public float NoteDvx;
-        public float NoteTgt;
-        public float NoteFrom;
-        public float NoteTo;
-        public float NoteDur;
-        public float Next;
-    }
-
-    static readonly Dictionary<int, Watch> Map = new Dictionary<int, Watch>();
-    static StreamWriter File;
-    static bool Opened;
-
-    public static void OnNote(Body body, float dvx, float target, float from, float to, float dur) {
-        Watch w = Get(body);
-        if (w == null)
-            return;
-        w.Notes++;
-        w.NoteDvx = dvx;
-        w.NoteTgt = target;
-        w.NoteFrom = from;
-        w.NoteTo = to;
-        w.NoteDur = dur;
-        if (Mathf.Abs(target) > Mathf.Abs(w.PeakTgt))
-            w.PeakTgt = target;
-    }
-
-    public static void Before(Body body) {
-        Watch w = Get(body);
-        if (w == null || body.rb == null)
-            return;
-        w.LastVx = body.lastTimeStepVelocity.x;
-        w.HaveLast = true;
-    }
-
-    public static void AfterFixed(Body body) {
-        Watch w = Get(body);
-        if (w == null)
-            return;
-        float van = body.accelRot;
-        w.LastVan = van;
-        if (w.HaveLast && body.rb != null) {
-            float leg = 6f - Mathf.Clamp01(body.legSpeedMult) * 5f;
-            float dvx = w.LastVx - body.rb.velocity.x;
-            float tgt = dvx * 15f * leg;
-            if (Mathf.Abs(tgt) > Mathf.Abs(w.PeakTgt)) {
-                w.PeakTgt = tgt;
-                w.PeakDvx = dvx;
+        RemoteLean.Step(__instance);
+        if (__instance.TryGetNetBody(out NetBody nb)) {
+            if (!Net.IsServer && !__instance.IsBodyLocal() && __instance.standing && __instance.rb != null && nb.syncBody != null) {
+                __instance.rb.gravityScale = 0f;
+                __instance.rb.velocity = nb.syncBody._velocity.Value;
             }
-        }
-        if (Mathf.Abs(van) > Mathf.Abs(w.PeakVan))
-            w.PeakVan = van;
-        RemoteLean.Step(body);
-        float shown = body.accelRot;
-        if (Mathf.Abs(shown) > Mathf.Abs(w.PeakShown))
-            w.PeakShown = shown;
-    }
-
-    public static void AfterLate(Body body) {
-        Watch w = Get(body);
-        if (w == null)
-            return;
-        float shown = body.accelRot;
-        if (Mathf.Abs(shown) > Mathf.Abs(w.PeakShown))
-            w.PeakShown = shown;
-        if (Time.unscaledTime < w.Next)
-            return;
-        w.Next = Time.unscaledTime + 0.2f;
-        float vx = body.rb != null ? body.rb.velocity.x : 0f;
-        bool moving = Mathf.Abs(vx) > 1.5f || Mathf.Abs(body.moveDir.x) > 0.1f;
-        if (!moving && Mathf.Abs(w.PeakShown) < 1f && Mathf.Abs(w.PeakVan) < 1f && w.Notes == 0) {
-            w.PeakShown = w.PeakVan = w.PeakTgt = w.PeakDvx = 0f;
-            return;
-        }
-        string who = body.IsBodyLocal() ? "self" : "view";
-        string role = Net.IsServer ? "host" : "client";
-        string name = "?";
-        string id = "0";
-        if (body.TryGetNetBody(out NetBody nb)) {
-            name = nb.playerName;
-            id = nb.netId.ToString();
-        }
-        string line = "LEAN " + role + " " + who
-            + " id=" + id
-            + " name=" + name
-            + " accel=" + shown.ToString("0.0")
-            + " peak=" + w.PeakShown.ToString("0.0")
-            + " van=" + w.LastVan.ToString("0.0")
-            + " vanPeak=" + w.PeakVan.ToString("0.0")
-            + " tgtPeak=" + w.PeakTgt.ToString("0.0")
-            + " dVx=" + w.PeakDvx.ToString("0.00")
-            + " vx=" + vx.ToString("0.00")
-            + " move=" + body.moveDir.x.ToString("0.00")
-            + " notes=" + w.Notes
-            + " pktDvx=" + w.NoteDvx.ToString("0.00")
-            + " pktTgt=" + w.NoteTgt.ToString("0.0")
-            + " from=" + w.NoteFrom.ToString("0.0")
-            + " to=" + w.NoteTo.ToString("0.0")
-            + " dur=" + w.NoteDur.ToString("0.000");
-        Write(line);
-        w.PeakShown = w.PeakVan = w.PeakTgt = w.PeakDvx = 0f;
-        w.Notes = 0;
-    }
-
-    static Watch Get(Body body) {
-        if (body == null || !body.standing)
-            return null;
-        if (!body.TryGetNetBody(out NetBody nb) || !nb.IsPlayer)
-            return null;
-        int id = body.GetInstanceID();
-        if (!Map.TryGetValue(id, out Watch w)) {
-            w = new Watch();
-            Map[id] = w;
-        }
-        return w;
-    }
-
-    static void Write(string line) {
-        Plugin.log.LogInfo(line);
-        try {
-            if (!Opened) {
-                Opened = true;
-                string role = Net.IsServer ? "server" : "client";
-                string path = Path.Combine(BepInEx.Paths.BepInExRootPath, "LeanTrace-" + role + ".log");
-                File = new StreamWriter(path, false) { AutoFlush = true };
-                File.WriteLine("open " + role + " " + System.DateTime.Now.ToString("HH:mm:ss"));
-            }
-            File.WriteLine(line);
-        } catch {
-            // the main log line is enough if the side file cannot be opened
+            // currentClimbable was null and grounded was False, so on every 
+            // FixedUpdate tick rb.velocity.y was increasing due to gravity.
+            nb.MatchCarryRootVelocity();
         }
     }
 }

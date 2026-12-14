@@ -142,7 +142,7 @@ namespace Together {
 
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.AlwaysRollback)]
         internal SyncVar<Vector2> _position;
-        private SyncVar<Vector2_4byte_200> _velocity;
+        internal SyncVar<Vector2_4byte_200> _velocity; // from private for CharSync remote climber fix
 
         private SyncVar<SByteScalarVec2> _moveDir;
         [SyncVarFlags(SyncFlags.Interpolated | SyncFlags.LagCompensated | SyncFlags.SyncGroup4)]
@@ -766,12 +766,10 @@ namespace Together {
 
         private void OnVelocityUpdate() {
             if (Util.IsWorldGenerated() && CreateCharacter()) {
-                if (!nb.IsLocal && nb.body.standing && nb.body.rb != null && !nb.ShovePoseHeld()) {
-                    // once per velocity sample, same moment V4 wrote it inside Apply. the visual
-                    // update used to paste it again every frame and wipe the steps in between.
+                if (!nb.IsLocal && nb.body.standing && nb.body.rb != null) {
                     RemoteLean.Note(nb.body, _velocity.Value);
-                    nb.body.rb.velocity = _velocity.Value;
-                    nb.remotePoseAt = Time.unscaledTime;
+                    Vector2 newVelocity = Vector2.Lerp(nb.body.GetVelocity(), _velocity.Value, 0.7f);
+                    nb.body.rb.velocity = newVelocity;
                 }
             }
         }
@@ -799,7 +797,7 @@ namespace Together {
             base.Update();
 
             if (IsServer) {
-                if (CreateCharacter() && nb.IsLocal) {
+                if (CreateCharacter() && (nb.IsLocal || nb.IsPlayer)) { // keep remote players publishing on missed/smoothed ticks wo the 30hz tick on every npc
                     WriteBodyData();
                 }
             }
@@ -817,23 +815,13 @@ namespace Together {
             }
         }
 
-        float _poseWriteAt;
-        bool _poseWasFast;
-        Vector2 _poseShown;
-        bool _poseShownHave;
-
         internal void WriteBodyData() {
-            Vector2 liveVel = nb.rb != null ? nb.rb.velocity : Vector2.zero;
-            bool fast = ClientToServer_NetBodySyncPacket.PoseFast(nb.body.standing, nb.body.moveDir, liveVel);
-            float now = Time.unscaledTime;
-            // V4 packed position on every 30 Hz pose. skipping a small move left the viewer
-            // on the last point while velocity kept updating, which is the low-fps jump.
-            if (now >= _poseWriteAt || (fast && !_poseWasFast)) {
-                _position.Value = nb.GetPosition();
-                _velocity.Value = liveVel;
-                _poseWriteAt = now + (fast ? (1f / 30f) : 0.1f);
-            }
-            _poseWasFast = fast;
+            if (nb == null || nb.body == null)
+                // body might've been destroyed but keep the syncbody alive
+                return;
+
+            _position.Value = nb.GetPosition();
+            _velocity.Value = nb.rb != null ? nb.rb.velocity : Vector2.zero;
 
             if (nb.IsBodyLocal()) {
                 _moveDir.Value = (SByteScalarVec2)nb.moveDir;
@@ -886,20 +874,14 @@ namespace Together {
             if (nb.IsBodyLocal()) {
             }
             // far remote players only keep the root the shift arrow reads.
-            Vector2 at = _position.Value;
+            Vector2 at = _standing.Value ? _position.InterpolatedValue : _position.Value;
             if (FarBody.Hold(nb, at))
                 return;
 
             // facing comes from the flag. pinning the look onto the body line, then letting
             // SwitchDir read it, flipped a sit or lay clip every time the cursor sat behind the model.
             bool faceRight = _isRight.Value;
-            // the host still copies the input straight onto the body. a client eases it in FixedUpdate,
-            // the same ramp V4 used, so the raw stick is not a full AddForce every physics step.
-            if (Net.IsServer) {
-                body.moveDir = (Vector2)_moveDir.Value;
-            } else {
-                nb.remoteMoveDir = (Vector2)_moveDir.Value;
-            }
+            body.moveDir = (Vector2)_moveDir.Value;
             body.crouching = _crouching.Value;
             body.handSlot = _offHand.Value ? 1 : 0;
 
@@ -919,25 +901,13 @@ namespace Together {
                 }
 
                 if (Net.IsServer || SharedMain.PositionIsInSimulatedChunk(nb.position)) {
-                    // the shove already ragdolled them. this snapshot was built while they were still standing.
-                    bool holdShove = nb.ShovePoseHeld() && _standing.Value;
-                    if (holdShove) {
-                    } else if (nb.body.standing) {
-                        // V4 applied the pose once per packet, then left the rigidbody alone until the next one.
-                        // placing and rewriting velocity every visual frame holds the last sample, so the
-                        // run waits and then jumps. the moveDir ramp is what keeps that in-between step small.
-                        if (!Net.IsServer) {
-                            Vector2 sample = _position.Value;
-                            if (!_poseShownHave || (_poseShown - sample).sqrMagnitude > 0.000001f) {
-                                nb.SetBodyPosition(sample);
-                                _poseShown = sample;
-                                _poseShownHave = true;
-                                nb.remotePoseAt = Time.unscaledTime;
-                                if (body.rb != null)
-                                    body.rb.velocity = _velocity.Value;
-                            }
-                            EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, body.transform.position);
+                    if (nb.body.standing) {
+                        if (!Net.IsServer && body.rb != null && body.rb.interpolation != RigidbodyInterpolation2D.None) {
+                            body.rb.interpolation = RigidbodyInterpolation2D.None; // unity rb interp fights _position.InterpolatedValue
                         }
+                        Vector2 interp = _position.InterpolatedValue;
+                        nb.SetBodyPosition(interp);
+                        EnemyMoveProbe.Note(this, EnemyMoveProbe.Interp, interp);
                         body.ApplyReplicatedFacing(faceRight);
                     } else {
                         if (!KM.DistanceCheck(body.transform.position, _position.Value, 10)) {
@@ -958,7 +928,7 @@ namespace Together {
                         }
                     }
 
-                    if (!holdShove) {
+                    {
                         if (_standing.Value) {
                             body.shock = 0; // ensure that he will not get ragdolled later imidietly
                         } else {
@@ -991,7 +961,7 @@ namespace Together {
 
             // the ground-pose snapshot would paste the knocked-down shape back over the local hang.
             // the host already simulates this body. pasting it again is what makes a nearby client stall.
-            readingRagdollData = !nb.ShovePoseHeld() && !Net.IsServer && IsSyncGroupEnabled(SyncGroup.SyncGroup3) && !nb.body.standing && !nb.IsPiggybacking();
+            readingRagdollData = !Net.IsServer && IsSyncGroupEnabled(SyncGroup.SyncGroup3) && !nb.body.standing && !nb.IsPiggybacking();
             if (readingRagdollData) {
                 // root stays dynamic otherwise and drags the posed limbs around between pastes.
                 Rigidbody2D rootRb = body.rb;
@@ -2756,6 +2726,9 @@ namespace Together {
                         rb.rotation = angle;
                     }
                     shouldApplyAng = false;
+#if FULLGAME
+                    CeilingTurretHostSim.Repose(go);
+#endif
                 }
             }
         }
@@ -3049,7 +3022,7 @@ namespace Together {
                     gun.gasTime = -100f;
                     Body holder = gun.GetComponentInParent<Body>();
                     if ((holder == null || !holder.IsBodyLocal()) && prevChamber != RoundInChamber.None && gun.roundInChamber == RoundInChamber.None)
-                        GunScript_Fire_MultiplayerPatch.SpawnEjectedRound(gun, prevChamber);
+                        GunScript_Fire_MultiplayerPatch.EjectClearedChamber(gun, prevChamber);
                 } else if (item.TryGetComponent(out AmmoScript ammo)) {
                     ammo.rounds = rounds;
                 }

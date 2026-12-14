@@ -551,6 +551,8 @@ static class Sound_Play2_MultiplayerPatch {
         var should_be_less_dist = true;
 
         if (should_be_less_dist) {
+            if (Camera.main == null)
+                return true;
             var dist = KM.DistanceSqr(pos, Camera.main.transform.position);
             var volscale =
               1f;
@@ -563,6 +565,8 @@ static class Sound_Play2_MultiplayerPatch {
                 pos = Vector2.LerpUnclamped(pos, Camera.main.transform.position, 0.3f);
 
                 var s = Play(clip, pos, twoDimensional, pitchShift, follow, volume * volscale, pitch, noReverb, ignoreMixer);
+                if (!twoDimensional)
+                    TuneGunshot(s, clip);
 
                 __result = s;
             }
@@ -571,6 +575,18 @@ static class Sound_Play2_MultiplayerPatch {
 
 
         return true;
+    }
+
+    // stock turret rifleshot is 2D. forcing it positional left the default log rolloff,
+    // which is nearly silent once the camera's depth is included. loud in the room, gone down the hall.
+    static void TuneGunshot(AudioSource source, AudioClip clip) {
+        if (source == null || clip == null || clip.name != "rifleshot")
+            return;
+        source.spatialBlend = 1f;
+        source.dopplerLevel = 0f;
+        source.rolloffMode = AudioRolloffMode.Linear;
+        source.minDistance = 36f;
+        source.maxDistance = 100f;
     }
 }
 
