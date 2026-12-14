@@ -54,7 +54,8 @@ public static class PreRunScript_StartRun_MultiplayerPatch {
 
 [HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.LoadRun))]
 public static class PreRunScript_LoadRun_MultiplayerPatch {
-    static bool Prefix(PreRunScript __instance) {
+    static bool Prefix(PreRunScript __instance, string fileName) {
+        SavesystemPatch.SelectSlotFromSavePath(fileName);
         if (!LobbyHostTransfer.AllowRun(true)) return false;
         if (Net.IsRunning) {
 #if FULLGAME
@@ -1243,7 +1244,11 @@ public static class WorldGeneration_GenerateWorld_MultiplayerPatch {
 
 [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.SaveAndExit))]
 public static class WorldGenerationSaveAndExitPatch {
+    static bool _commit;
+
     public static bool Prefix(WorldGeneration __instance) {
+        if (_commit)
+            return true;
         if (Net.IsRunning) {
             PlayerCamera.main.body.forceWalk = false;
 
@@ -1251,11 +1256,22 @@ public static class WorldGenerationSaveAndExitPatch {
                 __instance.savePanel.SetActive(false);
                 PlayerCamera.main.DoAlert(Lang.Get("wait_for_host"));
                 return false;
-            } else {
-
             }
+            if (Net.IsDedicatedServer || Plugin.cmd_start__is_dedicated_server || !SavesystemPatch.UsesSlotLayout)
+                return true;
+            if (SlotSaveMenu.Open(__instance))
+                return false;
         }
         return true;
+    }
+
+    internal static void RunOriginal(WorldGeneration world) {
+        _commit = true;
+        try {
+            world.SaveAndExit();
+        } finally {
+            _commit = false;
+        }
     }
 }
 

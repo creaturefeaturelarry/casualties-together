@@ -140,8 +140,12 @@ namespace Together
             Say("Waiting for " + targetName + " to accept hosting. Keep your game open until the transfer completes.");
         }
 
-        internal static bool HasSavedExpedition => File.Exists(Path.Combine(SavesystemPatch.mpsavefolder, "save.sv"))
-            && File.Exists(Path.Combine(SavesystemPatch.mpsavefolder, "mp_rules.json"));
+        internal static bool HasSavedExpedition => SavesystemPatch.UsesSlotLayout
+            ? File.Exists(SavesystemPatch.SlotFilePath)
+                || File.Exists(Path.Combine(SavesystemPatch.SessionSaveFolder, SavesystemPatch.HeaderName))
+                || (Directory.Exists(SavesystemPatch.SessionSaveFolder) && Directory.GetFiles(SavesystemPatch.SessionSaveFolder, "*.sv").Length > 0)
+            : File.Exists(Path.Combine(SavesystemPatch.mpsavefolder, "save.sv"))
+                && File.Exists(Path.Combine(SavesystemPatch.mpsavefolder, "mp_rules.json"));
 
         internal static string OfferWarning(TransferMode value) => value == TransferMode.LobbyOnly
             ? "You will become the lobby host. Your mp save will not be replaced. Everyone will stay in the lobby."
@@ -426,6 +430,16 @@ namespace Together
                 if ((offset / ChunkSize) % 4 == 3) yield return null;
             }
         }
+        static string MemberSavePath(string root, ulong steam) {
+            foreach (var plr in ScavPlayer.BodyToPlayerDict.Values) {
+                if (plr != null && plr.SteamId == steam)
+                    return SavesystemPatch.PlayerSavePath(plr);
+            }
+            if (!SavesystemPatch.UsesSlotLayout)
+                return Path.Combine(root, "STEAM_" + steam.ToString(System.Globalization.CultureInfo.InvariantCulture), "save.sv");
+            return Path.Combine(SavesystemPatch.SessionSaveFolder, steam.ToString(System.Globalization.CultureInfo.InvariantCulture) + ".sv");
+        }
+
         private static byte[] CaptureCheckpoint(string root)
         {
             if (Directory.Exists(root)) TransferArchive.CopyTree(root, Path.Combine(TransferArchive.RecoveryFolder(root, id), "source-before-checkpoint"));
@@ -434,7 +448,7 @@ namespace Together
             var species = new Dictionary<ulong, (string name, int slot)>();
             foreach (ulong s in members)
                 if (PlayerCheckpoint.TryReadSpecies("STEAM_" + s, out string name, out int slot)) species[s] = (name, slot);
-            var stamps = members.Select(s => Path.Combine(root, "STEAM_" + s, "save.sv"))
+            var stamps = members.Select(s => MemberSavePath(root, s))
                 .ToDictionary(path => path, path => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue);
             SaveSystem.SaveGame();
             foreach (var stamp in stamps)

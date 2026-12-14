@@ -194,6 +194,7 @@ namespace Together {
             SavesystemPatch.PendingLoadMpSave = false;
             SaveSystem.loadedRun = false;
             SavesystemPatch.DeleteMPSave();
+            SavesystemPatch.TrySelectSlot(SavesystemPatch.MinSlot);
         }
 
         static bool TryApply(string text, Action<string> write, bool announce) {

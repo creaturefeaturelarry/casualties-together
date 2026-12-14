@@ -84,6 +84,8 @@ namespace Together
         // files and positions must not resurrect the previous layer.
         internal static byte[] Build(string root, ulong target, int depth, IEnumerable<ulong> players)
         {
+            if (IsSlotRoot(root))
+                return BuildFromSlot(root, target, depth, players);
             string[] ids = players.Select(p => "STEAM_" + p).ToArray();
             if (depth < 1 || depth > 10 || target == 0 || !ids.Contains("STEAM_" + target))
                 throw new InvalidDataException("Invalid next layer or recipient.");
@@ -126,6 +128,8 @@ namespace Together
         // It must not advance depth or strip a mid-layer save's terrain/positions.
         internal static byte[] BuildSaved(string root, ulong target)
         {
+            if (IsSlotRoot(root))
+                return BuildSavedFromSlot(root, target);
             if (target == 0) throw new InvalidDataException("Invalid save recipient.");
             var rules = JObject.Parse(File.ReadAllText(Path.Combine(root, "mp_rules.json")));
             if (rules["RULES"]?.Type != JTokenType.Object || rules["LEVEL"]?.Type != JTokenType.Boolean)
@@ -189,7 +193,13 @@ namespace Together
 
         internal static string SavedRunSettings(string root)
         {
-            var settings = ReadSave(Path.Combine(root, "save.sv"))["runSettings"] as JArray;
+            string settingsPath = IsSlotRoot(root) ? SlotFace(root) : Path.Combine(root, "save.sv");
+            if (IsSlotRoot(root) && !File.Exists(settingsPath) && Directory.Exists(SlotDir(root)))
+            {
+                string[] files = Directory.GetFiles(SlotDir(root), "*.sv");
+                if (files.Length > 0) settingsPath = files[0];
+            }
+            var settings = ReadSave(settingsPath)["runSettings"] as JArray;
             if (settings == null) return null;
             byte[] bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(settings));
             using (var output = new MemoryStream())
@@ -201,6 +211,12 @@ namespace Together
 
         internal static bool NeedsFreshHost(string root, ulong recipient)
         {
+            if (IsSlotRoot(root))
+            {
+                if (File.Exists(SlotPlayerFile(root, recipient))) return false;
+                var slotHeader = JObject.Parse(File.ReadAllText(SlotHeader(root)));
+                return slotHeader.Value<string>(FreshHostKey) == recipient.ToString(CultureInfo.InvariantCulture);
+            }
             if (File.Exists(Path.Combine(root, "STEAM_" + recipient, "save.sv"))) return false;
             var header = JObject.Parse(File.ReadAllText(Path.Combine(root, "mp_rules.json")));
             return header.Value<string>(FreshHostKey) == recipient.ToString(CultureInfo.InvariantCulture);
@@ -210,10 +226,172 @@ namespace Together
         {
             // SaveGame writes biomeDepth+1; regeneration already advanced depth.
             // Keep the original host's recovery save at the same depth as the recipient.
+            if (IsSlotRoot(root))
+                PatchSlotCheckpoint(root, depth, players);
             byte[] bytes = Build(root, host, depth, players);
             string staged = Stage(bytes, root, id);
             ValidateCheckpoint(staged, host, depth, players);
-            Install(staged, root, id);
+            // a slot expedition stays slot1.sv / slot1/{steam}.sv. the zip the new host
+            // installs is still the older STEAM_ folder shape, in the host-transfer slot.
+            if (!IsSlotRoot(root))
+                Install(staged, root, id);
+        }
+
+        static bool IsSlotRoot(string root)
+        {
+            return !string.IsNullOrEmpty(root)
+                && (File.Exists(Path.Combine(root, "slot1.sv")) || File.Exists(Path.Combine(root, "slot1", "mp.json")));
+        }
+
+        static string SlotDir(string root) => Path.Combine(root, "slot1");
+        static string SlotFace(string root) => Path.Combine(root, "slot1.sv");
+        static string SlotHeader(string root) => Path.Combine(SlotDir(root), "mp.json");
+
+        static string SlotPlayerFile(string root, ulong steam)
+        {
+            string id = steam.ToString(CultureInfo.InvariantCulture);
+            string byId = Path.Combine(SlotDir(root), id + ".sv");
+            if (File.Exists(byId))
+                return byId;
+            string header = SlotHeader(root);
+            string face = SlotFace(root);
+            if (File.Exists(header) && File.Exists(face))
+            {
+                var host = JObject.Parse(File.ReadAllText(header))["HOST"];
+                if (host != null && host.ToString() == id)
+                    return face;
+            }
+            return byId;
+        }
+
+        static void PatchSlotCheckpoint(string root, int depth, IEnumerable<ulong> players)
+        {
+            foreach (ulong steam in players)
+            {
+                string path = SlotPlayerFile(root, steam);
+                if (!File.Exists(path))
+                    throw new InvalidDataException("Missing current player checkpoint: " + steam.ToString(CultureInfo.InvariantCulture));
+                JObject save = ReadSave(path);
+                save["biome"] = depth;
+                File.WriteAllBytes(path, SaveSystem.Zip(JsonConvert.SerializeObject(save)));
+            }
+            var rules = JObject.Parse(File.ReadAllText(SlotHeader(root)));
+            rules["LEVEL"] = false;
+            rules["MODIFIER"] = -1;
+            rules["PLRPOS"] = new JObject();
+            File.WriteAllText(SlotHeader(root), JsonConvert.SerializeObject(rules, Formatting.Indented));
+        }
+
+        static byte[] BuildFromSlot(string root, ulong target, int depth, IEnumerable<ulong> players)
+        {
+            if (depth < 1 || depth > 10 || target == 0 || !players.Contains(target))
+                throw new InvalidDataException("Invalid next layer or recipient.");
+            var files = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (ulong steam in players)
+            {
+                string path = SlotPlayerFile(root, steam);
+                if (!File.Exists(path))
+                    throw new InvalidDataException("Missing current player checkpoint: STEAM_" + steam.ToString(CultureInfo.InvariantCulture));
+                files["STEAM_" + steam.ToString(CultureInfo.InvariantCulture)] = path;
+            }
+            foreach (var entry in SlotEntries(root))
+                if (!files.ContainsKey(entry.Key))
+                    files[entry.Key] = entry.Value;
+            if (files.Count > 250) throw new InvalidDataException("Too many saved players.");
+            var rules = JObject.Parse(File.ReadAllText(SlotHeader(root)));
+            rules.Remove(FreshHostKey);
+            rules["LEVEL"] = false; rules["MODIFIER"] = -1; rules["PLRPOS"] = new JObject();
+            using (var output = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
+                {
+                    Write(zip, "mp_rules.json", Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(rules)));
+                    long total = 0, jsonTotal = 0;
+                    foreach (var entry in files)
+                    {
+                        if ((total += new FileInfo(entry.Value).Length) > MaxBytes) throw new InvalidDataException("Checkpoint too large.");
+                        JObject save = ReadSave(entry.Value);
+                        if (save["biome"] == null) throw new InvalidDataException("Checkpoint has no layer.");
+                        save["biome"] = depth;
+                        string json = JsonConvert.SerializeObject(save);
+                        if ((jsonTotal += json.Length) > MaxExpanded) throw new InvalidDataException("Expanded checkpoint too large.");
+                        byte[] bytes = SaveSystem.Zip(json);
+                        Write(zip, entry.Key + "/save.sv", bytes);
+                        if (entry.Key == "STEAM_" + target.ToString(CultureInfo.InvariantCulture)) Write(zip, "save.sv", bytes);
+                    }
+                }
+                if (output.Length > MaxBytes) throw new InvalidDataException("Checkpoint too large.");
+                return output.ToArray();
+            }
+        }
+
+        static byte[] BuildSavedFromSlot(string root, ulong target)
+        {
+            if (target == 0) throw new InvalidDataException("Invalid save recipient.");
+            var rules = JObject.Parse(File.ReadAllText(SlotHeader(root)));
+            if (rules["RULES"]?.Type != JTokenType.Object || rules["LEVEL"]?.Type != JTokenType.Boolean)
+                throw new InvalidDataException("The host has no readable multiplayer expedition.");
+            string personal = SlotPlayerFile(root, target);
+            bool hasCharacter = File.Exists(personal);
+            string mainPath = hasCharacter ? personal : SlotFace(root);
+            if (!File.Exists(mainPath)) throw new InvalidDataException("The host has no readable multiplayer expedition.");
+            byte[] main = File.ReadAllBytes(mainPath);
+            ReadSave(mainPath);
+            rules.Remove(FreshHostKey);
+            if (!hasCharacter) rules[FreshHostKey] = target.ToString(CultureInfo.InvariantCulture);
+            var entries = SlotEntries(root).ToArray();
+            if (entries.Length > 250) throw new InvalidDataException("Too many saved players.");
+            using (var output = new MemoryStream())
+            {
+                using (var zip = new ZipArchive(output, ZipArchiveMode.Create, true))
+                {
+                    Write(zip, "mp_rules.json", Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(rules)));
+                    Write(zip, "save.sv", main);
+                    long total = main.Length;
+                    foreach (var entry in entries)
+                    {
+                        ReadSave(entry.Value);
+                        byte[] bytes = File.ReadAllBytes(entry.Value);
+                        if ((total += bytes.Length) > MaxExpanded) throw new InvalidDataException("Saved expedition too large.");
+                        Write(zip, entry.Key + "/save.sv", bytes);
+                    }
+                    foreach (string name in WorldFiles)
+                    {
+                        string path = Path.Combine(SlotDir(root), name); if (!File.Exists(path)) continue;
+                        if ((total += new FileInfo(path).Length) > MaxExpanded) throw new InvalidDataException("Saved expedition too large.");
+                        Write(zip, name, File.ReadAllBytes(path));
+                    }
+                }
+                if (output.Length > MaxBytes) throw new InvalidDataException("Saved expedition too large.");
+                return output.ToArray();
+            }
+        }
+
+        static IEnumerable<KeyValuePair<string, string>> SlotEntries(string root)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            string header = SlotHeader(root);
+            if (File.Exists(header) && File.Exists(SlotFace(root)))
+            {
+                var host = JObject.Parse(File.ReadAllText(header))["HOST"];
+                if (host != null && ulong.TryParse(host.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out ulong steam) && steam != 0)
+                {
+                    string name = "STEAM_" + steam.ToString(CultureInfo.InvariantCulture);
+                    if (seen.Add(name))
+                        yield return new KeyValuePair<string, string>(name, SlotFace(root));
+                }
+            }
+            if (!Directory.Exists(SlotDir(root)))
+                yield break;
+            foreach (string file in Directory.GetFiles(SlotDir(root), "*.sv"))
+            {
+                string id = Path.GetFileNameWithoutExtension(file);
+                if (!ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out ulong steam) || steam == 0)
+                    continue;
+                string name = "STEAM_" + steam.ToString(CultureInfo.InvariantCulture);
+                if (seen.Add(name))
+                    yield return new KeyValuePair<string, string>(name, file);
+            }
         }
 
         private static void Write(ZipArchive zip, string name, byte[] bytes)

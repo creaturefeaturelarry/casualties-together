@@ -104,6 +104,9 @@
 		<EmbeddedResource Include="assets\ui\SkinApplySlots.cclui.json">
 			<LogicalName>SkinApplySlots.cclui.json</LogicalName>
 		</EmbeddedResource>
+		<EmbeddedResource Include="assets\ui\SlotSave.cclui.json">
+			<LogicalName>SlotSave.cclui.json</LogicalName>
+		</EmbeddedResource>
 		<EmbeddedResource Include="assets\anim\SkinPreviewJumpTracks.json">
 			<LogicalName>SkinPreviewJumpTracks.json</LogicalName>
 		</EmbeddedResource>
