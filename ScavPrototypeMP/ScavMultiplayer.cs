@@ -1,4 +1,5 @@
 
+using AsmResolver;
 using BepInEx;
 using BepInEx.Logging;
 using CasualtiesMultiplayerAPI;
@@ -381,6 +382,13 @@ abstract public class CasualtiesTogetherSingletonWorldOnly : MonoBehaviour { }
 
 
 public class Multiplayer : MonoBehaviour {
+    public static Multiplayer instance;
+    void Awake() {
+        if (instance != null) {
+            throw new Exception("Duplicate");
+        }
+        instance = this;
+    }
 
     public static ulong GAME_FILES_HASH = 0;
     public static bool ExplicitSessionName;
