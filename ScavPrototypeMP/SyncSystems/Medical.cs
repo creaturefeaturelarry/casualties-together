@@ -1677,7 +1677,6 @@ public static class PlayerCamera_ToggleWoundView_MultiplayerPatch {
 
         if (looking_at_someone_else) {
             if (b.TryGetNetBody(out var nb)) {
-                wv.nameText.text = nb.bodyName;
                 // this line used to be "PEER ID: n". the name is more useful there.
                 wv.bodyStatText.text = WoundViewName(nb);
 
