@@ -1494,7 +1494,7 @@ public static class CrystalAuthority {
     }
 
     public static bool LooksLikeCrystalId(string id) {
-        if (!string.IsNullOrEmpty(id)) {
+        if (!string.IsNullOrEmpty(id) && id != "Special/crystalbackground") {
             return id.IndexOf("crystal", StringComparison.OrdinalIgnoreCase) >= 0;
         }
         return false;

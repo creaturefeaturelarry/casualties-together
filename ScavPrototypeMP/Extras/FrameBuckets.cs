@@ -83,8 +83,9 @@ static class FrameBuckets_TerrainGenActive_MultiplayerPatch {
     static IEnumerator Gate(IEnumerator inner, int depth) {
         CrystalAuthority.ClientGenThrottle.NoteTerrainBegin(depth);
         try {
-            while (inner != null && inner.MoveNext())
+            while (inner != null && inner.MoveNext()) {
                 yield return inner.Current;
+            }
         } finally {
             CrystalAuthority.ClientGenThrottle.NoteTerrainEnd(depth);
         }
