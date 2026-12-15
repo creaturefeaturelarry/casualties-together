@@ -540,7 +540,7 @@
 	</PropertyGroup>
 	
 	
-	<Target Name="BuildSteamIo" BeforeTargets="BeforeBuild">
+	<Target Condition="$([MSBuild]::IsOSPlatform('Windows'))" Name="BuildSteamIoWin" BeforeTargets="BeforeBuild">
 		<PropertyGroup>
 			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
 			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
@@ -551,6 +551,13 @@
 		<Exec WorkingDirectory="$(BaseIntermediateOutputPath)" Command="cmd /c &quot;call &quot;$(_VcVars64)&quot; &amp;&amp; cl /nologo /O2 /LD /W3 /Fo&quot;$(BaseIntermediateOutputPath)TogetherSteamIo.obj&quot; &quot;$(SteamIoSourceFile)&quot; /link /OUT:&quot;$(SteamIoOutputDllPath)&quot;&quot;" />
 	</Target>
 	
+	<Target Condition="$([MSBuild]::IsOSPlatform('Linux'))" Name="BuildSteamIoLnx" BeforeTargets="BeforeBuild">
+		<Exec WorkingDirectory="$(BaseIntermediateOutputPath)" Command="x86_64-w64-mingw32-gcc -O2 -shared -Wall '$(SteamIoSourceFile)' -o '$(SteamIoOutputDllPath)'" />
+	</Target>
+	
+	<Target Condition="!($([MSBuild]::IsOSPlatform('Windows')) or $([MSBuild]::IsOSPlatform('Linux')))" Name="BuildSteamIoErr" BeforeTargets="BeforeBuild">
+		<Error Text="Building native SteamIo for this OS is not implemented." />
+	</Target>
 	
 
 	<ItemGroup>
