@@ -6,7 +6,7 @@
 		<ModVersion>5.5.10</ModVersion>
 		<FullModVersion>$(ModVersion)</FullModVersion>
 
-		<SlnRoot>$(SolutionDir)</SlnRoot>
+		<SlnRoot>$([System.IO.Path]::GetDirectoryName($(DirectoryBuildPropsPath)))\</SlnRoot>
 
 		<OutputDir>$(SlnRoot)\build\artifacts\$(MSBuildProjectName)</OutputDir>
 		<BaseOutputPath>$(OutputDir)\bin</BaseOutputPath>
