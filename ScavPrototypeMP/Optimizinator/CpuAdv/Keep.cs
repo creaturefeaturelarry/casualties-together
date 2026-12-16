@@ -1,3 +1,4 @@
+using Unity.VisualScripting;
 using UnityEngine;
 
 namespace Together;
@@ -102,7 +103,7 @@ internal static class Keep
 			return true;
 		if (go.GetComponent<Item>() != null)
 			return true;
-		if (go.name.IndexOf("wallhole", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (go.name.ContainsInsensitive("wallhole"))
 			return true;
 		return false;
 	}
@@ -125,9 +126,9 @@ internal static class Keep
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
-		if (value.IndexOf("thornbackelder", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("thornbackelder"))
 			return true;
-		if (value.IndexOf("blueheart", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("blueheart"))
 			return true;
 		return false;
 	}
@@ -136,27 +137,27 @@ internal static class Keep
 	{
 		if (string.IsNullOrEmpty(value))
 			return false;
-		if (value.IndexOf("stalactite", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("stalactite"))
 			return true;
-		if (value.IndexOf("skullcrusher", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("skullcrusher"))
 			return true;
-		if (value.IndexOf("turret", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("turret"))
 			return true;
-		if (value.IndexOf("dynamite", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("dynamite"))
 			return true;
-		if (value.IndexOf("soundcannon", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("soundcannon"))
 			return true;
-		if (value.IndexOf("beartrap", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("beartrap"))
 			return true;
-		if (value.IndexOf("fantrap", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("fantrap"))
 			return true;
-		if (value.IndexOf("spikestab", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("spikestab"))
 			return true;
-		if (value.IndexOf("jumppad", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("jumppad"))
 			return true;
-		if (value.IndexOf("gunmine", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("gunmine"))
 			return true;
-		if (value.IndexOf("landmine", System.StringComparison.OrdinalIgnoreCase) >= 0)
+		if (value.ContainsInsensitive("landmine"))
 			return true;
 		return false;
 	}

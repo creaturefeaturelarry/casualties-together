@@ -540,7 +540,7 @@
 	</PropertyGroup>
 	
 	
-	<Target Name="BuildSteamIo" BeforeTargets="BeforeBuild">
+	<Target Name="BuildSteamIo" BeforeTargets="BeforeBuild" Inputs="$(SteamIoSourceFile)" Outputs="$(SteamIoOutputDllPath)">
 		<PropertyGroup>
 			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>
 			<_VcVars64 Condition="'$(_VcVars64)' == '' and Exists('C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat')">C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat</_VcVars64>

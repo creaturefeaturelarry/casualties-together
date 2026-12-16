@@ -17,33 +17,14 @@ namespace Together;
 
 
 
+
+
+
 [HarmonyPatch(typeof(SaveSystem), nameof(SaveSystem.HasSave))]
 public static class SaveSystem_HasSave_MultiplayerPatch {
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => SavesystemPatch.TranspilerToReplaceTheApplicationPath(instructions);
 
-
-    internal static bool force = false;
-    private static bool Prefix(ref bool __result) {
-        if (force) {
-            __result = true;
-            force = false;
-            return false;
-        }
-        // do not write savedatapathreplacement here. a per-player load has already
-        // aimed it at that player's folder, and this used to point the read back
-        // at mp_save/save.sv, which is a copy of the host.
-        string path = string.IsNullOrEmpty(SavesystemPatch.savedatapathreplacement)
-            ? SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile()
-            : SavesystemPatch.savedatapathreplacement;
-        if (path == SavesystemPatch.vanillasavefolder) {
-            __result = SavesystemPatch.HasVanillaSaveFile();
-        } else {
-            __result = SavesystemPatch.HasAnySaveFile();
-        }
-        return false;
-    }
 }
-
 
 
 
@@ -55,28 +36,7 @@ public static class SaveSystem_HasSave_MultiplayerPatch {
 
 [HarmonyPatch(typeof(SaveSystem), nameof(SaveSystem.SaveGame))]
 public static class SaveSystem_SaveGame_MultiplayerPatch {
-    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) {
-        var codes = instructions.ToList();
-        var replacement = AccessTools.Method(typeof(SavesystemPatch), nameof(SavesystemPatch.ReplacementForSaveGameWriteAllBytes));
-
-        string patchSuccess = null;
-
-        for (int i = codes.Count / 2; i < codes.Count; i++) {
-            var ci = codes[i];
-            if (ci.opcode == OpCodes.Call && ci.operand is MethodInfo mi
-                && mi.Name == nameof(File.WriteAllBytes)
-                && mi.DeclaringType == typeof(File)
-            ) {
-                ci.operand = replacement;
-                patchSuccess = "Success";
-            }
-        }
-        if (patchSuccess != null) {
-            Plugin.log?.LogError($"{typeof(SaveSystem_SaveGame_MultiplayerPatch).Name} Transpiler Failed!");
-        }
-
-        return SavesystemPatch.TranspilerToReplaceTheApplicationPath(codes);
-    }
+    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => SavesystemPatch.TranspilerToReplaceTheApplicationPath(SavesystemPatch.TranspileSaveFileName(instructions));
 
     public static WorldGeneration world => WorldGeneration.world;
     static bool force = false;
@@ -104,7 +64,6 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
         if (!force && SavesystemPatch.UsesSlotLayout && !SavesystemPatch.SlotArmed)
             return false;
         if (!force) {
-            SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
             var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
 
             try {
@@ -149,7 +108,7 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
                                 }
 
                                 // the local host lands in slot1.sv. everyone else is slot1/{steamId}.sv.
-                                SavesystemPatch.WriteBodyFile(dest, bodyplr.Key);
+                                SavesystemPatch.WriteSaveForBody(dest, bodyplr.Key);
                                 // stock SaveGame replaces the file and drops ggUnchipped. put it back.
                                 PlayerCheckpoint.RememberChip(bodyplr.Value.GetPersistentId(), bodyplr.Value.unchipped);
                             } catch (Exception e) {
@@ -159,7 +118,6 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
 
                         if (PlayerCamera.main != null)
                             PlayerCamera.main.body = OG_LOCAL_BODY;
-                        SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
                         force = false;
                         if (SavesystemPatch.InDebugMap)
                             SavesystemPatch.WriteDebugWorld();
@@ -235,8 +193,6 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
             }  catch (Exception e) {
                 log.error($"SaveGame_MultiplayerPatch\n{e.ToString()}");
             }
-            SaveSystem_HasSave_MultiplayerPatch.force = false;
-            SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetPersistentDataPathToSave();
             force = false;
             if (PlayerCamera.main != null)
                 PlayerCamera.main.body = OG_LOCAL_BODY;
@@ -247,13 +203,17 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
             wrote = true;
             return false;
         }
-        log.l($"SAVING TO FILE: {SavesystemPatch.savedatapathreplacement}");
         wrote = true;
         return true;
     }
 
     // stock save writes the shared recipe table. the payout list is per player, so it rides along after.
     static void Postfix() {
+#if DEBUG
+        if (!force) {
+            TestScenarios.PrintTree(Path.Combine(Application.persistentDataPath, "mp_saves"));
+        }
+#endif
         // the vanilla write just replaced save.sv. merge the level spawn back in.
         if (!force && wrote)
             WorldSpawn.Stamp();
@@ -261,7 +221,7 @@ public static class SaveSystem_SaveGame_MultiplayerPatch {
             return;
         if (!PlayerCamera.main.body.TryGetNetBody(out NetBody nb) || nb == null || !nb.IsPlayer)
             return;
-        PlayerCheckpoint.StampCrafted(SavesystemPatch.savedatapathreplacement, nb.RecipesHasCrafterBefore);
+        PlayerCheckpoint.StampCraftedFile(SaveSystem.runToLoad, nb.RecipesHasCrafterBefore);
     }
 }
 
@@ -314,7 +274,6 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
 
         if (!force) {
             var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
-            SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile();
             if (PlayerCamera.main != null)
                 PlayerCamera.main.body = OG_LOCAL_BODY;
 
@@ -341,18 +300,17 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
             }
         }
 
-        log.l($"LOADING SAVE FROM DIRECTORY: {SavesystemPatch.savedatapathreplacement}");
+        log.l($"LOADING SAVE FROM DIRECTORY: {Path.GetRelativePath(Application.persistentDataPath, SaveSystem.runToLoad)}");
 
         return true;
     }
     static void Postfix(ref bool __state) {
         // the per-player load. the lobby walk calls back in with force set, and this is the pass that applied the body.
-        if (force)
-            PlayerCheckpoint.ReadCrafted(string.IsNullOrEmpty(SavesystemPatch.LastLoadedFile) ? SavesystemPatch.savedatapathreplacement : SavesystemPatch.LastLoadedFile);
+        if (force && !string.IsNullOrEmpty(SavesystemPatch.ContextLoadingFile))
+            PlayerCheckpoint.ReadCrafted(SavesystemPatch.ContextLoadingFile);
         if (!force ) {
             SaveSystem.loadedRun = __state;
 
-            SavesystemPatch.savedatapathreplacement = SavesystemPatch.SessionSaveFolder;
             var OG_LOCAL_BODY = Util.GetLocalBodyNullable();
             try {
 
@@ -463,59 +421,34 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
 
                             // now read all the players
 
-
                             try {
                                 SharedMain.CreatePlayerCharacters();
 
                                 foreach (var bodyplr in ScavPlayer.BodyToPlayerDict) {
-                                    var presistentid = bodyplr.Value.GetPersistentId();
-                                    string playerFile = SavesystemPatch.ResolvePlayerFile(bodyplr.Value);
+                                    var plr = bodyplr.Value;
+                                    var body = bodyplr.Key;
+                                    var presistentid = plr.GetPersistentId();
+                                    string playerFile = SavesystemPatch.ResolvePlayerFile(plr);
                                     string playerDir = string.IsNullOrEmpty(playerFile) ? Path.Combine(mpsavedir, presistentid) : Path.GetDirectoryName(playerFile);
-                                    SavesystemPatch.savedatapathreplacement = playerDir;
-
-
-#if !RELEASE && false // nah fuck this shit 
-                                    if (MIDLEVEL && PLRPOS.TryGetValue(presistentid, out var plrpos)) {
-                                        bodyplr.Key.transform.position = new Vector2(plrpos.Item1, plrpos.Item2);
-                                        bodyplr.Value.Server_RemindPlayersCurrentState();  
-                                    }
-#endif
-                                    
+                                   
                                     if (!string.IsNullOrEmpty(playerFile) && File.Exists(playerFile)) {
                                         try {
-                                            SaveSystem_HasSave_MultiplayerPatch.force = true;
-                                            SaveSystem.loadedRun = true;
                                             force = true;
-                                            if (PlayerCamera.main != null)
-                                                PlayerCamera.main.body = bodyplr.Key;
-#if !RELEASE 
-                                            log.l("PATH BEFORE CALLING TryLoadGame: " + playerFile);
-#endif
-                                            SaveSystem.runToLoad = playerFile;
-                                            SavesystemPatch.LastLoadedFile = playerFile;
-                                            SavesystemPatch.PinFolder(playerDir);
-                                            try {
-                                                SaveSystem.TryLoadGame();
-                                            } finally {
-                                                SavesystemPatch.UnpinFolder();
-                                                SaveSystem.runToLoad = "";
-                                                SavesystemPatch.LastLoadedFile = null;
-                                            }
+                                            PlayerCamera.main.body = body;
+                                            SavesystemPatch.LoadSaveForBody(playerFile, body);
 
                                             // immidiately register allat
-                                            foreach (var item in bodyplr.Key.GetAllItemsThorough()) {
+                                            foreach (var item in body.GetAllItemsThorough()) {
                                                 if (NetObjectRegistry.ObjectShouldBeSynced(item.gameObject)) {
                                                     var si = NetObjectRegistry.Server_EnsureItemIsNetworkRegistered(item.gameObject);
-                                                    //if (si != null)  NetObjectRegistry.Server_QueueSync(si);
-                                                    
-                                                }// tp 0,-512 @a
+                                                }
                                             }
 
                                             bodyplr.Value.ServerPlayerState.loaded_save = true;
                                             PlayerCheckpoint.RestoreChip(bodyplr.Value);
                                             PlayerCheckpoint.HarvestZeroIntRecipes();
                                         } catch (Exception e) {
-                                            log.error($"LoadGame_MultiplayerPatch: READING {bodyplr.Value.ToString()}:\nPATH: {SavesystemPatch.savedatapathreplacement}\n{e.ToString()}");
+                                            log.error($"LoadGame_MultiplayerPatch: READING {bodyplr.Value.ToString()}:\nPATH: {Path.GetRelativePath(Application.persistentDataPath,playerFile)}\n{e.ToString()}");
                                         }
                                     } else {
                                         log.warn($"LoadGame_MultiplayerPatch: SAVE FILE NOT FOUND FOR {bodyplr.Value}");
@@ -531,8 +464,6 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
                             }
 
                             SaveSystem.loadedRun = true;
-                            SaveSystem_HasSave_MultiplayerPatch.force = false;
-                            SavesystemPatch.savedatapathreplacement = mpsavedir;
                             force = false;
                             if (PlayerCamera.main != null)
                                 PlayerCamera.main.body = OG_LOCAL_BODY;
@@ -563,8 +494,6 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
 
                     SaveSystem.loadedRun = true;
                     SavesystemPatch.PendingLoadMpSave = false;
-                    SaveSystem_HasSave_MultiplayerPatch.force = false;
-                    SavesystemPatch.savedatapathreplacement = SavesystemPatch.vanillasavefolder;
                     force = false;
                     if (PlayerCamera.main != null)
                         PlayerCamera.main.body = OG_LOCAL_BODY;
@@ -572,12 +501,16 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
             } catch (Exception e) {
                 log.error($"LoadGame_MultiplayerPatch\n{e.ToString()}");
             }
-            SaveSystem_HasSave_MultiplayerPatch.force = false;
-            SavesystemPatch.savedatapathreplacement = SavesystemPatch.vanillasavefolder;
             force = false;
             if (PlayerCamera.main != null)
                 PlayerCamera.main.body = OG_LOCAL_BODY;
         }
+
+#if DEBUG
+        if (!force) {
+            TestScenarios.PrintTree(Path.Combine(Application.persistentDataPath, "mp_saves"));
+        }
+#endif
     }
 }
 
@@ -586,7 +519,7 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
 [HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.RefreshSaves))]
 public static class PreRunScript_RefreshSaves_MultiplayerPatch {
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
-        SavesystemPatch.TranspileNullableSaveCasts(SavesystemPatch.TranspileContinueRuns(instructions));
+        SavesystemPatch.TranspileNullableSaveCasts((instructions));
 
     // the distance line is the depth row. append the slot there: "1234m - Slot 2".
     static void Postfix(PreRunScript __instance) {
@@ -613,30 +546,6 @@ public static class PreRunScript_RefreshSaves_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch]
-public static class PreRunScript_RefreshSavesClick_MultiplayerPatch {
-    static IEnumerable<MethodBase> TargetMethods() {
-        var found = new List<MethodBase>();
-        foreach (var type in typeof(PreRunScript).GetNestedTypes(AccessTools.all)) {
-            foreach (var method in type.GetMethods(AccessTools.all)) {
-                if (method.Name.IndexOf("RefreshSaves", StringComparison.Ordinal) >= 0)
-                    found.Add(method);
-            }
-        }
-        return found;
-    }
-
-    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => SavesystemPatch.TranspileNullableSaveCasts(instructions);
-}
-
-[HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.Start))]
-public static class PreRunScript_Start_MultiplayerPatch {
-    static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) => SavesystemPatch.TranspilerToReplaceTheApplicationPath(instructions);
-
-    static void Prefix() {
-        SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile();
-    }
-}
 
 
 
@@ -744,7 +653,6 @@ public static class WorldSpawn {
 
 public static class SavesystemPatch {
 
-    public static string savedatapathreplacement = "";
     // set for map debug and the tutorial. those sessions neither read nor write mp_save.
     internal static bool PreserveSave;
     // debug map started with DebugWorldSaveSystem. the save file's rules must not turn it back off.
@@ -764,7 +672,7 @@ public static class SavesystemPatch {
     internal static bool SlotArmed => _slotArmed;
 
     static bool WriteToLoadRunPath = false;
-    public static void ReplacementForSaveGameWriteAllBytes(string path, byte[] bytes) {
+    internal static void ReplacementForSaveGameWriteAllBytes(string path, byte[] bytes) {
         if (WriteToLoadRunPath) {
             path = SaveSystem.runToLoad;
             WriteToLoadRunPath = false;
@@ -789,7 +697,7 @@ public static class SavesystemPatch {
                 log.l($"Loading save file: {saveSvFilePath}");
 #endif
                 SaveSystem.runToLoad = saveSvFilePath;
-                SavesystemPatch.LastLoadedFile = saveSvFilePath;
+                SavesystemPatch.ContextLoadingFile = saveSvFilePath;
                 SaveSystem_LoadGame_MultiplayerPatch.LoadForced();
 
                 if (body.TryGetNetPlayer(out var plr)) {
@@ -806,6 +714,7 @@ public static class SavesystemPatch {
             SaveSystem.loadedRun = false;
             PlayerCamera.main.body = ogLocalBody;
             SaveSystem.runToLoad = ogRunToLoad;
+            SavesystemPatch.ContextLoadingFile = null;
         }
     }
     public static void WriteSaveForBody(string saveSvFilePath, Body body) {
@@ -824,6 +733,7 @@ public static class SavesystemPatch {
             log.l($"WriteSaveForBody: {saveSvFilePath}");
 #endif
             SaveSystem.runToLoad = saveSvFilePath;
+            ContextWritingFile = saveSvFilePath;
             SaveSystem_SaveGame_MultiplayerPatch.SaveForced();
             
             if (File.Exists(saveSvFilePath) && body.TryGetNetBody(out NetBody nb) && nb != null && nb.IsPlayer)
@@ -835,6 +745,7 @@ public static class SavesystemPatch {
             WriteToLoadRunPath = false;
             PlayerCamera.main.body = ogLocalBody;
             SaveSystem.runToLoad = ogRunToLoad;
+            ContextWritingFile = null;
         }
     }
 
@@ -887,8 +798,8 @@ public static class SavesystemPatch {
     private static bool HostSaveSelected => PlayerPrefs.GetString(ActiveMpSlotKey, "") == ReservedHostSaveName;
     // parent of the slot file and the slot folder. host transfer keeps its own tree.
     public static string mpsavefolder => HostSaveSelected && !InDebugMap ? HostSaveFolder : Path.Combine(Application.persistentDataPath, _mpsavefolder_name);
-    internal static void SelectHostSave() { PlayerPrefs.SetString(ActiveMpSlotKey, ReservedHostSaveName); PlayerPrefs.Save(); UpdatePersistentDataPathCuzMultiplayer(); }
-    internal static void SelectNormalSave() { PlayerPrefs.DeleteKey(ActiveMpSlotKey); PlayerPrefs.Save(); UpdatePersistentDataPathCuzMultiplayer(); }
+    internal static void SelectHostSave() { PlayerPrefs.SetString(ActiveMpSlotKey, ReservedHostSaveName); PlayerPrefs.Save(); UpdateLoadButton(); }
+    internal static void SelectNormalSave() { PlayerPrefs.DeleteKey(ActiveMpSlotKey); PlayerPrefs.Save(); UpdateLoadButton(); }
     public static string mpdebugfolder => Path.Combine(Application.persistentDataPath, _mpdebugfolder_name);
     // true for the whole debug-map session. saves for that session stay out of mp_saves.
     internal static bool InDebugMap;
@@ -905,17 +816,13 @@ public static class SavesystemPatch {
     // full path SaveGame should write. empty means the game's own guid name, inside the pinned folder.
     internal static string ForcedSaveFile;
     // the file TryLoadGame just applied. crafted-list reads use this, not the folder pin.
-    internal static string LastLoadedFile;
+    internal static string ContextLoadingFile;
+    internal static string ContextWritingFile;
 
     internal static bool IsSlotFace(ScavPlayer plr) {
         return UsesSlotLayout && plr != null && plr.IsLocal && !Net.IsDedicatedServer && !Plugin.cmd_start__is_dedicated_server;
     }
 
-    internal static string PlayerFileId(ScavPlayer plr) {
-        if (plr == null)
-            return "0";
-        return plr.GetPersistentId();
-    }
 
     internal static string PlayerSavePath(ScavPlayer plr) {
         if (plr == null)
@@ -924,7 +831,7 @@ public static class SavesystemPatch {
             return Path.Combine(SessionSaveFolder, plr.GetPersistentId(), "save.sv");
         if (IsSlotFace(plr))
             return SlotFilePath;
-        return Path.Combine(SessionSaveFolder, PlayerFileId(plr) + ".sv");
+        return Path.Combine(SessionSaveFolder, plr.GetPersistentId() + ".sv");
     }
 
     internal static string FileForPersistentId(string persistentId) {
@@ -936,15 +843,13 @@ public static class SavesystemPatch {
         }
         if (!UsesSlotLayout)
             return Path.Combine(SessionSaveFolder, persistentId, "save.sv");
-        if (persistentId.StartsWith("STEAM_"))
-            return Path.Combine(SessionSaveFolder, persistentId.Substring(6) + ".sv");
         return Path.Combine(SessionSaveFolder, persistentId + ".sv");
     }
 
     internal static string HostSteamId() {
         foreach (var plr in ScavPlayer.BodyToPlayerDict.Values) {
             if (IsSlotFace(plr))
-                return PlayerFileId(plr);
+                return plr.GetPersistentId();
         }
         return "";
     }
@@ -997,50 +902,6 @@ public static class SavesystemPatch {
         if (!string.IsNullOrEmpty(path) && File.Exists(path))
             return path;
         return LegacyPlayerFile(plr);
-    }
-
-    // vanilla SaveGame names the file with a guid. the transpiler writes dest instead.
-    // if that patch missed, the guid file in the folder is renamed onto dest.
-    internal static void WriteBodyFile(string dest, Body body) {
-        if (string.IsNullOrEmpty(dest) || body == null)
-            return;
-        string dir = Path.GetDirectoryName(dest);
-        Directory.CreateDirectory(dir);
-        var before = new HashSet<string>(Directory.Exists(dir) ? Directory.GetFiles(dir, "*.sv") : Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-        DateTime writtenAt = File.Exists(dest) ? File.GetLastWriteTimeUtc(dest) : DateTime.MinValue;
-        long length = File.Exists(dest) ? new FileInfo(dest).Length : -1;
-        string previous = savedatapathreplacement;
-        string previousFile = ForcedSaveFile;
-        savedatapathreplacement = dir;
-        ForcedSaveFile = dest;
-        LastWrittenFile = dest;
-        try {
-
-            {
-                Body previousBody = Util.GetLocalBodyNullable();
-                SavesystemPatch.PinFolder(SavesystemPatch.savedatapathreplacement);
-                try {
-                    if (PlayerCamera.main != null)
-                        PlayerCamera.main.body = body;
-                    SaveSystem_SaveGame_MultiplayerPatch.SaveForced();
-                } finally {
-                    SavesystemPatch.UnpinFolder();
-                    if (PlayerCamera.main != null)
-                        PlayerCamera.main.body = previousBody;
-                }
-            }
-
-            bool landed = File.Exists(dest)
-                && (File.GetLastWriteTimeUtc(dest) != writtenAt || new FileInfo(dest).Length != length);
-            if (!landed)
-                AdoptNewFile(dir, before, dest);
-            if (File.Exists(dest) && body.TryGetNetBody(out NetBody nb) && nb != null && nb.IsPlayer)
-                PlayerCheckpoint.StampCrafted(dest, nb.RecipesHasCrafterBefore);
-        } finally {
-            ForcedSaveFile = previousFile;
-            savedatapathreplacement = previous;
-            LastWrittenFile = null;
-        }
     }
 
     static void AdoptNewFile(string directory, HashSet<string> before, string dest) {
@@ -1232,30 +1093,16 @@ public static class SavesystemPatch {
             world.trapRarityMultiplier = peek.trapRarity;
     }
 
-    static int _folderPin;
-    static string _pinnedFolder;
-
-    // held across one vanilla SaveGame or TryLoadGame so HasSave and the menu
-    // path cannot retarget the file while that player's body is on the camera.
-    internal static void PinFolder(string folder) {
-        if (string.IsNullOrEmpty(folder))
-            return;
-        _folderPin++;
-        _pinnedFolder = folder;
-        savedatapathreplacement = folder;
+    public static bool ShouldDoMP() {
+        return Net.IsRunning || Multiplayer.instance != null;
     }
 
-    internal static void UnpinFolder() {
-        if (_folderPin > 0)
-            _folderPin--;
-        if (_folderPin == 0)
-            _pinnedFolder = null;
-    }
-
+    //Only makes difference in PrerunScript.RefreshSaves
     public static string ReplacementFor_Application_persistentDataPath() {
-        if (_folderPin > 0 && !string.IsNullOrEmpty(_pinnedFolder))
-            return _pinnedFolder;
-        return savedatapathreplacement;
+        if (ShouldDoMP()) {
+            return Path.Combine(Application.persistentDataPath, _mpsavefolder_name);
+        }
+        return Application.persistentDataPath;
     }
 
     public static bool HasAnySaveFile() {
@@ -1299,10 +1146,7 @@ public static class SavesystemPatch {
         return false;
     }
 
-    public static void UpdatePersistentDataPathCuzMultiplayer() {
-
-        SavesystemPatch.savedatapathreplacement = SavesystemPatch.GetTheOnePersistentDataPathWithSaveFile();
-
+    public static void UpdateLoadButton() {
         if (Util.IsInMainMenu()) {
             var prs = PreRunScript.instance;
             if (prs != null) {
@@ -1336,48 +1180,7 @@ public static class SavesystemPatch {
     }
 
 
-    // SaveGame ends with persistentDataPath + "\\" + Guid.NewGuid() + ".sv".
-    // that whole path becomes SaveFilePath(), which is the slot file when one is requested.
-    internal static IEnumerable<CodeInstruction> TranspileSaveFileName(IEnumerable<CodeInstruction> instructions) {
-        var codes = new List<CodeInstruction>(instructions);
-        var persist = AccessTools.PropertyGetter(typeof(Application), nameof(Application.persistentDataPath));
-        var newGuid = AccessTools.Method(typeof(Guid), nameof(Guid.NewGuid));
-        var savePath = AccessTools.Method(typeof(SavesystemPatch), nameof(SaveFilePath));
-        for (int i = 0; i < codes.Count; i++) {
-            if (persist == null || !codes[i].Calls(persist))
-                continue;
-            int end = FindGuidSavePath(codes, i, newGuid);
-            if (end < 0)
-                continue;
-            var call = new CodeInstruction(OpCodes.Call, savePath);
-            for (int j = i; j <= end; j++) {
-                call.labels.AddRange(codes[j].labels);
-                call.blocks.AddRange(codes[j].blocks);
-            }
-            codes.RemoveRange(i, end - i + 1);
-            codes.Insert(i, call);
-            return codes;
-        }
-        log.warn("SaveGame path transpiler found no guid filename. A save will keep a random name until it is renamed.");
-        return codes;
-    }
 
-    static int FindGuidSavePath(List<CodeInstruction> codes, int start, System.Reflection.MethodInfo newGuid) {
-        bool sawGuid = false;
-        int limit = Math.Min(codes.Count, start + 16);
-        for (int j = start + 1; j < limit; j++) {
-            var flow = codes[j].opcode.FlowControl;
-            if (flow == FlowControl.Branch || flow == FlowControl.Cond_Branch)
-                return -1;
-            if (!sawGuid && newGuid != null && codes[j].Calls(newGuid))
-                sawGuid = true;
-            if (!sawGuid || codes[j].opcode != OpCodes.Call || !(codes[j].operand is System.Reflection.MethodInfo method))
-                continue;
-            if (method.DeclaringType == typeof(string) && method.Name == "Concat")
-                return j;
-        }
-        return -1;
-    }
 
     // the continue list asks the save folder for *.sv. while this mod is loaded that list is the
     // expedition slots. with the mod disabled the game lists the solo files in the root again.
@@ -1405,28 +1208,6 @@ public static class SavesystemPatch {
         return found.ToArray();
     }
 
-    internal static IEnumerable<CodeInstruction> TranspileContinueRuns(IEnumerable<CodeInstruction> instructions) {
-        var codes = new List<CodeInstruction>(instructions);
-        var persist = AccessTools.PropertyGetter(typeof(Application), nameof(Application.persistentDataPath));
-        var getFiles = AccessTools.Method(typeof(Directory), nameof(Directory.GetFiles), new[] { typeof(string), typeof(string) });
-        var runs = AccessTools.Method(typeof(SavesystemPatch), nameof(ContinueRunFiles));
-        for (int i = 0; i < codes.Count - 2; i++) {
-            if (persist == null || getFiles == null || !codes[i].Calls(persist))
-                continue;
-            if (codes[i + 1].opcode != OpCodes.Ldstr || (codes[i + 1].operand as string) != "*.sv")
-                continue;
-            if (!codes[i + 2].Calls(getFiles))
-                continue;
-            var call = new CodeInstruction(OpCodes.Call, runs);
-            call.labels.AddRange(codes[i].labels);
-            call.blocks.AddRange(codes[i].blocks);
-            codes.RemoveRange(i, 3);
-            codes.Insert(i, call);
-            return codes;
-        }
-        log.warn("Continue list transpiler found no save-folder scan. Solo files will still be listed.");
-        return codes;
-    }
 
     // a missing field is a null token. the explicit cast throws, which the continue menu draws as a corrupted row.
     public static int SaveInt(JToken token) {
@@ -1477,8 +1258,6 @@ public static class SavesystemPatch {
 
     // empty ForcedSaveFile keeps the game's guid name, still inside the pinned folder.
     public static string SaveFilePath() {
-        if (!string.IsNullOrEmpty(ForcedSaveFile))
-            return ForcedSaveFile;
         return ReplacementFor_Application_persistentDataPath() + "\\" + Guid.NewGuid().ToString() + ".sv";
     }
 
@@ -1488,15 +1267,33 @@ public static class SavesystemPatch {
 
         for (int i = 0; i < instructions.Count(); i++) {
             var code = codes[i];
-            if (code.ToString().Contains("get_persistentDataPath")) {
-#if !RELEASE && false
-                log.warn("SAVESYSTEM TRANSPILER: replcaed Application.persistentDataPath " + i.ToString());
-#endif
-                //code.opcode = ;
-                //code.operand = AccessTools.Field(typeof(SavesystemPatch), nameof(SavesystemPatch.savedatapathreplacement));
-
+            if (code.ToString().ContainsOrdinal("get_persistentDataPath")) {
                 code.operand = AccessTools.Method(typeof(SavesystemPatch), nameof(SavesystemPatch.ReplacementFor_Application_persistentDataPath));
             }
+        }
+
+        return instructions;
+    }
+
+    internal static IEnumerable<CodeInstruction> TranspileSaveFileName(IEnumerable<CodeInstruction> instructions) {
+        var codes = new List<CodeInstruction>(instructions);
+
+        var replacement = AccessTools.Method(typeof(SavesystemPatch), nameof(SavesystemPatch.ReplacementForSaveGameWriteAllBytes));
+
+        string patchSuccess = null;
+
+        for (int i = codes.Count / 2; i < codes.Count; i++) {
+            var ci = codes[i];
+            if (ci.opcode == OpCodes.Call && ci.operand is MethodInfo mi
+                && mi.Name == nameof(File.WriteAllBytes)
+                && mi.DeclaringType == typeof(File)
+            ) {
+                ci.operand = replacement;
+                patchSuccess = "Success";
+            }
+        }
+        if (patchSuccess == null) {
+            Plugin.log?.LogError($"{typeof(SaveSystem_SaveGame_MultiplayerPatch).Name} Transpiler Failed!");
         }
 
         return instructions;

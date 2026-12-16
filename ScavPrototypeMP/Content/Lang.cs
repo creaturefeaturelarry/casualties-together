@@ -24,7 +24,6 @@ static class Locale_LoadLanguage_MultiplayerPatch {
     static void Postfix() {
         Lang.InternalLoadAllLocalePaths();
 
-        Lang.CacheLocale(null);
     }
 }
 [HarmonyPatch(typeof(Locale), nameof(Locale.ChangeLanguage))]
@@ -713,7 +712,6 @@ public static class Lang {
 
             availableLocales = null;
             LoadedLocale = true;
-            CacheLocale(null);
         } catch (Exception e) { log.error("Lang.InternalLoadLocale: " + e.ToString()); }
     }
 

@@ -9,6 +9,7 @@ using Newtonsoft.Json;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using Unity.VisualScripting;
 
 namespace Together;
 
@@ -128,12 +129,12 @@ public static class ProfileConsent {
         if (item == null || string.IsNullOrEmpty(item.id))
             return false;
         string id = item.id;
-        return id.IndexOf("syringe", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("injector", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("morphine", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("fentanyl", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("adrenaline", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("epinephrine", StringComparison.OrdinalIgnoreCase) >= 0
+        return id.ContainsInsensitive("syringe")
+            || id.ContainsInsensitive("injector")
+            || id.ContainsInsensitive("morphine")
+            || id.ContainsInsensitive("fentanyl")
+            || id.ContainsInsensitive("adrenaline")
+            || id.ContainsInsensitive("epinephrine")
             || id.EndsWith("shot", StringComparison.OrdinalIgnoreCase);
     }
 

@@ -747,7 +747,7 @@ public class Chat : CasualtiesTogetherSingleton {
             Compile();
         }
         public void Compile() {
-            if (msg != null && msg.IndexOf('') >= 0) {
+            if (msg != null && msg.Contains('')) {
                 links = new();
                 msg = ItemChat.Render(msg, links);
             }
@@ -836,7 +836,7 @@ public class Chat : CasualtiesTogetherSingleton {
 
     public static bool IsSyringe(Item item) {
         string id = item != null ? item.id : null;
-        return !string.IsNullOrEmpty(id) && id.IndexOf("syringe", StringComparison.OrdinalIgnoreCase) >= 0;
+        return !string.IsNullOrEmpty(id) && id.ContainsInsensitive("syringe");
     }
 
     public static bool CountsAsInjection(Item item) {
@@ -845,9 +845,9 @@ public class Chat : CasualtiesTogetherSingleton {
         string id = item != null ? item.id : null;
         if (string.IsNullOrEmpty(id))
             return false;
-        return id.IndexOf("combatpen", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("stimpen", StringComparison.OrdinalIgnoreCase) >= 0
-            || id.IndexOf("medpen", StringComparison.OrdinalIgnoreCase) >= 0;
+        return id.ContainsInsensitive("combatpen")
+            || id.ContainsInsensitive("stimpen")
+            || id.ContainsInsensitive("medpen");
     }
 
     public static string CaptureItem(Item item) {

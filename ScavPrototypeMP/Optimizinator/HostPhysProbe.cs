@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.VisualScripting;
 using UnityEngine;
 
 namespace Together;
@@ -368,11 +369,11 @@ internal static class HostPhysProbe {
         local = Vector2.zero;
         bool haveHost = false;
         bool haveLocal = false;
-        Dictionary<Body, ScavPlayer> map = ScavPlayer.BodyToPlayerDict;
+        var map = ScavPlayer.BodyToPlayerDict;
         if (map == null) {
             return false;
         }
-        foreach (KeyValuePair<Body, ScavPlayer> pair in map) {
+        foreach (var pair in map) {
             if (pair.Key == null || pair.Value == null) {
                 continue;
             }
@@ -407,13 +408,13 @@ internal static class HostPhysProbe {
             id = go.name;
         }
         if (!string.IsNullOrEmpty(id)) {
-            if (id.IndexOf("stalac", System.StringComparison.OrdinalIgnoreCase) >= 0) {
+            if (id.ContainsInsensitive("stalac")) {
                 return Stalact;
             }
-            if (id.IndexOf("crate", System.StringComparison.OrdinalIgnoreCase) >= 0) {
+            if (id.ContainsInsensitive("crate")) {
                 return Crate;
             }
-            if (id.IndexOf("glass", System.StringComparison.OrdinalIgnoreCase) >= 0) {
+            if (id.ContainsInsensitive("glass")) {
                 return Glass;
             }
         }

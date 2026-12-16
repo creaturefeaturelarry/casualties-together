@@ -703,7 +703,7 @@
   "casualtiestogether_vote_caller_server": "伺服器",
   "casualtiestogether_vote_kick_result": "投票踢出結果：{0}% 同意。",
   "casualtiestogether_vote_mute_vc_result": "禁止語音聊天投票結果：{0}% 同意。",
-  "casualtiestogether_vote_mute_tc_result": "禁止文字聊天投票結果：{0}% 同意。"
+  "casualtiestogether_vote_mute_tc_result": "禁止文字聊天投票結果：{0}% 同意。",
   "casualtiestogether_medicallogs": "醫療紀錄",
 
 

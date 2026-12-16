@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using Together;
+using Unity.VisualScripting;
 using UnityEngine;
 
 // skin join/swap trace. problems stay in the log until the detail changes.
@@ -386,13 +387,13 @@ internal static class SkinTrace {
             return true;
         }
         return name != null && (
-            name.IndexOf("Crus", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Torso", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Thigh", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Arm", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Foot", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Hand", StringComparison.OrdinalIgnoreCase) >= 0
-            || name.IndexOf("Tail", StringComparison.OrdinalIgnoreCase) >= 0);
+            name.ContainsInsensitive("Crus")
+            || name.ContainsInsensitive("Torso")
+            || name.ContainsInsensitive("Thigh")
+            || name.ContainsInsensitive("Arm")
+            || name.ContainsInsensitive("Foot")
+            || name.ContainsInsensitive("Hand")
+            || name.ContainsInsensitive("Tail"));
     }
 
     static bool IsHeadName(string name) {

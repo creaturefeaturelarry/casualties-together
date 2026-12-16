@@ -718,8 +718,7 @@ public static class CrystalAuthority {
             return true;
         }
         if (go.TryGetComponent(out BuildingEntity be) && be != null && be.id != null) {
-            string id = be.id;
-            return id.IndexOf("crystal", StringComparison.OrdinalIgnoreCase) >= 0;
+            return LooksLikeCrystalId(be.id);
         }
         return false;
     }
@@ -1495,7 +1494,7 @@ public static class CrystalAuthority {
 
     public static bool LooksLikeCrystalId(string id) {
         if (!string.IsNullOrEmpty(id) && id != "Special/crystalbackground") {
-            return id.IndexOf("crystal", StringComparison.OrdinalIgnoreCase) >= 0;
+            return id.ContainsInsensitive("crystal");
         }
         return false;
     }

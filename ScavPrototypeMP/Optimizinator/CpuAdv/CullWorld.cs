@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Tilemaps;
@@ -1080,7 +1081,7 @@ internal static class CullWorld
 				for (int i = 0; i < children; i++)
 				{
 					Transform child = chunk.GetChild(i);
-					if (child != null && child.name.IndexOf("wallhole", System.StringComparison.OrdinalIgnoreCase) >= 0)
+					if (child != null && child.name.ContainsInsensitive("wallhole"))
 						TryAdd(child);
 				}
 			}

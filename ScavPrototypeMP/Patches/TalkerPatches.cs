@@ -7,9 +7,11 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
+using static System.Net.Mime.MediaTypeNames;
 using Random = UnityEngine.Random;
 
 namespace Together;
@@ -39,14 +41,14 @@ public static class TalkerAnchor {
     }
 }
 
-[HarmonyPatch(typeof(Talker), "LateUpdate")]
+[HarmonyPatch(typeof(Talker), nameof(Talker.LateUpdate))]
 static class Talker_LateUpdate_Anchor {
     static void Postfix(Talker __instance) {
         TalkerAnchor.Pull(__instance);
     }
 }
 
-[HarmonyPatch(typeof(Talker), "OnDestroy")]
+[HarmonyPatch(typeof(Talker), nameof(Talker.OnDestroy))]
 static class Talker_OnDestroy_LooseLine {
     static void Prefix(Talker __instance) {
         if (__instance != null && __instance.text != null && __instance.text.transform.parent == null)
@@ -54,25 +56,26 @@ static class Talker_OnDestroy_LooseLine {
     }
 }
 
-// the line stores world points. waking a culled scarf used to draw them where it last hung.
-[HarmonyPatch(typeof(ScarfPhysics), "OnEnable")]
-static class ScarfPhysics_OnEnable_Snap {
-    static void Postfix(ScarfPhysics __instance) {
-        if (__instance == null || __instance.pointRenderer == null)
-            return;
-        Vector3 at = __instance.transform.position;
-        Vector2[] points = Traverse.Create(__instance).Field("points").GetValue<Vector2[]>();
-        Vector2[] vels = Traverse.Create(__instance).Field("velocities").GetValue<Vector2[]>();
-        int n = __instance.pointRenderer.positionCount;
-        for (int i = 0; i < n; i++) {
-            __instance.pointRenderer.SetPosition(i, at);
-            if (points != null && i < points.Length)
-                points[i] = at;
-            if (vels != null && i < vels.Length)
-                vels[i] = Vector2.zero;
-        }
-    }
-}
+//Creature: OnEnable doesn't exist ._.
+//// the line stores world points. waking a culled scarf used to draw them where it last hung.
+//[HarmonyPatch(typeof(ScarfPhysics), nameof(ScarfPhysics.OnEnable))]
+//static class ScarfPhysics_OnEnable_Snap {
+//    static void Postfix(ScarfPhysics __instance) {
+//        if (__instance == null || __instance.pointRenderer == null)
+//            return;
+//        Vector3 at = __instance.transform.position;
+//        Vector2[] points = Traverse.Create(__instance).Field("points").GetValue<Vector2[]>();
+//        Vector2[] vels = Traverse.Create(__instance).Field("velocities").GetValue<Vector2[]>();
+//        int n = __instance.pointRenderer.positionCount;
+//        for (int i = 0; i < n; i++) {
+//            __instance.pointRenderer.SetPosition(i, at);
+//            if (points != null && i < points.Length)
+//                points[i] = at;
+//            if (vels != null && i < vels.Length)
+//                vels[i] = Vector2.zero;
+//        }
+//    }
+//}
 
 // locale.GetCharacter(string) uses the camera body, so remote eats come out as experiment.
 // the override body wins, then whoever is speaking.
@@ -154,14 +157,17 @@ static class Locale_GetCharacter_Speaker_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(Talker), "Update")]
+[HarmonyPatch(typeof(Talker), nameof(Talker.Update))]
 static class Talker_Update_SpeechChar_MultiplayerPatch {
     static void Prefix(Talker __instance, ref SpeechCharContext.Pin __state) {
-        SpeechCharContext.PinPrefix(__instance != null ? __instance.body : null, ref __state);
+        SpeechCharContext.PinPrefix(__instance.body, ref __state);
     }
 
     static void Postfix(Talker __instance, SpeechCharContext.Pin __state) {
-        SpeechCharContext.PinPostfix(__instance != null ? __instance.body : null, __state);
+        SpeechCharContext.PinPostfix(__instance.body, __state);
+        var talker = __instance;
+        var text = talker.text;
+        
     }
 }
 
@@ -172,11 +178,11 @@ static class Talker_Update_SpeechChar_MultiplayerPatch {
 [HarmonyPatch(typeof(Talker), nameof(Talker.RefuseEat))]
 static class Talker_EatLines_SpeechChar_MultiplayerPatch {
     static void Prefix(Talker __instance, ref SpeechCharContext.Pin __state) {
-        SpeechCharContext.PinPrefix(__instance != null ? __instance.body : null, ref __state);
+        SpeechCharContext.PinPrefix(__instance.body, ref __state);
     }
 
     static void Postfix(Talker __instance, SpeechCharContext.Pin __state) {
-        SpeechCharContext.PinPostfix(__instance != null ? __instance.body : null, __state);
+        SpeechCharContext.PinPostfix(__instance.body, __state);
     }
 }
 

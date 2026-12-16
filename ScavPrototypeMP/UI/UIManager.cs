@@ -450,7 +450,7 @@ public class UIManager : CasualtiesTogetherSingleton {
                         ttttt.fontMaterial.shader = CoopModAssets.coolshader;
 #endif       
 
-#if RELEASE
+#if RELEASE || true
                         if (credits != null) {
                             rt2.SetSiblingIndex(credits.GetSiblingIndex());
                         } else
