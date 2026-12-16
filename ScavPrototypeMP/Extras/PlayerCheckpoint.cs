@@ -143,7 +143,7 @@ public static class PlayerCheckpoint {
             camera.body = plr.body;
             SavesystemPatch.PinFolder(dir);
             try {
-                SaveSystem_LoadGame_MultiplayerPatch.ForceLoad();
+                SaveSystem_LoadGame_MultiplayerPatch.LoadForced();
             } finally {
                 SavesystemPatch.UnpinFolder();
                 SaveSystem.runToLoad = "";
@@ -294,18 +294,21 @@ public static class PlayerCheckpoint {
 
     // the first-craft payout is per player. the stock recipe flags in the file are one global table.
     internal static void StampCrafted(string folder, List<int> crafted) {
+        var path = AsSaveFile(folder);
+        StampCraftedFile(path, crafted);
+    }
+    internal static void StampCraftedFile(string filePath, List<int> crafted) {
         if (crafted == null)
             return;
-        var path = AsSaveFile(folder);
-        if (!File.Exists(path))
+        if (!File.Exists(filePath))
             return;
         try {
-            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(path)));
+            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(filePath)));
             var arr = new JArray();
             for (int i = 0; i < crafted.Count; i++)
                 arr.Add(crafted[i]);
             root["craftedBefore"] = arr;
-            File.WriteAllBytes(path, SaveSystem.Zip(root.ToString(Newtonsoft.Json.Formatting.None)));
+            File.WriteAllBytes(filePath, SaveSystem.Zip(root.ToString(Newtonsoft.Json.Formatting.None)));
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.StampCrafted\n{e}");
         }
