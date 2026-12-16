@@ -14,10 +14,10 @@ wrong version breah/
 version_history/
 CasualtiesUnknownDemo_*
 versions.lnk
-CU_Fullgame/*
-CU_Demo/*
-CUDecomp_Fullgame/*
-CUDecomp_Demo/*
+CU_Fullgame
+CU_Demo
+CUDecomp_Fullgame
+CUDecomp_Demo
 libs/
 randomassscreenshots/
 MPReleaseCasualtiesUnknown*

@@ -332,7 +332,8 @@ public static class UIMainMenu {
 
                     GUI.color = voicechat_transp_color;
 
-                    GUILayout.Label(CoopModAssets.voicechaticon.texture, GUILayout.Width(textsize.y), GUILayout.Height(textsize.y));
+                    var texture = plr.vc_output.CalculateVoiceChatIconSprite(0, out _).texture;
+                    GUILayout.Label(texture, GUILayout.Width(textsize.y), GUILayout.Height(textsize.y));
 
                     GUI.color = Color.white;
                 } else {
@@ -2161,8 +2162,11 @@ public static class UIMainMenu {
 
                     GUI.skin.label.alignment = TextAnchor.UpperRight;
                     GUILayout.Label(Lang.Get("mmct_plr_vc_vol"));
-                    plr.vc_output.custom_volume_set = GUILayout.HorizontalSlider(plr.vc_output.custom_volume_set, 0, 2, GUILayout.MaxWidth(r.width * 0.4f)
-                        );
+                    var value = GUILayout.HorizontalSlider(plr.vc_output.custom_volume_set, 0, 2, GUILayout.MaxWidth(r.width * 0.4f));
+                    if (value >= .985 && value <= 1.015) {
+                        value = 1;
+                    }
+                    plr.vc_output.custom_volume_set = value;
 
                 }
             }
