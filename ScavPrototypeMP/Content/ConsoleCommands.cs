@@ -729,6 +729,12 @@ public class Con : CasualtiesTogetherSingleton {
                     }
                 }
 
+                // Reject NaN/Infinity before teleporting a body or camera to an invalid position.
+                if (!vector.IsFinite()) {
+                    con.LogToConsole($"Invalid position: {args[1]}");
+                    return;
+                }
+
                 if (args.Length > 2 && Net.IsRunning) {
 
                     var plrname = args[2];
