@@ -494,6 +494,7 @@
   "casualtiestogether_setting_ui_showplrstatus": "Show Player Status Icons",
   "casualtiestogether_setting_ui_showvoicechatoverhead": "Hide VC Icon Overhead",
   "casualtiestogether_setting_ui_showvoicechatoverhead_desc": "If disabled you will still see mouth movement.",
+  "casualtiestogether_setting_ui_showvoicechatoverheadself": "Hide VC Icon Overhead for self",
   "casualtiestogether_setting_ui_translatetalker": "Translate Dialogue",
   "casualtiestogether_setting_ui_translatetalker_desc": "Character emotions, lines, dialogue. If something fails it falls back to host's language'",
   "casualtiestogether_setting_debug_verbose": "Verbose Log",
