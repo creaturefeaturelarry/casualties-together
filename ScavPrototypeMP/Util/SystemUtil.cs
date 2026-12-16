@@ -37,6 +37,11 @@ public static class Util_MiscSystemExtensions {
         || type == typeof(string);
     }
 
+    public static bool ContainsOrdinal(this string s, string needle) {
+        return s.Contains(needle, StringComparison.Ordinal);
+    }
+
+
     public static int CountOccurences(this string text, string substring) {
         int c = 0;
         int i = 0;

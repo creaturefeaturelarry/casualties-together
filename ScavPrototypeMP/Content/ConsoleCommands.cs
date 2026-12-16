@@ -17,6 +17,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using Unity.Mathematics;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering.Universal;
@@ -28,7 +29,7 @@ namespace Together;
 
 
 // the console reads argAutofill live. named debug folders are filled in when that word is the one being typed.
-[HarmonyPatch(typeof(ConsoleScript), "HandleDescriptionText")]
+[HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.HandleDescriptionText))]
 static class ConsoleScript_HandleDescriptionText_MapNames_MultiplayerPatch {
     static void Prefix(string[] args) {
         if (args == null || args.Length < 4 || args[0] != "map" || args[1] != "debug")
@@ -149,9 +150,6 @@ static class ConsoleScript_TryExecuteCommand_MultiplayerPatch {
 
         return true;
     }
-    static void Postfix() {
-
-    }
 }
 
 [HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.LogToConsole))]
@@ -216,15 +214,16 @@ static class ConsoleScript_ParseBool_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.ToggleActiveState))]
-static class ConsoleScript_ToggleActiveState_MultiplayerPatch {
-    static bool Prefix(ConsoleScript __instance) {
-        if (!__instance.active) { //it's going to be active
-
+[HarmonyPatch(typeof(ConsoleScript), nameof(ConsoleScript.ParseFloat))]
+static class ConsoleScript_ParseFloat_MultiplayerPatch {
+    static void Postfix(ConsoleScript __instance, string s, ref float __result) {
+        if (!__result.IsFinite()) {
+            __result = 0f;
         }
-        return true;
     }
 }
+
+
 
 // stock Alert() opens the console (cheated-save / save-load errors / CheckForCheats).
 // in MP just log - player can open the console themselves if they care.
@@ -1345,19 +1344,23 @@ public class Con : CasualtiesTogetherSingleton {
                     con.CheckForWorld();
                     ConFailIfNotHost();
                     try {
-                        AccessTools.DeclaredMethod(typeof(ConsoleScript), "CheckForCheats")?.Invoke(con, null);
-                    } catch (TargetInvocationException wrapped) {
-                        if (wrapped.InnerException != null)
-                            throw wrapped.InnerException;
-                        throw;
+                        try {
+                            con.CheckForCheats();
+                        } catch (TargetInvocationException wrapped) {
+                            if (wrapped.InnerException != null)
+                                throw wrapped.InnerException;
+                            throw;
+                        }
+                        if (WorldGeneration.world.biomeDepth >= 9)
+                            throw new Exception("Cannot save the game at WHERE WE MUST REACH and beyond!");
+                        SavesystemPatch.TrySelectSlot(slot);
+                        WorldGeneration.world.biomeDepth--;
+                        SaveSystem.SaveGame();
+                        PlayerCamera.main.ToMainMenu();
+                        con.LogToConsole("Saved the game to slot " + slot + " and quit to menu.");
+                    } catch (Exception e) {
+                        log.error(e);
                     }
-                    if (WorldGeneration.world.biomeDepth >= 9)
-                        throw new Exception("Cannot save the game at WHERE WE MUST REACH and beyond!");
-                    SavesystemPatch.TrySelectSlot(slot);
-                    WorldGeneration.world.biomeDepth--;
-                    SaveSystem.SaveGame();
-                    PlayerCamera.main.ToMainMenu();
-                    con.LogToConsole("Saved the game to slot " + slot + " and quit to menu.");
                 };
             }
 

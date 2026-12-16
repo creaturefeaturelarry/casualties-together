@@ -1321,7 +1321,7 @@ static class BlueHeartMp {
         if (be.GetComponentInParent<BlueHeart>() != null || be.GetComponentInChildren<BlueHeart>(true) != null)
             return true;
         string id = be.id;
-        return !string.IsNullOrEmpty(id) && id.IndexOf("BlueHeart", StringComparison.OrdinalIgnoreCase) >= 0;
+        return !string.IsNullOrEmpty(id) && id.ContainsInsensitive("BlueHeart");
     }
 }
 

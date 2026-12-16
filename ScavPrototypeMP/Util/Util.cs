@@ -1804,10 +1804,11 @@ public static class Util {
 
 
 
-
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsFinite(this float value) {
-        return !float.IsNaN(value) && !float.IsInfinity(value);
+        return math.isfinite(value);
     }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool IsFinite(this Vector2 value) {
         return IsFinite(value.x) && IsFinite(value.y);
     }

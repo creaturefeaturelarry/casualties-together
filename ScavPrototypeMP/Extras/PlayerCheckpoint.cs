@@ -90,12 +90,11 @@ public static class PlayerCheckpoint {
             return;
 
         _writing = true;
-        var previousPath = SavesystemPatch.savedatapathreplacement;
         var dest = SavesystemPatch.PlayerSavePath(plr);
         try {
             // read before WriteForced replaces the file
             TryReadSpecies(plr.GetPersistentId(), out string keepSpecies, out int keepSlot);
-            SavesystemPatch.WriteBodyFile(dest, plr.body);
+            SavesystemPatch.WriteSaveForBody(dest, plr.body);
             if (!nextLayer && WorldGeneration.world != null)
                 StoreCurrentBiome(dest, WorldGeneration.world.biomeDepth);
             if (!string.IsNullOrEmpty(keepSpecies))
@@ -109,7 +108,6 @@ public static class PlayerCheckpoint {
                 CopyHostFlag(Path.GetDirectoryName(dest));
             else if (plr.IsLocal)
                 WorldSpawn.Stamp();
-            SavesystemPatch.savedatapathreplacement = previousPath;
             _writing = false;
         }
     }
@@ -129,26 +127,14 @@ public static class PlayerCheckpoint {
 
         var snap = WorldRunSnapshot.Capture();
         var pos = plr.body.transform.position;
-        var previousPath = SavesystemPatch.savedatapathreplacement;
         var camera = PlayerCamera.main;
         var previousBody = camera.body;
         var dir = Path.GetDirectoryName(file);
         BeginGearCapture();
         try {
-            SavesystemPatch.savedatapathreplacement = dir;
             SaveSystem.loadedRun = true;
-            SaveSystem.runToLoad = file;
-            SavesystemPatch.LastLoadedFile = file;
-            SaveSystem_HasSave_MultiplayerPatch.force = true;
             camera.body = plr.body;
-            SavesystemPatch.PinFolder(dir);
-            try {
-                SaveSystem_LoadGame_MultiplayerPatch.LoadForced();
-            } finally {
-                SavesystemPatch.UnpinFolder();
-                SaveSystem.runToLoad = "";
-                SavesystemPatch.LastLoadedFile = null;
-            }
+            SavesystemPatch.LoadSaveForBody(file, plr.body);
 
             // stock leaves a second item for the same slot loose at this spot. the spawn move does not bring those along.
             EndGearCapture(plr);
@@ -171,6 +157,7 @@ public static class PlayerCheckpoint {
             return true;
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.TryLoadBodyOnly {plr}\n{e}");
+            camera.body = previousBody;
             return false;
         } finally {
             EndGearCapture(plr);
@@ -181,8 +168,6 @@ public static class PlayerCheckpoint {
             if (WorldGeneration.world != null && WorldGeneration.world.isMercRun)
                 ApplyMercScarfRecipe();
             ApplyLocalCraftMarkers();
-            SaveSystem_HasSave_MultiplayerPatch.force = false;
-            SavesystemPatch.savedatapathreplacement = previousPath;
             camera.body = previousBody;
         }
     }
@@ -314,17 +299,16 @@ public static class PlayerCheckpoint {
         }
     }
 
-    internal static void ReadCrafted(string folder) {
+    internal static void ReadCrafted(string filePath) {
         if (!Net.IsServer || PlayerCamera.main == null || PlayerCamera.main.body == null)
             return;
         if (!PlayerCamera.main.body.TryGetNetBody(out NetBody nb) || nb == null || !nb.IsPlayer)
             return;
-        var path = AsSaveFile(folder);
-        if (!File.Exists(path))
+        if (!File.Exists(filePath))
             return;
         JArray arr;
         try {
-            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(path)));
+            var root = JObject.Parse(SaveSystem.Unzip(File.ReadAllBytes(filePath)));
             arr = root["craftedBefore"] as JArray;
         } catch (Exception e) {
             log.error($"PlayerCheckpoint.ReadCrafted\n{e}");
