@@ -88,7 +88,7 @@ public static class UIServerBrowser {
             shape.locked = lobby.haspassword;
             shape.steam = lobby.steam_lobby_info != null;
             shape.listPlayers = lobby.plr_count > 0 && shape.steam;
-            shape.listMods = lobby.modlist != null && lobby.modlist.Length > 0;
+            shape.listMods = lobby.modlist != null && lobby.modlist.Where(x => x != UIMainMenu.CoreLibPluginGuid).Any();
             shape.showDesc = !hideDesc && !string.IsNullOrWhiteSpace(lobby.description);
             shape.showLayer = lobby.cur_layer != -1;
             int clayer1 = lobby.cur_layer + 1;
@@ -423,7 +423,10 @@ public static class UIServerBrowser {
 
                                         }
                                         if (lobby.modlist != null) {
-                                            DoTooltipOnLastGUIRectNoLang(String.Join("\n", lobby.modlist));
+                                            var modlist = lobby.modlist.Where(x => x != UIMainMenu.CoreLibPluginGuid);
+                                            if (modlist.Any()) {
+                                                DoTooltipOnLastGUIRectNoLang(String.Join("\n", modlist));
+                                            }
                                         }
                                     }
 
