@@ -127,6 +127,10 @@ namespace Together {
         public static Sprite healicon;
         public static Sprite circlething;
         public static Sprite voicechaticon;
+        public static Sprite voicechaticon0;
+        public static Sprite voicechaticon1;
+        public static Sprite voicechaticon2;
+        public static Sprite voicechaticon3;
 
         public static Sprite cpr_button_icon;
 
@@ -162,6 +166,10 @@ namespace Together {
             circlething = LoadSprite("circlething.png");
 
             voicechaticon = LoadSprite("voicechaticon.png");
+            voicechaticon0 = LoadSprite("voicechaticon0.png");
+            voicechaticon1 = LoadSprite("voicechaticon1.png");
+            voicechaticon2 = LoadSprite("voicechaticon2.png");
+            voicechaticon3 = LoadSprite("voicechaticon3.png");
 
             healicon = LoadSprite("healicon.png");
             alttab = LoadSprite("alttab.png");
