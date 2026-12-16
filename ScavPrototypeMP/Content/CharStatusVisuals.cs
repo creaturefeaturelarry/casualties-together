@@ -9,6 +9,7 @@ using TMPro;
 using Unity.VisualScripting;
 using UnityEngine;
 using UnityEngine.UI;
+using BepInEx.Configuration;
 
 namespace Together {
 
@@ -470,8 +471,57 @@ namespace Together {
         }
     }
 
+    class KrokoshaMP_CharacterStatusIcon_Voicechat : ICharacterStatusIcon {
+        ScavPlayer plr => visual?.plr;
+        NetBody npc => visual.netbody;
+        static ConfigEntry<bool> showSelf = Plugin.main.Config.Bind(
+            "ClientFeatures", "StatusIconVoiceShowSelf", true,
+            "show speaking status icon for self");
+        static ConfigEntry<bool> showOthers = Plugin.main.Config.Bind(
+            "ClientFeatures", "StatusIconVoiceShowOther", true,
+            "show speaking status icon for others");
 
+        public bool AppearCondition() {
+            if (!Voicechat.VCRULE_enabled || !npc.IsPlayer || plr?.vc_output is null) {
+                return false;
+            }
+            if (plr.IsLocal && Voicechat.IS_RECORDING) {
+                if (!showSelf.Value) {
+                    return false;
+                }
+                if (Voicechat.IsMicModeAlwaysOn()) {
+                    return Voicechat.AlwaysOn_TimeBelowTreshold <= Voicechat.MINIMUM_VOLUME_TRESHOLD_TIME;
+                }
+                return true;
+            }
+            if (!showOthers.Value) {
+                return false;
+            }
+            return plr.vc_output.cur_volume_output > 0;
+        }
 
+        CharStatusVisuals visual;
+        SpriteRenderer spr;
+        public void Create(CharStatusVisuals visual, SpriteRenderer spr) {
+            this.visual = visual;
+            this.spr = spr;
+
+            spr.sprite = CoopModAssets.voicechaticon3;
+        }
+
+        public bool DisappearCondition() {
+            return !AppearCondition();
+        }
+
+        public void Update() {
+            if (plr?.vc_output is null) {
+                return;
+            }
+            
+            spr.color = plr.vc_output.CalculateVoiceChatIconColor(out _);
+            spr.sprite = plr.vc_output.CalculateVoiceChatIconSprite(1, out _);
+        }
+    }
 
     class KrokoshaMP_CharacterStatusIcon_Trading : ICharacterStatusIcon {
         Body body => visual.body;
