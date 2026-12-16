@@ -647,24 +647,11 @@ internal class VoicechatOutput : StreamedAudioOutput {
     public ScavPlayer plr { get; private set; }
     public NetBody npc => plr.netBody;
 
-    public static ConfigEntry<bool> scaleColorByCustom = Plugin.main.Config.Bind(
-        "ClientFeatures", "StatusIconVoiceScaleCustom", true,
-        "adjust shown intensity by custom volume");
-    public static ConfigEntry<bool> showOverdrive = Plugin.main.Config.Bind(
-        "ClientFeatures", "StatusIconVoiceShowOverdrive", false,
-        "show icon if voice volume is too loud/clipping");
-    public static ConfigEntry<bool> dynamicCharacterIcon = Plugin.main.Config.Bind(
-        "ClientFeatures", "StatusIconVoiceDynamic", true,
-        "in character status in world, icon changes depending on volume in addition to flicker");
-    public static ConfigEntry<bool> dynamicMenuIcon = Plugin.main.Config.Bind(
-        "ClientFeatures", "MenuIconVoiceDynamic", false,
-        "in player list in menu, icon changes depending on volume in addition to flicker");
-
     public float CalculateVoiceChatVolume() {
         if (plr.IsLocal) {
             return Voicechat.my_output_volume;
         }
-        if (scaleColorByCustom.Value) {
+        if (Voicechat.icon_scale_color_by_custom.Value) {
             return cur_volume_output * plr.vc_output.custom_volume_set;
         }
         return cur_volume_output;
@@ -674,13 +661,13 @@ internal class VoicechatOutput : StreamedAudioOutput {
         var c = (Color)plr.playerColor;
         return new Color(c.r, c.g, c.b, Mathf.Clamp01(volume + 0.3f));
     }
-    public Sprite CalculateVoiceChatIconSprite(int where, out float volume) {
+    public Sprite CalculateVoiceChatIconSprite(byte where, out float volume) {
         volume = CalculateVoiceChatVolume();
-        if (showOverdrive.Value && volume > .98f) {
+        if (volume > Voicechat.icon_show_overdrive.Value) {
             return CoopModAssets.voicechaticon4;
-        } else if (where == 0 && !dynamicMenuIcon.Value) {
+        } else if (where == 0 && !Voicechat.icon_menu_dynamic.Value) {
             return CoopModAssets.voicechaticon;
-        } else if (where == 1 && !dynamicCharacterIcon.Value) {
+        } else if (where == 1 && !Voicechat.icon_overhead_dynamic.Value) {
             return CoopModAssets.voicechaticon3;
         } else return volume switch {
             // arbitrary thresholds
@@ -851,6 +838,23 @@ public class Voicechat :  CasualtiesTogetherSingleton {
     public static float my_listener_volume = 1.0f;
     [SettingDeclarerThingyFloat(0, 5, "setting_micvol")]
     public static float my_volume = 1.0f; // is controlled from OnGUI in the main component
+    // translation strings say "hide"
+    [SettingDeclarerThingyBool("setting_ui_showvoicechatoverhead")]
+    public static bool icon_overhead_hide_others = false;
+    [SettingDeclarerThingyBool("setting_ui_showvoicechatoverheadself")]
+    public static bool icon_overhead_hide_self = true;
+    public static ConfigEntry<bool> icon_scale_color_by_custom = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceScaleCustom", true,
+        "adjust shown intensity by custom volume set on player");
+    public static ConfigEntry<float> icon_show_overdrive = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceShowOverdrive", float.PositiveInfinity,
+        "show special icon if voice volume is above certain level (0.0-1.0, can go up to 2.0 when using custom volume)");
+    public static ConfigEntry<bool> icon_overhead_dynamic = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceDynamic", true,
+        "in character status in world, icon changes depending on volume in addition to flicker");
+    public static ConfigEntry<bool> icon_menu_dynamic = Plugin.main.Config.Bind(
+        "ClientFeatures", "MenuIconVoiceDynamic", false,
+        "in player list in menu, icon changes depending on volume in addition to flicker");
     [SettingDeclarerThingyChoice("setting_micmode", new string[] {
         "setting_micmode_choice_off",
         "setting_micmode_choice_ptt",
@@ -858,6 +862,7 @@ public class Voicechat :  CasualtiesTogetherSingleton {
         "setting_micmode_choice_toggle"
     })]
     public static byte current_microphone_mode = 1; // default: push to talk 
+
     public static bool IsMicModeAlwaysOn() {
         return current_microphone_mode == 2;
     }
