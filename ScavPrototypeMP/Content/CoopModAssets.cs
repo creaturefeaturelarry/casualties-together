@@ -131,6 +131,7 @@ namespace Together {
         public static Sprite voicechaticon1;
         public static Sprite voicechaticon2;
         public static Sprite voicechaticon3;
+        public static Sprite voicechaticon4;
 
         public static Sprite cpr_button_icon;
 
@@ -170,6 +171,7 @@ namespace Together {
             voicechaticon1 = LoadSprite("voicechaticon1.png");
             voicechaticon2 = LoadSprite("voicechaticon2.png");
             voicechaticon3 = LoadSprite("voicechaticon3.png");
+            voicechaticon4 = LoadSprite("voicechaticon4.png");
 
             healicon = LoadSprite("healicon.png");
             alttab = LoadSprite("alttab.png");

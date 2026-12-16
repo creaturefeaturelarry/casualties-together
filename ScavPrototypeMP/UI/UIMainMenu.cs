@@ -332,7 +332,8 @@ public static class UIMainMenu {
 
                     GUI.color = voicechat_transp_color;
 
-                    GUILayout.Label(CoopModAssets.voicechaticon.texture, GUILayout.Width(textsize.y), GUILayout.Height(textsize.y));
+                    var texture = plr.vc_output.CalculateVoiceChatIconSprite(0, out _).texture;
+                    GUILayout.Label(texture, GUILayout.Width(textsize.y), GUILayout.Height(textsize.y));
 
                     GUI.color = Color.white;
                 } else {

@@ -175,6 +175,7 @@
 		<EmbeddedResource Include="assets\textures\voicechaticon1.png" />
 		<EmbeddedResource Include="assets\textures\voicechaticon2.png" />
 		<EmbeddedResource Include="assets\textures\voicechaticon3.png" />
+		<EmbeddedResource Include="assets\textures\voicechaticon4.png" />
 	</ItemGroup>
 
 
