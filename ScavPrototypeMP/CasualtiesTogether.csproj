@@ -171,6 +171,10 @@
 		<EmbeddedResource Include="assets\textures\star_yellow.png" />
 		<EmbeddedResource Include="assets\textures\steam.png" />
 		<EmbeddedResource Include="assets\textures\voicechaticon.png" />
+		<EmbeddedResource Include="assets\textures\voicechaticon0.png" />
+		<EmbeddedResource Include="assets\textures\voicechaticon1.png" />
+		<EmbeddedResource Include="assets\textures\voicechaticon2.png" />
+		<EmbeddedResource Include="assets\textures\voicechaticon3.png" />
 	</ItemGroup>
 
 
