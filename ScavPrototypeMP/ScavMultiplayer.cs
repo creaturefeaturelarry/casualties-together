@@ -515,7 +515,7 @@ public class Multiplayer : MonoBehaviour {
         }
 
         if (String.IsNullOrEmpty(Net.MyServerInfo.name)) {
-            Net.MyServerInfo.name = "Expedition " + UIMainMenu.USERINPUT_NAME;
+            Net.MyServerInfo.name = Multiplayer.SanitizeTextInputAllowSpaces("Expedition " + UIMainMenu.USERINPUT_NAME);
             {
 #if RELEASE
                 var s = PlayerPrefs.GetString("KrokoshaMultiplayer_LastMyLobbyName");

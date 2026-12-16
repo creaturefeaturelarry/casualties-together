@@ -2162,8 +2162,11 @@ public static class UIMainMenu {
 
                     GUI.skin.label.alignment = TextAnchor.UpperRight;
                     GUILayout.Label(Lang.Get("mmct_plr_vc_vol"));
-                    plr.vc_output.custom_volume_set = GUILayout.HorizontalSlider(plr.vc_output.custom_volume_set, 0, 2, GUILayout.MaxWidth(r.width * 0.4f)
-                        );
+                    var value = GUILayout.HorizontalSlider(plr.vc_output.custom_volume_set, 0, 2, GUILayout.MaxWidth(r.width * 0.4f));
+                    if (value >= .985 && value <= 1.015) {
+                        value = 1;
+                    }
+                    plr.vc_output.custom_volume_set = value;
 
                 }
             }
