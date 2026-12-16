@@ -486,7 +486,13 @@ namespace Together {
                 return false;
             }
             if (plr.IsLocal && Voicechat.IS_RECORDING) {
-                return showSelf.Value;
+                if (!showSelf.Value) {
+                    return false;
+                }
+                if (Voicechat.IsMicModeAlwaysOn()) {
+                    return Voicechat.AlwaysOn_TimeBelowTreshold <= Voicechat.MINIMUM_VOLUME_TRESHOLD_TIME;
+                }
+                return true;
             }
             if (!showOthers.Value) {
                 return false;
@@ -500,7 +506,7 @@ namespace Together {
             this.visual = visual;
             this.spr = spr;
 
-            spr.sprite = CoopModAssets.voicechaticon0;
+            spr.sprite = CoopModAssets.voicechaticon3;
         }
 
         public bool DisappearCondition() {
@@ -512,14 +518,8 @@ namespace Together {
                 return;
             }
             
-            spr.color = plr.vc_output.CalculateVoiceChatIconColor(out var volume);
-            spr.sprite = volume switch {
-                // arbitrary thresholds
-                > .82f => CoopModAssets.voicechaticon3,
-                > .66f => CoopModAssets.voicechaticon2,
-                > .33f => CoopModAssets.voicechaticon1,
-                _ => CoopModAssets.voicechaticon0,
-            };
+            spr.color = plr.vc_output.CalculateVoiceChatIconColor(out _);
+            spr.sprite = plr.vc_output.CalculateVoiceChatIconSprite(1, out _);
         }
     }
 

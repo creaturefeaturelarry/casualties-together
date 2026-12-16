@@ -13,6 +13,7 @@ using System.Reflection.Emit;
 using Unity.VisualScripting;
 using UnityEngine;
 using KrokV5Optimization;
+using BepInEx.Configuration;
 
 namespace Together;
 
@@ -646,18 +647,48 @@ internal class VoicechatOutput : StreamedAudioOutput {
     public ScavPlayer plr { get; private set; }
     public NetBody npc => plr.netBody;
 
-    public Color CalculateVoiceChatIconColor() {
-        return CalculateVoiceChatIconColor(out var idk);
-    }
-    public Color CalculateVoiceChatIconColor(out float realcurvol) {
-        realcurvol = 0f;
+    public static ConfigEntry<bool> scaleColorByCustom = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceScaleCustom", true,
+        "adjust shown intensity by custom volume");
+    public static ConfigEntry<bool> showOverdrive = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceShowOverdrive", false,
+        "show icon if voice volume is too loud/clipping");
+    public static ConfigEntry<bool> dynamicCharacterIcon = Plugin.main.Config.Bind(
+        "ClientFeatures", "StatusIconVoiceDynamic", true,
+        "in character status in world, icon changes depending on volume in addition to flicker");
+    public static ConfigEntry<bool> dynamicMenuIcon = Plugin.main.Config.Bind(
+        "ClientFeatures", "MenuIconVoiceDynamic", false,
+        "in player list in menu, icon changes depending on volume in addition to flicker");
+
+    public float CalculateVoiceChatVolume() {
         if (plr.IsLocal) {
-            realcurvol = Voicechat.my_output_volume;
-        } else {
-            realcurvol = cur_volume_output;
+            return Voicechat.my_output_volume;
         }
+        if (scaleColorByCustom.Value) {
+            return cur_volume_output * plr.vc_output.custom_volume_set;
+        }
+        return cur_volume_output;
+    }
+    public Color CalculateVoiceChatIconColor(out float volume) {
+        volume = CalculateVoiceChatVolume();
         var c = (Color)plr.playerColor;
-        return new Color(c.r, c.g, c.b, Mathf.Clamp01(realcurvol + 0.3f));
+        return new Color(c.r, c.g, c.b, Mathf.Clamp01(volume + 0.3f));
+    }
+    public Sprite CalculateVoiceChatIconSprite(int where, out float volume) {
+        volume = CalculateVoiceChatVolume();
+        if (showOverdrive.Value && volume > .98f) {
+            return CoopModAssets.voicechaticon4;
+        } else if (where == 0 && !dynamicMenuIcon.Value) {
+            return CoopModAssets.voicechaticon;
+        } else if (where == 1 && !dynamicCharacterIcon.Value) {
+            return CoopModAssets.voicechaticon3;
+        } else return volume switch {
+            // arbitrary thresholds
+            > .60f => CoopModAssets.voicechaticon3,
+            > .25f => CoopModAssets.voicechaticon2,
+            > .10f => CoopModAssets.voicechaticon1,
+            _ => CoopModAssets.voicechaticon0,
+        };
     }
 
     void LateUpdate() {
