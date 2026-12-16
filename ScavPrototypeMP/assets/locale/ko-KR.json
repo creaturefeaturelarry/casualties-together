@@ -192,7 +192,7 @@
   "casualtiestogether_mmct_allow_infected": "감염되었을 때만",
   "casualtiestogether_mmct_allow_never": "허용 안 함",
   "casualtiestogether_mmct_allow_prompt": "확인",
-  "casualtiestogether_plrint_drawblood_ask": "채혈을 허락할까요?",
+  "casualtiestogether_plrint_drawblood_ask": "채혈을 허용하시겠습니까?",
   "casualtiestogether_mmct_profile_pickup": "나를 드는 것 허용",
   "casualtiestogether_mmct_profile_feed": "나에게 음식을 먹이거나 나의 피를 뽑는 것 허용",
   "casualtiestogether_mmct_profile_inject": "나에게 주사를 놓는 것 허용",
@@ -626,6 +626,7 @@
   "casualtiestogether_gameset_casualtiestogether_woundview": "MP 상대 건강 패널",
   "casualtiestogether_gameset_casualtiestogether_inventory": "MP 상대 소지품",
   "casualtiestogether_gameset_casualtiestogether_showplrs": "MP 플레이어 표시",
+  "casualtiestogether_gameset_casualtiestogether_itemlink": "MP 채팅에 아이템 표시",
   "casualtiestogether_gameset_mpmute": "음소거",
   "casualtiestogether_gameset_mpmutedsc": "이 창의 소리를 끕니다. 이 설정은 저장되지 않습니다. 헤드리스 서버에서는 자동으로 켜집니다.",
   "casualtiestogether_discord_joinrequest": "Discord 참가 요청",
@@ -810,5 +811,6 @@
   "casualtiestogether_vote_caller_server": "서버",
   "casualtiestogether_vote_kick_result": "강퇴 투표 결과: 찬성 {0}%.",
   "casualtiestogether_vote_mute_vc_result": "음성 채팅 차단 투표 결과: 찬성 {0}%.",
-  "casualtiestogether_vote_mute_tc_result": "문자 채팅 차단 투표 결과: 찬성 {0}%."
+  "casualtiestogether_vote_mute_tc_result": "문자 채팅 차단 투표 결과: 찬성 {0}%.",
+  "casualtiestogether_medicallogs": "의료 기록"
 }
