@@ -2038,6 +2038,11 @@ public class ServerMain : MonoBehaviour {
         reader = reader.DecompressReader();
         reader.Get(out ClientToServer_NetBodySyncPacket pack);
 
+        // Drop malformed pose packets before they can touch server physics or sync back to other clients.
+        if (!pack.pos.IsFinite() || !pack.targetLookPos.IsFinite() || !((Vector2)pack.velocity).IsFinite()) {
+            return;
+        }
+
         if (Util.IsWorldGenerated()) {
             if (ScavPlayer.TryGetPlayerAndNetBodyFromClientId(clientId, out var plr, out var pb)) {
                 if (!plr.IsLocal) {
