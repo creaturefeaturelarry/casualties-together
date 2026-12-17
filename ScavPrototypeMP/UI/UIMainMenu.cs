@@ -190,6 +190,7 @@ public static class UIMainMenu {
 
     internal const string CoreLibPluginGuid = "net.cucorelib";
     internal const string CoreLibMissingLabel = "CUCoreLib not found";
+    internal const string CoreLibOutdatedLabel = "CUCoreLib out of date";
 
     internal static bool CoreLibLoaded {
         get {
@@ -200,7 +201,32 @@ public static class UIMainMenu {
             }
         }
     }
-
+    internal static bool CoreLibUpToDate {
+        get {
+            try {
+                var info = BepInEx.Bootstrap.Chainloader.PluginInfos[CoreLibPluginGuid];
+                // note: new Version(1, 2) >= new Version(1, 2, 0) == false !!
+                return info.Metadata.Version >= new System.Version(1, 2);
+            } catch {
+                return false;
+            }
+        }
+    }
+    // in debug builds, still show outdated label but allow using mp menu button
+    internal static bool CoreLibOK =>
+#if RELEASE
+        CoreLibUpToDate;
+#else
+        CoreLibLoaded;
+#endif
+    internal static string GetMpMenuButtonLabel() => GetMpMenuButtonLabel(IsOpen());
+    internal static string GetMpMenuButtonLabel(bool open) {
+        if (!CoreLibUpToDate) {
+            return CoreLibLoaded ? CoreLibOutdatedLabel : CoreLibMissingLabel;
+        }
+        return Lang.Get(open ? "mainmenu_mainbutton_close" : "mainmenu_mainbutton");
+    }
+    
     internal static void ApplyMpMenuButton(bool open) {
         if (UIManager.MP_MENU_BUTTON == null) {
             return;
@@ -208,31 +234,24 @@ public static class UIMainMenu {
 
         TextMeshProUGUI label = UIManager.MP_MENU_BUTTON.GetComponentInChildren<TextMeshProUGUI>();
         Button button = UIManager.MP_MENU_BUTTON.GetComponent<Button>();
-        if (!CoreLibLoaded) {
-            if (label != null) {
-                label.text = CoreLibMissingLabel;
-            }
-            if (button != null) {
-                // disabledColor on the cloned Cancel button can be fully clear, which hides the label
-                ColorBlock colors = button.colors;
-                colors.disabledColor = colors.normalColor;
-                button.colors = colors;
-                button.interactable = false;
-            }
-            return;
+        if (button != null && !CoreLibUpToDate) {
+            // disabledColor on the cloned Cancel button can be fully clear, which hides the label
+            ColorBlock colors = button.colors;
+            colors.disabledColor = colors.normalColor;
+            button.colors = colors;
         }
 
         if (button != null) {
-            button.interactable = true;
+            button.interactable = CoreLibOK;
         }
         if (label != null) {
-            label.text = Lang.Get(open ? "mainmenu_mainbutton_close" : "mainmenu_mainbutton");
+            label.text = GetMpMenuButtonLabel(open);
         }
     }
 
     public static bool mainmenu_open { get; private set; }
     public static void SetOpen(bool open_or_nah) {
-        if (open_or_nah && !CoreLibLoaded) {
+        if (open_or_nah && !CoreLibOK) {
             ApplyMpMenuButton(false);
             return;
         }
@@ -2475,7 +2494,7 @@ public static class UIMainMenu {
         if (UIManager.MP_MENU_BUTTON != null) {
             var text = UIManager.MP_MENU_BUTTON.GetComponentInChildren<TextMeshProUGUI>();
             if (text != null)
-                text.text = Lang.Get(IsOpen() ? "mainmenu_mainbutton_close" : "mainmenu_mainbutton");
+                text.text = GetMpMenuButtonLabel();
         }
     }
 

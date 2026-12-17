@@ -466,7 +466,7 @@ public class UIManager : CasualtiesTogetherSingleton {
                         rt2.offsetMax = Vector2.zero;
 
                         button2.onClick.AddListener(() => {
-                            if (!UIMainMenu.CoreLibLoaded) {
+                            if (!UIMainMenu.CoreLibOK) {
                                 UIMainMenu.ApplyMpMenuButton(false);
                                 return;
                             }
@@ -478,9 +478,7 @@ public class UIManager : CasualtiesTogetherSingleton {
                                 runSettingsMenu.SetActive(false);
                             }
                         });
-                        if (!UIMainMenu.CoreLibLoaded) {
-                            UIMainMenu.ApplyMpMenuButton(false);
-                        }
+                        UIMainMenu.ApplyMpMenuButton(false);
 
                         log.l("MP menu button created");
 
