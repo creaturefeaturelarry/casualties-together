@@ -444,7 +444,7 @@
 		<Exec WorkingDirectory="$(BaseIntermediateOutputPath)" Command="cmd /c &quot;call &quot;$(_VcVars64)&quot; &amp;&amp; cl /nologo /O2 /LD /W3 /Fo&quot;$(BaseIntermediateOutputPath)TogetherSteamIo.obj&quot; &quot;$(SteamIoSourceFile)&quot; /link /OUT:&quot;$(SteamIoOutputDllPath)&quot;&quot;" />
 	</Target>
 	
-	<Target Condition="$([MSBuild]::IsOSPlatform('Linux'))" Name="BuildSteamIoLnx" BeforeTargets="BeforeBuild">
+	<Target Condition="$([MSBuild]::IsOSPlatform('Linux'))" Name="BuildSteamIoLnx" BeforeTargets="BeforeBuild" Inputs="$(SteamIoSourceFile)" Outputs="$(SteamIoOutputDllPath)">
 		<Exec WorkingDirectory="$(BaseIntermediateOutputPath)" Command="x86_64-w64-mingw32-gcc -O2 -shared -Wall '$(SteamIoSourceFile)' -o '$(SteamIoOutputDllPath)'" />
 	</Target>
 	
