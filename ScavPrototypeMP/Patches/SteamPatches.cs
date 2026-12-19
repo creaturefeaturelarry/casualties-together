@@ -39,8 +39,10 @@ static class SteamManager_Awake_MultiplayerPatch {
     }
 
     static bool Prefix(SteamManager __instance) {
-        if (Plugin.FORCE_NO_STEAM) {
-            return false;
+        try {
+            KSteam.CheckSteam();
+        } catch (Exception e) {
+
         }
         return true;
     }

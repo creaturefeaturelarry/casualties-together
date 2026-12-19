@@ -274,25 +274,23 @@ public static class TestScenarios {
 
 
 
-    public static void PrintTree(string path, string indent = "") {
+    public static void PrintTree(string path) {
         try {
-            if (String.IsNullOrEmpty(indent)) {
-                Plugin.log.LogInfo($"PrintTree: {path}");
-            }
+            Plugin.log.LogInfo($"PrintTree: {path}");
             if (!Directory.Exists(path)) {
+                Plugin.log.LogInfo($" is empty");
                 return;
             }
-            var name = Path.GetFileName(path) is { Length: > 0 } n ? n : path;
-            Plugin.log.LogInfo(" - " + name);
-            indent += " -  ";
+            var entries = Directory.GetFileSystemEntries(path, "*", new EnumerationOptions {
+                RecurseSubdirectories = true,
+            }).OrderBy(x => x);
 
-            var entries = Directory.GetFileSystemEntries(path)
-                .OrderBy(e => Directory.Exists(e))
-                .ThenBy(e => Path.GetFileName(e))
-                .ToList();
-
-            for (int i = 0; i < entries.Count; i++) {
-                PrintTree(entries[i], indent);
+            foreach (var s in entries) {
+                var f = $" - {Path.GetRelativePath(path, s)}";
+                if (File.Exists(f)) {
+                    f += $" - {File.GetLastWriteTimeUtc(s).ToString()}";
+                }
+                Plugin.log.LogInfo(f);
             }
         } catch (Exception e) {
             //log.error(e);

@@ -1224,7 +1224,7 @@ public static class UIMainMenu {
 
             GUILayout.BeginHorizontal(); //  connection panel right title
             {
-                var draw_steamtoggle = !Plugin.FORCE_NO_STEAM && !Net.IsRunning && KSteam.Loaded;
+                var draw_steamtoggle = !KSteam.Loaded && !Net.IsRunning && KSteam.Loaded;
 
                 if (draw_steamtoggle) {
                     GUILayout.FlexibleSpace();
