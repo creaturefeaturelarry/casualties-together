@@ -706,6 +706,7 @@
   "casualtiestogether_vote_mute_vc_result": "Voice chat mute vote result: {0}% in favour.",
   "casualtiestogether_vote_mute_tc_result": "Text chat mute vote result: {0}% in favour.",
   "casualtiestogether_medicallogs": "Medical Logs",
+  "casualtiestogether_exitunchippedwarningdsc": "<color=red>WARNING: This will exit to menu/disconnect instead, because you are unchipped.</color>",
 
 
   // PLAYER DEATH MESSAGES
