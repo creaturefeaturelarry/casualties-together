@@ -509,7 +509,6 @@ public class Plugin : BaseUnityPlugin {
 
     public static bool SUCCESFULLY_INITIALIZED { get; private set; }
     public static bool FORCE_DISABLE_MP_MOD { get; private set; }
-    public static bool FORCE_NO_STEAM { get; private set; }
     public static bool AnyCmdArgsPassed { get; private set; }
 
     public static List<string> commands_to_run = new();
@@ -537,7 +536,11 @@ public class Plugin : BaseUnityPlugin {
     public static bool starterkit { get; private set; }
 #endif
 
-
+    public static bool FlexibleCmdCheck(string arg, string thing) {
+        return arg.Equals("--" + thing, StringComparison.OrdinalIgnoreCase)
+                || arg.Equals("-" + thing, StringComparison.OrdinalIgnoreCase)
+                || arg.Equals(thing, StringComparison.OrdinalIgnoreCase);
+    }
 
     static void CheckCommandlineArgsForThisMod() {
 #if TESTING
@@ -555,11 +558,6 @@ public class Plugin : BaseUnityPlugin {
 
         dump_game_ids = false;
 
-        Func<string, string, bool> gggg = (string arg, string thing) => {
-            return arg == "--" + thing
-                || arg == "-" + thing
-                || arg == thing;
-        };
 
 
         for (int i = 0; i < args.Length; i++) {
@@ -570,10 +568,10 @@ public class Plugin : BaseUnityPlugin {
 
 
             if (arg == ("--mp-disable") ||
-                gggg(arg, "nomp") ||
-                gggg(arg, "no-mp") ||
-                gggg(arg, "nomultiplayer") ||
-                gggg(arg, "no-multiplayer")
+                FlexibleCmdCheck(arg, "nomp") ||
+                FlexibleCmdCheck(arg, "no-mp") ||
+                FlexibleCmdCheck(arg, "nomultiplayer") ||
+                FlexibleCmdCheck(arg, "no-multiplayer")
             ) {
                 FORCE_DISABLE_MP_MOD = true;
                 string msg = $"CMD: Force-Disable multiplayer";
@@ -818,18 +816,13 @@ public class Plugin : BaseUnityPlugin {
                 Application.runInBackground = true;
                 log.LogInfo("CMD: Will join the local dedicated owner pipe");
             }
-            if (arg == "--mp-nosteam"
-                || gggg(arg, "nosteam")
-                || gggg(arg, "no-steam")
-            ) {
-                FORCE_NO_STEAM = true;
-            }
+            
 
 
         }
 
 
-        AnyCmdArgsPassed = AnyCmdArgsPassed || FORCE_NO_STEAM || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser || cmd_joinself;
+        AnyCmdArgsPassed = AnyCmdArgsPassed || start_network || startworld != 0 || do_immidiate_start || plrname_override || cmd_autobrowser || cmd_joinself;
         if (start_network) {
             Application.runInBackground = true;
             log.LogInfo($"CMD: Will start network.");

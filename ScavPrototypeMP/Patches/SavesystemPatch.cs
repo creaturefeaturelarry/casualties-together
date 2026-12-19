@@ -519,7 +519,7 @@ public static class SaveSystem_LoadGame_MultiplayerPatch {
 [HarmonyPatch(typeof(PreRunScript), nameof(PreRunScript.RefreshSaves))]
 public static class PreRunScript_RefreshSaves_MultiplayerPatch {
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions) =>
-        SavesystemPatch.TranspileNullableSaveCasts((instructions));
+        SavesystemPatch.TranspileNullableSaveCasts(SavesystemPatch.TranspilerToReplaceTheApplicationPath(instructions));
 
     // the distance line is the depth row. append the slot there: "1234m - Slot 2".
     static void Postfix(PreRunScript __instance) {
