@@ -1743,6 +1743,65 @@ static class BlueHeart_MultiplayerPatch {
 }
 
 
+// patch the suicide button in pause menu to warn that this will instead exit the game if playing unchipped
+[HarmonyPatch]
+static class UnchippedQuitWarning_MultiplayerPatch {
+    static void SetTooltip(PauseHandler pauseHandler = null)
+        => SetTooltip(WorldGeneration.unchipped, pauseHandler);
+    
+    static void SetTooltip(bool unchipped, PauseHandler pauseHandler = null, WorldGeneration world = null) {
+        world ??= WorldGeneration.world;
+        if (world is null) {
+            return;
+        }
+        
+        pauseHandler ??= PauseHandler.main;
+        var tooltip = pauseHandler?.quitButton?.GetComponent<UITooltip>();
+        if (tooltip is null) {
+            return;
+        }
+        
+        if (world.biomeOverride == WorldGeneration.OverrideSceneType.Tutorial) {
+            tooltip.tipDesc = "";
+            return;
+        }
+        
+        tooltip.tipDesc = unchipped
+            ? Locale.GetOther("pausegiveupdsc") + "\n" + Lang.Get("exitunchippedwarningdsc")
+            : Locale.GetOther("pausegiveupdsc");
+    }
+    
+    static IEnumerator SetTooltipDelayed(PauseHandler __instance) {
+        yield return null;
+        SetTooltip(pauseHandler: __instance);
+    }
+    
+    [HarmonyPatch(typeof(WorldGeneration), nameof(WorldGeneration.SetUnchipped))]
+    [HarmonyPostfix]
+    static void SetUnchippedPostfix(WorldGeneration __instance, bool unchipped) {
+        SetTooltip(unchipped, world: __instance);
+    }
+    
+    [HarmonyPatch(typeof(PauseHandler))]
+    static class PauseHandler_Patch {
+        [HarmonyPatch(nameof(PauseHandler.ResetQuitPressed))]
+        [HarmonyPatch(nameof(PauseHandler.Start))]
+        [HarmonyPostfix]
+        static void Postfix(PauseHandler __instance) {
+            if (WorldGeneration.unchipped) {
+                SetTooltip(true, pauseHandler: __instance);
+            }
+        }
+        
+        // for some reason the other hooks were not enough for the tooltip to update on run start
+        [HarmonyPatch(nameof(PauseHandler.TogglePause))]
+        [HarmonyPostfix]
+        static void TogglePausePostfix(PauseHandler __instance) {
+            // ... and also the first time the pause screen is toggled does not work without a delay
+            Util.StartCoroutine(SetTooltipDelayed(__instance));
+        }
+    }
+}
 
 
 
