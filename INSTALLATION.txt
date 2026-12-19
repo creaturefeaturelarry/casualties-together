@@ -43,6 +43,21 @@ Now it should look like this:
 7. MP button should appear at the bottom.
 
 
+LINUX / STEAM DECK (Proton):
+
+ Easiest: run the install script in a terminal (game must be closed):
+   curl -fsSL https://raw.githubusercontent.com/creaturefeaturelarry/casualties-together/main/scripts/install_linux.sh | bash
+
+ Or install manually with the steps above. Use the same Windows BepInEx zip (BepInEx_win_x64), not the Linux one.
+
+ Either way you MUST set this in Steam > right-click game > Properties > General > Launch Options:
+   WINEDLLOVERRIDES="winhttp=n,b" %command%
+ This tells Proton to load BepInEx. Without it the mod will not load.
+
+ Still not working? If BepInEx/LogOutput.log does not exist after launching,
+ the launch option is missing or mistyped (use plain " quotes).
+
+
 Didn't work? Found bugs? Wanna find friends? Join our discord:
  Casualties: Together Mod Discord:     https://discord.gg/7K6J6bhV8b
  Casualties: Unknown Official Discord: https://discord.gg/targetplanet
