@@ -2415,10 +2415,10 @@ public static class Limb_ImpactDamage_MultiplayerPatch {
                     return false; // i wanna override the og anyway
                 }
 
-
-
                 if (force > body.jumpSpeed * 1.66f) {
-                    body.DoFurTuft();
+                    if (__instance.GetOrAddComponent<AnyDataContainerComponent>().SimpleCooldown("tuft", 0.4f)) {
+                        body.DoFurTuft();
+                    }
                 }
                 if (force > UnityEngine.Random.Range(body.jumpSpeed * 1.55f, body.jumpSpeed * 4.4f) * ((l.muscleHealth < 50f) ? 0.632f : 1f)) {
                     if (force > body.jumpSpeed * 2.6f) {
