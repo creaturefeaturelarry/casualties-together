@@ -83,6 +83,15 @@ public class AnyDataContainerComponent : MonoBehaviour {
         return false;
     }
 
+    public bool SimpleCooldown(string key, float time) {
+        var a = GetOrAdd(key, 0.1);
+        if (Time.realtimeSinceStartupAsDouble - a > time) {
+            Set(key, Time.realtimeSinceStartupAsDouble);
+            return true;
+        }
+        return false;
+    }
+
     public T Get<T>(string key) {
         return (T)dict[key];
     }
