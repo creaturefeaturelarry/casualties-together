@@ -656,15 +656,15 @@ public static class CharacterSelectWait {
             return;
         }
 
-        if (!Net.IsRunning || !Util.IsInMainMenu()) {
-            return;
-        }
         PreRunScript prs = PreRunScript.instance;
         if (prs == null) {
             return;
         }
-        EnsureUiHooks(prs);
         MpGamemodesMenu.ApplyHostGate(prs);
+        if (!Net.IsRunning || !Util.IsInMainMenu()) {
+            return;
+        }
+        EnsureUiHooks(prs);
 
         // clients can never back out.
         if (Net.IsClient && Waiting) {
