@@ -189,8 +189,6 @@ public static class UIMainMenu {
 
 
     internal const string CoreLibPluginGuid = "net.cucorelib";
-    internal const string CoreLibMissingLabel = "CUCoreLib not found";
-    internal const string CoreLibOutdatedLabel = "CUCoreLib out of date";
 
     internal static bool CoreLibLoaded {
         get {
@@ -222,7 +220,7 @@ public static class UIMainMenu {
     internal static string GetMpMenuButtonLabel() => GetMpMenuButtonLabel(IsOpen());
     internal static string GetMpMenuButtonLabel(bool open) {
         if (!CoreLibUpToDate) {
-            return CoreLibLoaded ? CoreLibOutdatedLabel : CoreLibMissingLabel;
+            return Lang.Get(CoreLibLoaded ? "ccloutdated" : "cclmissing");
         }
         return Lang.Get(open ? "mainmenu_mainbutton_close" : "mainmenu_mainbutton");
     }
