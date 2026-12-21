@@ -141,13 +141,14 @@ public static class MpGamemodesMenu {
     }
 
     public static void ApplyHostGate(PreRunScript menu) {
-        if (menu == null || !Net.IsRunning || Net.IsServer || CharacterSelectWait.Waiting)
+        var interactable = !Net.IsRunning || Net.IsServer;
+        if (menu == null || CharacterSelectWait.Waiting)
             return;
         if (menu.loadButton != null)
-            menu.loadButton.interactable = false;
+            menu.loadButton.interactable = interactable;
         Button next = FindNext(menu, menu.loadButton);
         if (next != null && next.gameObject.name != "MpGamemodes")
-            next.interactable = false;
+            next.interactable = interactable;
     }
 
     static void LayoutThree(RectTransform next, RectTransform resume, RectTransform column) {
