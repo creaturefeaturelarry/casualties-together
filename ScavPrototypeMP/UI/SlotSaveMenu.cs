@@ -149,14 +149,7 @@ public static class SlotSaveMenu {
     }
 
     static string LoadLayout() {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Layout)) {
-            if (stream == null) {
-                Plugin.log.LogError("Embedded " + Layout + " was not found.");
-                return null;
-            }
-            using (var reader = new StreamReader(stream))
-                return reader.ReadToEnd();
-        }
+        return CoopModAssets.ReadResourceString($"ui.{Layout}");
     }
 
     sealed class Host {

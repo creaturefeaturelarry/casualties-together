@@ -18,6 +18,15 @@ namespace Together {
 
         public readonly static string AssetsPrefix = "Together.assets.";
 
+        public static string ReadResourceString(string name) {
+            var buffer = ReadResource(name);
+            if (buffer == null) {
+                Plugin.log.LogError($"Embedded {name} was not found.");
+                return null;
+            }
+            return Encoding.UTF8.GetString(buffer);
+        }
+
         public static byte[] ReadResource(string name) {
             if (_cachedResources.TryGetValue(name, out byte[] buf)) {
                 return buf;

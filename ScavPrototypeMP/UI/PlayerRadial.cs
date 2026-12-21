@@ -450,7 +450,7 @@ public class PlayerRadial {
     static void EnsureHover() {
         if (_hover != null)
             return;
-        _hover = LoadSprite("radialWedgeHover.png");
+        _hover = LoadSprite($"{CoopModAssets.AssetsPrefix}ui.radialWedgeHover.png");
     }
 
     static Sprite LoadSprite(string resource) {
@@ -475,14 +475,7 @@ public class PlayerRadial {
     }
 
     static string LoadLayout() {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(Layout)) {
-            if (stream == null) {
-                Plugin.log.LogError("Embedded " + Layout + " was not found.");
-                return null;
-            }
-            using (var reader = new StreamReader(stream))
-                return reader.ReadToEnd();
-        }
+        return CoopModAssets.ReadResourceString($"ui.{Layout}");
     }
 
     static GameObject GetObject(string id) {
