@@ -66,7 +66,7 @@ internal static class SkinMenuUI {
         }
 
         GameTheme.Resolve();
-        _placeholder = SpriteReplacerPlugin.LoadEmbeddedSprite("body_sprite_replacer.resources.spritereplacer1.png");
+        _placeholder = CoopModAssets.LoadSprite("spritereplacer1.png", 8);
 
         GameObject canvasObj = new GameObject("SpriteReplacerMenuCanvas");
         Canvas canvas = canvasObj.AddComponent<Canvas>();
