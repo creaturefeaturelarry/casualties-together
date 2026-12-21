@@ -722,27 +722,6 @@ public class SpriteReplacerPlugin : MonoBehaviour {
         }
     }
 
-    internal static Sprite LoadEmbeddedSprite(string resourceName) {
-        Assembly assembly = Assembly.GetExecutingAssembly();
-        using (Stream stream = assembly.GetManifestResourceStream(resourceName)) {
-            if (stream == null) {
-                Log.LogWarning($"Embedded resource '{resourceName}' not found");
-                return null;
-            }
-            byte[] data = new byte[stream.Length];
-            stream.Read(data, 0, data.Length);
-            Texture2D tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-            tex.filterMode = FilterMode.Point;
-            if (!ImageConversion.LoadImage(tex, data)) {
-                UnityEngine.Object.Destroy(tex);
-                Log.LogWarning("Could not decode embedded sprite: " + resourceName);
-                return null;
-            }
-            Sprite sprite = Sprite.Create(tex, new Rect(0, 0, tex.width, tex.height), new Vector2(0.5f, 0.5f), 8f);
-            sprite.name = "MenuButtonPlaceholder";
-            return sprite;
-        }
-    }
 
     internal static void ApplyToAll() {
         if (MpBody.IsActive) {
