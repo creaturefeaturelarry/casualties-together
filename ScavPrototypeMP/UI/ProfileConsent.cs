@@ -791,15 +791,7 @@ public static class ProfileConsent {
     }
 
     static string LoadLayout() {
-        Assembly assembly = Assembly.GetExecutingAssembly();
-        using (Stream stream = assembly.GetManifestResourceStream("BanReasonDialog.cclui.json")) {
-            if (stream == null) {
-                Plugin.log.LogError("Embedded BanReasonDialog.cclui.json was not found.");
-                return null;
-            }
-            using (var reader = new StreamReader(stream))
-                return reader.ReadToEnd();
-        }
+        return CoopModAssets.ReadResourceString("ui.BanReasonDialog.cclui.json");
     }
 
     static GUIStyle TitleStyle() {

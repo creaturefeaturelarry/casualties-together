@@ -136,15 +136,11 @@ internal static class SkinPreviewJumpClip {
             return;
         _loaded = true;
         try {
-            Assembly asm = Assembly.GetExecutingAssembly();
-            using Stream stream = asm.GetManifestResourceStream(ResourceName);
-            if (stream == null) {
+            string json = CoopModAssets.ReadResourceString($"anim.{ResourceName}");
+            if (json == null) {
                 Plugin.log.LogWarning("Skin preview jump tracks missing embedded resource " + ResourceName);
                 return;
             }
-            string json;
-            using (var reader = new StreamReader(stream))
-                json = reader.ReadToEnd();
             JObject root = JObject.Parse(json);
             _duration = root.Value<float?>("duration") ?? 3.02f;
             JArray boneArr = root["bones"] as JArray;

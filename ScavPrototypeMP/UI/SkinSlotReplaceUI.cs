@@ -360,14 +360,7 @@ internal static class SkinSlotReplaceUI {
     }
 
     static string LoadLayout(string resource) {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource)) {
-            if (stream == null) {
-                Plugin.log.LogError("Embedded " + resource + " was not found.");
-                return null;
-            }
-            using (var reader = new StreamReader(stream))
-                return reader.ReadToEnd();
-        }
+        return CoopModAssets.ReadResourceString($"ui.{resource}");
     }
 
     sealed class SkinApplyHost {

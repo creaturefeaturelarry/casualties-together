@@ -329,14 +329,7 @@ public static class MpGamemodesMenu {
     }
 
     static string LoadLayout(string name) {
-        using (Stream stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)) {
-            if (stream == null) {
-                Plugin.log.LogError("Embedded " + name + " was not found.");
-                return null;
-            }
-            using (var reader = new StreamReader(stream))
-                return reader.ReadToEnd();
-        }
+        return CoopModAssets.ReadResourceString($"ui.{name}");
     }
 }
 
