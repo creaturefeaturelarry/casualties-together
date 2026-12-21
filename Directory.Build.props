@@ -2,11 +2,16 @@
 	<Import Project="CasualtiesTogether.Local.props" Condition="Exists('CasualtiesTogether.Local.props')" />
   
 	<PropertyGroup>
+		<SlnRoot>$([System.IO.Path]::GetDirectoryName($(DirectoryBuildPropsPath)))\</SlnRoot>
+	</PropertyGroup>
+	<PropertyGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
+		<SlnRoot>$(SolutionDir)</SlnRoot>
+	</PropertyGroup>
+
+	<PropertyGroup>
 
 		<ModVersion>5.5.10</ModVersion>
 		<FullModVersion>$(ModVersion)</FullModVersion>
-
-		<SlnRoot>$([System.IO.Path]::GetDirectoryName($(DirectoryBuildPropsPath)))\</SlnRoot>
 
 		<OutputDir>$(SlnRoot)\build\artifacts\$(MSBuildProjectName)</OutputDir>
 		<BaseOutputPath>$(OutputDir)\bin</BaseOutputPath>
