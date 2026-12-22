@@ -1100,7 +1100,9 @@ public static class SavesystemPatch {
     //Only makes difference in PrerunScript.RefreshSaves
     public static string ReplacementFor_Application_persistentDataPath() {
         if (ShouldDoMP()) {
-            return Path.Combine(Application.persistentDataPath, _mpsavefolder_name);
+            var path = Path.Combine(Application.persistentDataPath, _mpsavefolder_name);
+            Directory.CreateDirectory(path);
+            return path;
         }
         return Application.persistentDataPath;
     }
