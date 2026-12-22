@@ -95,9 +95,8 @@ public static class Lang {
 
     internal static void SetSelectedLocale(string locale) {
         locale ??= "";
-        if (!String.IsNullOrEmpty(locale) && !dict.ContainsKey(locale))
-            return;
-        selectedLocale = locale;
+        if (String.IsNullOrEmpty(locale) || dict.ContainsKey(locale))
+            selectedLocale = locale;
         CacheLocale(selectedLocale);
     }
 
@@ -625,10 +624,14 @@ public static class Lang {
     }
 
     internal static void LoadGamesetEntries(Dictionary<string, string> locale) {
-        if (locale == null) return;
-
-        // Make the local text for keybinds work
-        if (Locale.currentLang != null && Locale.currentLang.other != null) {
+        if (Locale.currentLang?.other == null) return;
+        
+        Process(EN); // fallback first
+        Process(locale);
+        
+        static void Process(Dictionary<string, string> locale) {
+            if (locale == null) return;
+            // Make the local text for keybinds work
             foreach (var keybind_label in locale.Where(x => x.Key.StartsWith("gameset_"))) {
                 var key = "gameset" + keybind_label.Key.TrimStart("gameset_");
                 Locale.currentLang.other[key] = keybind_label.Value;
@@ -669,6 +672,7 @@ public static class Lang {
             ScanDirectoryForLocaleFiles(modLocaleLocation, jsonGameExtension);
             ScanDirectoryForLocaleFiles(gameLocaleLocation, jsonGameExtension);
 
+            CacheLocale(null);
         } catch (Exception e) { log.error("Lang.InternalLoadAllLocalePaths: " + e.ToString()); }
     }
 
