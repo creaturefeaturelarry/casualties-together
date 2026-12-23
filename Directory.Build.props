@@ -10,7 +10,7 @@
 
 	<PropertyGroup>
 
-		<ModVersion>5.5.10</ModVersion>
+		<ModVersion>5.5.11</ModVersion>
 		<FullModVersion>$(ModVersion)</FullModVersion>
 
 		<OutputDir>$(SlnRoot)\build\artifacts\$(MSBuildProjectName)</OutputDir>
