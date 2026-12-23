@@ -282,7 +282,7 @@ internal sealed class FanClientFollow : MonoBehaviour {
 }
 
 // the blade pose and the hit ray live in one method. host keeps the ray. clients draw, and shove their own body.
-[HarmonyPatch(typeof(FanTrap), "OnWillRenderObject")]
+[HarmonyPatch(typeof(FanTrap), nameof(FanTrap.OnWillRenderObject))]
 static class FanTrap_OnWillRenderObject_HostSim_MultiplayerPatch {
     static bool Prefix(FanTrap __instance) {
         if (!Net.IsRunning || Net.IsServer) {
@@ -503,7 +503,7 @@ static class FanTrap_OnWillRenderObject_HostSim_MultiplayerPatch {
 }
 
 // stock Start rolls a fresh speed on every peer. publish the host roll, and drop the client roll until that sample exists.
-[HarmonyPatch(typeof(FanTrap), "Start")]
+[HarmonyPatch(typeof(FanTrap), nameof(FanTrap.Start))]
 static class FanTrap_Start_PublishSpeed_MultiplayerPatch {
     static void Postfix(FanTrap __instance) {
         if (!Net.IsRunning || __instance == null) {
@@ -522,7 +522,7 @@ static class FanTrap_Start_PublishSpeed_MultiplayerPatch {
 
 // client keeps copying the host sample so a rebuilt fan picks the broken blades back up.
 // host publishes when the spun speed actually moves.
-[HarmonyPatch(typeof(FanTrap), "Update")]
+[HarmonyPatch(typeof(FanTrap), nameof(FanTrap.Update))]
 static class FanTrap_Update_SpeedFollow_MultiplayerPatch {
     static void Prefix(FanTrap __instance) {
         if (!Net.IsRunning || Net.IsServer || __instance == null) {
@@ -539,7 +539,7 @@ static class FanTrap_Update_SpeedFollow_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(FanTrap), "BreakFan")]
+[HarmonyPatch(typeof(FanTrap), nameof(FanTrap.BreakFan))]
 static class FanTrap_BreakFan_Publish_MultiplayerPatch {
     static void Postfix(FanTrap __instance) {
         if (Net.IsServer && __instance != null) {
@@ -606,7 +606,7 @@ internal static class BloodSuckerClientVisual {
 }
 #endif
 
-[HarmonyPatch(typeof(BloodSuckerScript), "OnTriggerEnter2D")]
+[HarmonyPatch(typeof(BloodSuckerScript), nameof(BloodSuckerScript.OnTriggerEnter2D))]
 static class BloodSuckerScript_OnTriggerEnter2D_HostSim_MultiplayerPatch {
     static bool Prefix(BloodSuckerScript __instance, Collider2D collision) {
         if (!Net.IsRunning || Net.IsServer) {
@@ -717,7 +717,7 @@ static class BloodSuckerScript_BeginSucc_Relay_MultiplayerPatch {
 }
 
 // clients draw the tentacle without blood/pain. host still runs OnWillRenderObject.
-[HarmonyPatch(typeof(BloodSuckerScript), "OnWillRenderObject")]
+[HarmonyPatch(typeof(BloodSuckerScript), nameof(BloodSuckerScript.OnWillRenderObject))]
 static class BloodSuckerScript_OnWillRenderObject_HostDrain_MultiplayerPatch {
     static bool Prefix(BloodSuckerScript __instance) {
         if (!Net.IsRunning || Net.IsServer) {
@@ -730,7 +730,7 @@ static class BloodSuckerScript_OnWillRenderObject_HostDrain_MultiplayerPatch {
 
 // stock only lerps the camera body, and only while the sprite is on screen.
 // structure AC is a child the host camera misses. Apply still cools whoever is standing there.
-[HarmonyPatch(typeof(Heater), "OnWillRenderObject")]
+[HarmonyPatch(typeof(Heater), nameof(Heater.OnWillRenderObject))]
 static class Heater_OnWillRenderObject_AllBodies_MultiplayerPatch {
     static bool Prefix(Heater __instance) {
         if (!Net.IsRunning || __instance == null) {
@@ -773,14 +773,14 @@ static class ColdPuffScript_Blow_LocalBody_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(PusSackScript), "OnWillRenderObject")]
+[HarmonyPatch(typeof(PusSackScript), nameof(PusSackScript.OnWillRenderObject))]
 static class PusSackScript_OnWillRenderObject_HostSim_MultiplayerPatch {
     // vanilla only shoves PlayerCamera.main.body. skipping this on clients meant only the host felt the pop.
     static bool Prefix() => true;
 }
 
 // cryodrone: host owns AI/chase/FireShot; clients follow open bit; hits are victim-TrapClaim.
-[HarmonyPatch(typeof(LaserDroneScript), "Update")]
+[HarmonyPatch(typeof(LaserDroneScript), nameof(LaserDroneScript.Update))]
 static class LaserDroneScript_Update_HostAuth_MultiplayerPatch {
     static bool Prefix(LaserDroneScript __instance) {
         if (!Net.IsRunning) {
@@ -808,7 +808,7 @@ static class LaserDroneScript_Update_HostAuth_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(LaserDroneScript), "FixedUpdate")]
+[HarmonyPatch(typeof(LaserDroneScript), nameof(LaserDroneScript.FixedUpdate))]
 static class LaserDroneScript_FixedUpdate_HostSim_MultiplayerPatch {
     static bool Prefix(LaserDroneScript __instance) {
         if (!Net.IsRunning) {
@@ -844,14 +844,14 @@ static class LaserDroneScript_FireShot_TrapClaim_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(LaserDroneScript), "OnWillRenderObject")]
+[HarmonyPatch(typeof(LaserDroneScript), nameof(LaserDroneScript.OnWillRenderObject))]
 static class LaserDroneScript_OnWillRenderObject_Bgo_MultiplayerPatch {
     static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, ILGenerator generator, MethodBase __originalMethod) {
         return BodyGetterOverrider.TranspileAll(instructions, generator, __originalMethod.DeclaringType);
     }
 }
 
-[HarmonyPatch(typeof(LaserDroneScript), "OnCollisionEnter2D")]
+[HarmonyPatch(typeof(LaserDroneScript), nameof(LaserDroneScript.OnCollisionEnter2D))]
 static class LaserDroneScript_OnCollisionEnter2D_LocalOnly_MultiplayerPatch {
     static bool Prefix(Collision2D collision) {
         return !TrapClaim.SkipRemote(collision?.collider);
@@ -863,7 +863,7 @@ static class LaserDroneScript_OnCollisionEnter2D_LocalOnly_MultiplayerPatch {
 }
 
 // piston: host owns flip timing; clients follow specialdata1 `up` 1:1 (piggyback-safe).
-[HarmonyPatch(typeof(PistonScript), "Update")]
+[HarmonyPatch(typeof(PistonScript), nameof(PistonScript.Update))]
 static class PistonScript_Update_HostAuth_MultiplayerPatch {
     static bool Prefix(PistonScript __instance) {
         if (!Net.IsRunning) {
@@ -903,7 +903,7 @@ static class PistonScript_Update_HostAuth_MultiplayerPatch {
 }
 
 // onWillRenderObject only runs for a camera that can see the turret. skip it in MP.
-[HarmonyPatch(typeof(CeilingTurret), "OnWillRenderObject")]
+[HarmonyPatch(typeof(CeilingTurret), nameof(CeilingTurret.OnWillRenderObject))]
 static class CeilingTurret_OnWillRenderObject_HostSim_MultiplayerPatch {
     static bool Prefix() => !Net.IsRunning;
 }
@@ -1427,22 +1427,23 @@ internal static class CeilingTurretHostSim {
     }
 }
 
-[HarmonyPatch(typeof(CeilingTurret), "Update")]
-[HarmonyPatch(typeof(CeilingTurret), "OnEnable")]
+[HarmonyPatch(typeof(CeilingTurret), nameof(CeilingTurret.Update))]
 static class CeilingTurret_OnEnable_Note {
     static void Postfix(CeilingTurret __instance) {
         CeilingTurretHostSim.Note(__instance);
     }
 }
 
-[HarmonyPatch(typeof(CeilingTurret), "OnDestroy")]
-static class CeilingTurret_OnDestroy_Note {
-    static void Postfix(CeilingTurret __instance) {
-        CeilingTurretHostSim.Forget(__instance);
-    }
-}
 
-[HarmonyPatch(typeof(CeilingTurret), "Update")]
+//There's no OnDestroy here
+//[HarmonyPatch(typeof(CeilingTurret), nameof(CeilingTurret.OnDestroy))]
+//static class CeilingTurret_OnDestroy_Note {
+//    static void Postfix(CeilingTurret __instance) {
+//        CeilingTurretHostSim.Forget(__instance);
+//    }
+//}
+
+[HarmonyPatch(typeof(CeilingTurret), nameof(CeilingTurret.Update))]
 static class CeilingTurret_Update_HostSim_MultiplayerPatch {
     static bool Prefix(CeilingTurret __instance) {
         if (!Net.IsRunning) {
@@ -1457,7 +1458,7 @@ static class CeilingTurret_Update_HostSim_MultiplayerPatch {
     }
 }
 
-[HarmonyPatch(typeof(TechballScript), "Update")]
+[HarmonyPatch(typeof(TechballScript), nameof(TechballScript.Update))]
 static class TechballScript_Update_HostSim_MultiplayerPatch {
     static bool Prefix() => !Net.IsRunning || Net.IsServer;
 }
@@ -1503,11 +1504,13 @@ static class Limb_AttachProsthetic_HealthPush_MultiplayerPatch {
     }
 }
 
-// movement course is SP tutorial content - don't run the parkour controller in a lobby
-[HarmonyPatch(typeof(MovementCourse), "Start")]
-static class MovementCourse_Start_MultiplayerPatch {
-    static bool Prefix() => !Net.IsRunning;
-}
+
+//There's no Start dummy
+//// movement course is SP tutorial content - don't run the parkour controller in a lobby
+//[HarmonyPatch(typeof(MovementCourse), nameof(MovementCourse.Start))]
+//static class MovementCourse_Start_MultiplayerPatch {
+//    static bool Prefix() => !Net.IsRunning;
+//}
 
 // each client worldgen rolls its own chip spot. the scanner reads that local point.
 [HarmonyPatch(typeof(PlayerCamera), nameof(PlayerCamera.SetChipIndicatorPos))]
