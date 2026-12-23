@@ -503,11 +503,11 @@ public static class Lang {
 
 
     public static Dictionary<string, string> CacheLocale(string localeName) {
-        if (localeName == null) {
-            localeName = String.IsNullOrEmpty(SelectedLocale) ? Locale.currentLangName : SelectedLocale;
-        }
         if (String.IsNullOrEmpty(localeName)) {
-            throw new ArgumentNullException();
+            localeName = String.IsNullOrEmpty(SelectedLocale) ? Locale.currentLangName : SelectedLocale;
+            if (String.IsNullOrEmpty(localeName)) {
+                throw new ArgumentNullException();
+            }
         }
         cachedLocaleName = localeName;
         cachedLocale = null;
@@ -672,7 +672,13 @@ public static class Lang {
             ScanDirectoryForLocaleFiles(modLocaleLocation, jsonGameExtension);
             ScanDirectoryForLocaleFiles(gameLocaleLocation, jsonGameExtension);
 
-            CacheLocale(null);
+            {
+                string localeName = String.IsNullOrEmpty(SelectedLocale) ? Locale.currentLangName : SelectedLocale;
+                
+                if (!String.IsNullOrEmpty(localeName)) {
+                    CacheLocale(localeName);
+                }
+            }
         } catch (Exception e) { log.error("Lang.InternalLoadAllLocalePaths: " + e.ToString()); }
     }
 
