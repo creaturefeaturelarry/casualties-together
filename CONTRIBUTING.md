@@ -17,7 +17,7 @@ If the change is big, or you are not sure it is wanted, say so in the [Casualtie
 
 Put this in the pull request description. If you already opened it, a comment with the same headings is fine. Blank sections are ok. "I don't know" is a fine answer.
 
-```
+```md
 ### What
 One or two sentences. What does a player see that they did not see before.
 
@@ -30,3 +30,26 @@ The bug, the annoyance, or any reasoning you have for making the change you did.
 - What I actually did in game:
 
 ```
+
+## Code
+
+If using code copied or based from the original game;<br>
+Add a comment where it's from. And any changes<br>
+```cs
+//OG: [Original Class].[Method Name]  V[Version] - [additional description where it's from, and optionally any changes to it]
+
+Example: 
+
+public static bool IsAtLayerFinish(this Body body) {
+    if (body == null) return false;
+    // OG: WorldGeneration.Update V1.0.2 the part where it opens savepanel but added fullgame and tutorial check
+    var world = Util.world;
+    if (Util.GameIsFull() && world.biomeDepth == 10 && !Util.IsTutorialWorld()) {
+        return (body.transform.position.y > (float)world.halfHeight - 5f);
+    } else {
+        return (body.transform.position.y < (float)(0L - (long)world.halfHeight) + 3.1f);
+    }
+    return false;
+}
+```
+
