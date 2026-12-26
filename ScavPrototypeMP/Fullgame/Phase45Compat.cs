@@ -1466,8 +1466,11 @@ static class TechballScript_Update_HostSim_MultiplayerPatch {
 [HarmonyPatch(typeof(Body), nameof(Body.EmbedCargo))]
 static class Body_EmbedCargo_MultiplayerPatch {
     static void Postfix(Body __instance) {
-        if (!Net.IsRunning || __instance == null) {
+        if (__instance == null) {
             return;
+        }
+        if ((!Net.IsRunning || Net.IsServer) && Multiplayer.rules.CargoClearsHollow) {
+            __instance.ClearMindwipe();
         }
         if (__instance.TryGetNetBody(out NetBody nb)) {
             MedicalSync.Server_QueueSendCharacterHealth(nb, true);

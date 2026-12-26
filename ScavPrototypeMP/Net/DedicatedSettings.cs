@@ -85,6 +85,7 @@ namespace Together {
     ""AdditionalBrainRegen"": 2.0,
     ""AdditionalHealthRegen"": 1.0,
     ""AdditionalHealthDecay"": 1.0,
+    ""CargoClearsHollow"": true,
     ""LastStandAllowed"": true,
     ""TeammateListUsesRange"": true,
     ""TeammateListDisabled"": false,

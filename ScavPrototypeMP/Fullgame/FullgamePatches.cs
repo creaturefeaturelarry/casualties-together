@@ -1177,6 +1177,8 @@ static class BlueHeartMp {
         body.limbs[2].bleedAmount += 15f;
         body.Ragdoll();
         body.shock = 50f;
+        if (Multiplayer.rules.CargoClearsHollow)
+            body.ClearMindwipe();
     }
 
     public static void HostEmbedAffected(Body speaker, Vector2 gorePos) {
