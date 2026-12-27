@@ -278,6 +278,24 @@ public static class Util_BodyExtensions {
         return result;
     }
 
+    public static bool ClearMindwipe(this Body body, bool adjustHearing = true) {
+        if (body.mindWipe == null) return false;
+
+        body.mindWipe.StopAllCoroutines();
+        Object.Destroy(body.mindWipe);
+        body.mindWipe = null;
+        if (adjustHearing)
+            body.hearingLoss = Mathf.Max(0f, body.hearingLoss - 80f);
+        body.energy = 100f;
+        body.sleeping = false;
+        body.badSleepAmount = 0f;
+
+        if (PlayerCamera.main != null && PlayerCamera.main.body == body && PlayerCamera.main.mainCanvas != null)
+            foreach (Transform c in PlayerCamera.main.mainCanvas.transform)
+                if (c.name.Contains("MindwipeVignette"))
+                    Object.Destroy(c.gameObject);
+        return true;
+    }
 
     public static void ResetMind(this Body body) {
         body.Body_ResetSkills();

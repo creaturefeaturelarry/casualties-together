@@ -944,7 +944,7 @@ public struct CharacterHealthStateSyncPacket : INetSerializeByMemcpy {
                 body.mindWipe = body.GetOrAddComponent<MindwipeScript>();
                 body.mindWipe.active = true;
             } else if (!mindwiped && body.mindWipe != null) {
-                UnityEngine.Object.Destroy(body.mindWipe);
+                body.ClearMindwipe(false);
             }
 
             if (!painkilled && body.TryGetComponent<Painkillers>(out var component)) {

@@ -365,6 +365,19 @@ public class Con : CasualtiesTogetherSingleton {
             ignoreDismembered = reader.GetBool();
         HealBody(plr.body, ignoreDismembered);
     }
+
+    static bool _unmindwipeReceiver;
+    static bool UnmindwipeBody(Body body) {
+        if (body == null || !body.ClearMindwipe()) return false;
+        if (Net.IsServer && body.TryGetNetBody(out NetBody nb))
+            MedicalSync.ForceHealth(nb);
+        return true;
+    }
+    static void OnClientUnmindwipe(ScavPlayer plr, LiteNetLib.Utils.NetDataReader reader) {
+        if (plr == null || plr.body == null || !CanCheat()) return;
+        UnmindwipeBody(plr.body);
+    }
+    
     public static void ConFailIfNetworkIsRunningAndIsServer() {
         if (Net.IsRunning && Net.IsServer) {
             throw new Exception("Server can't do that.");
@@ -3420,6 +3433,63 @@ public class Con : CasualtiesTogetherSingleton {
             RegisterCommand_LocalOnly(new Command("screensize", "MP dev - set game window resolution", (string[] splited) => {
                 Screen.SetResolution(fullscreenMode: FullScreenMode.Windowed, width: con.ParseInt(splited[1]), height: con.ParseInt(splited[2]));
             }, null));
+
+
+            if (!_unmindwipeReceiver) {
+                _unmindwipeReceiver = true;
+                Multiplayer.RegisterCustomServerReceiver("together.unmindwipe", OnClientUnmindwipe);
+            }
+            RegisterCommand(new Command("unmindwipe", "MP - Remove the Hollow (Mindwipe) status effect from a player.", delegate (string[] args) {
+                con.CheckForWorld();
+                ConFailIfCheatsDisabled();
+
+                bool hasSelector = args.Length > 1;
+                string plrname = hasSelector ? args[1] : null;
+                if (Net.IsRunning && Net.IsClient && !hasSelector) {
+                    LiteNetLib.Utils.NetDataWriter writer = Multiplayer.CreateNamedWriter("together.unmindwipe");
+                    Net.Client_Send(DeliveryMethod.ReliableUnordered, writer);
+                    con.LogToConsole("Cleared Hollow status effect.");
+                    return;
+                }
+
+                if (hasSelector && Net.IsRunning) {
+                    ConFailIfNetworkIsRunningAndIsClient();
+                    bool everyone = plrname == "@a";
+                    int clearedCount = 0;
+
+                    var result = PerformActionOnPlayersByName(plrname, (ScavPlayer plr) => {
+                        if (plr.body == null) {
+                            con.LogToConsole($"{plr.playerName} has no body to unmindwipe.");
+                            return;
+                        }
+                        if (UnmindwipeBody(plr.body)) {
+                            clearedCount++;
+                            if (!everyone) {
+                                con.LogToConsole(plr.playerName + " is no longer Hollow.");
+                            }
+                        } else if (!everyone) {
+                            con.LogToConsole(plr.playerName + " is fortunate to have not been Hollow.");
+                        }
+                    }, true, GetCommandCallerPlayer(), true, false);
+
+                    if (result.Item1) {
+                        if (everyone)
+                            con.LogToConsole($"Cleared Hollow from {clearedCount} player(s).");
+                    } else {
+                        con.LogToConsole($"Failed to clear mindwipe from {plrname} - {result.Item2}");
+                    }
+                } else {
+                    if (PlayerCamera.main == null || PlayerCamera.main.body == null) {
+                        con.LogToConsole("No local body to clear mindwipe from.");
+                        return;
+                    }
+                    if (UnmindwipeBody(PlayerCamera.main.body)) {
+                        con.LogToConsole("Cleared Hollow status effect.");
+                    } else {
+                        con.LogToConsole("Thankfully, Player does not seem hollow..");
+                    }
+                }
+            }, null, ("player", "optional, who to remove the effect from. defaults to you")));
 
 
 
